@@ -319,6 +319,8 @@ dependencies {
     implementation(libs.com.squareup.okhttp3.okhttp)
     implementation(libs.com.squareup.okhttp3.logging.interceptor)
     implementation(libs.com.google.code.gson.gson)
+    // UPnP SSDP discovery and SOAP AVTransport control (MIT, mmupnp).
+    implementation(libs.net.mm2d.mmupnp)
 
     // Coroutines for async operations
     implementation(libs.org.jetbrains.kotlinx.coroutines.core)
