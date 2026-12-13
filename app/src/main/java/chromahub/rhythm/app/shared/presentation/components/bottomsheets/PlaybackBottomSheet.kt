@@ -12,6 +12,7 @@ import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 
 import android.content.Context
 import android.media.AudioManager
+import android.net.wifi.WifiManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -90,6 +91,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,7 +105,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import chromahub.rhythm.app.R
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaClient
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaDiagnosticLog
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaRenderer
 import chromahub.rhythm.app.shared.data.model.PlaybackLocation
 import chromahub.rhythm.app.shared.data.model.AppSettings
 import chromahub.rhythm.app.util.HapticUtils
@@ -262,6 +271,8 @@ fun PlaybackBottomSheet(
                     haptics = haptics
                 )
             }
+
+            DlnaOutputCard(context = context)
 
             Spacer(modifier = Modifier.height(20.dp))
 
@@ -1627,3 +1638,138 @@ private fun QualitySelectionBottomSheet(
     }
 }
 
+@Composable
+private fun DlnaOutputCard(context: Context) {
+    val scope = rememberCoroutineScope()
+    var renderers by remember { mutableStateOf<List<DlnaRenderer>>(emptyList()) }
+    var selectedRenderer by remember { mutableStateOf<DlnaRenderer?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var streaming by remember { mutableStateOf(DlnaPcmStreamServer.isActive) }
+    var status by remember { mutableStateOf("") }
+
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(
+                    imageVector = MaterialSymbolIcon("cast_connected"),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Network audio", style = MaterialTheme.typography.titleMedium)
+                    Text("DLNA / UPnP • processed Rhythm audio", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (streaming) {
+                    AssistChip(onClick = {}, label = { Text("Streaming") })
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            status = "Searching for DLNA devices…"
+                            val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                            val lock = wifi?.createMulticastLock("Rhythm-DLNA-SSDP")?.apply {
+                                setReferenceCounted(false)
+                                acquire()
+                            }
+                            try {
+                                renderers = DlnaClient.discover()
+                                status = if (renderers.isEmpty()) "No DLNA devices found" else "Select a device"
+                            } catch (error: Throwable) {
+                                status = error.message ?: "Device search failed"
+                                DlnaDiagnosticLog.record("Renderer discovery failed", error)
+                            } finally {
+                                runCatching { lock?.let { if (it.isHeld) it.release() } }
+                                busy = false
+                            }
+                        }
+                    }
+                ) {
+                    Icon(imageVector = MaterialSymbolIcon("search"), contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (busy) "Searching…" else "Find devices")
+                }
+                if (streaming) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                selectedRenderer?.let { renderer ->
+                                    runCatching { DlnaClient.stop(renderer) }
+                                }
+                                withContext(Dispatchers.IO) { DlnaPcmStreamServer.stop() }
+                                streaming = false
+                                status = "Disconnected"
+                                busy = false
+                            }
+                        },
+                        enabled = !busy
+                    ) { Text("Stop") }
+                }
+            }
+
+            renderers.forEach { renderer ->
+                val isSelected = selectedRenderer?.udn == renderer.udn
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surface
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = MaterialSymbolIcon("speaker"),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(renderer.friendlyName, style = MaterialTheme.typography.bodyLarge)
+                            Text("DLNA renderer", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Button(
+                            enabled = !busy && !streaming,
+                            onClick = {
+                                scope.launch {
+                                    busy = true
+                                    selectedRenderer = renderer
+                                    status = "Connecting to ${renderer.friendlyName}…"
+                                    try {
+                                        val uri = withContext(Dispatchers.IO) { DlnaPcmStreamServer.start(context) }
+                                        DlnaClient.play(renderer, uri, "Rhythm Live Output", "audio/wav")
+                                        streaming = true
+                                        status = "Playing on ${renderer.friendlyName}"
+                                    } catch (error: Throwable) {
+                                        withContext(Dispatchers.IO) { DlnaPcmStreamServer.stop() }
+                                        status = error.message ?: "Could not start playback"
+                                        DlnaDiagnosticLog.record("DLNA output start failed", error)
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            }
+                        ) { Text(if (isSelected && streaming) "Connected" else "Play here") }
+                    }
+                }
+            }
+
+            if (status.isNotBlank()) {
+                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
