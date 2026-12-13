@@ -187,8 +187,8 @@ android {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
-            isUniversalApk = true // also keep a universal APK for IzzyOnDroid/F-Droid
+            include("arm64-v8a")
+            isUniversalApk = false // publish only the smaller arm64-v8a APK for this test build
         }
     }
 
