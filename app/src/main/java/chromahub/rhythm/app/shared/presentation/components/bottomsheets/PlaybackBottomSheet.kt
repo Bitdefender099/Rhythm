@@ -101,6 +101,14 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.mediarouter.app.MediaRouteButton
+import com.google.android.gms.cast.MediaInfo
+import com.google.android.gms.cast.MediaMetadata
+import com.google.android.gms.cast.framework.CastButtonFactory
+import com.google.android.gms.cast.framework.CastContext
+import com.google.android.gms.cast.framework.CastSession
+import com.google.android.gms.cast.framework.SessionManagerListener
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1646,6 +1654,38 @@ private fun DlnaOutputCard(context: Context) {
     var busy by remember { mutableStateOf(false) }
     var streaming by remember { mutableStateOf(DlnaPcmStreamServer.isActive) }
     var status by remember { mutableStateOf("") }
+    var castSession by remember { mutableStateOf<CastSession?>(null) }
+    var castAvailable by remember { mutableStateOf(true) }
+
+    DisposableEffect(context) {
+        val castContext = runCatching { CastContext.getSharedInstance(context) }.getOrNull()
+        if (castContext == null) {
+            castAvailable = false
+            onDispose { }
+        } else {
+            val listener = object : SessionManagerListener<CastSession> {
+                override fun onSessionStarting(session: CastSession) = Unit
+                override fun onSessionStarted(session: CastSession, sessionId: String) { castSession = session }
+                override fun onSessionStartFailed(session: CastSession, error: Int) { status = "Cast connection failed ($error)" }
+                override fun onSessionEnding(session: CastSession) = Unit
+                override fun onSessionEnded(session: CastSession, error: Int) {
+                    castSession = null
+                    if (streaming) {
+                        scope.launch { withContext(Dispatchers.IO) { DlnaPcmStreamServer.stop() }; streaming = false }
+                    }
+                }
+                override fun onSessionResuming(session: CastSession, sessionId: String) = Unit
+                override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) { castSession = session }
+                override fun onSessionResumeFailed(session: CastSession, error: Int) { castSession = null }
+                override fun onSessionSuspended(session: CastSession, reason: Int) = Unit
+            }
+            castContext.sessionManager.addSessionManagerListener(listener, CastSession::class.java)
+            castSession = castContext.sessionManager.currentCastSession
+            onDispose {
+                castContext.sessionManager.removeSessionManagerListener(listener, CastSession::class.java)
+            }
+        }
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
@@ -1670,7 +1710,18 @@ private fun DlnaOutputCard(context: Context) {
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (castAvailable) {
+                    AndroidView(
+                        modifier = Modifier.size(48.dp),
+                        factory = { viewContext ->
+                            MediaRouteButton(viewContext).also { button ->
+                                runCatching { CastButtonFactory.setUpMediaRouteButton(viewContext, button) }
+                                    .onFailure { castAvailable = false }
+                            }
+                        }
+                    )
+                }
                 FilledTonalButton(
                     enabled = !busy,
                     onClick = {
@@ -1715,6 +1766,49 @@ private fun DlnaOutputCard(context: Context) {
                         },
                         enabled = !busy
                     ) { Text("Stop") }
+                }
+            }
+
+            castSession?.let { session ->
+                if (!streaming) {
+                    FilledTonalButton(
+                        enabled = !busy,
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                status = "Starting Cast audio…"
+                                try {
+                                    val uri = withContext(Dispatchers.IO) { DlnaPcmStreamServer.start(context) }
+                                    val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MUSIC_TRACK).apply {
+                                        putString(MediaMetadata.KEY_TITLE, "Rhythm Live Output")
+                                        putString(MediaMetadata.KEY_ARTIST, "Rhythm")
+                                    }
+                                    val media = MediaInfo.Builder(uri)
+                                        .setContentType("audio/wav")
+                                        .setStreamType(MediaInfo.STREAM_TYPE_LIVE)
+                                        .setMetadata(metadata)
+                                        .build()
+                                    session.remoteMediaClient?.load(media, true)
+                                        ?: throw IllegalStateException("Cast media session is unavailable")
+                                    selectedRenderer = null
+                                    streaming = true
+                                    status = "Casting processed Rhythm audio"
+                                } catch (error: Throwable) {
+                                    withContext(Dispatchers.IO) { DlnaPcmStreamServer.stop() }
+                                    status = error.message ?: "Could not start Cast playback"
+                                    DlnaDiagnosticLog.record("Google Cast output start failed", error)
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(imageVector = MaterialSymbolIcon("cast_connected"), contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Play on " + (session.castDevice?.friendlyName ?: "Cast device"))
+                    }
+                } else {
+                    Text("Streaming to " + (session.castDevice?.friendlyName ?: "Cast device"), style = MaterialTheme.typography.bodySmall)
                 }
             }
 
