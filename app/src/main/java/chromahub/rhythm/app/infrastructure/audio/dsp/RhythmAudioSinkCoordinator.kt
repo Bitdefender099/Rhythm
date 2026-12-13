@@ -26,6 +26,7 @@ import chromahub.rhythm.app.infrastructure.service.player.replaygain.ReplayGainA
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaDiagnosticLog
 import java.nio.ByteBuffer
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Signal-path snapshot describing the active Media3 PCM encoding, sample rate,
@@ -58,6 +59,24 @@ class RhythmAudioSinkCoordinator(
 
     companion object {
         private const val TAG = "RhythmSinkCoord"
+        private val activeSinks = CopyOnWriteArrayList<RhythmAudioSinkCoordinator>()
+
+        fun setDlnaOutputEnabled(enabled: Boolean) {
+            activeSinks.forEach { it.applyNetworkMute(enabled) }
+        }
+    }
+
+    init {
+        activeSinks.add(this)
+    }
+
+    private fun applyNetworkMute(enabled: Boolean) {
+        if (networkMuted == enabled) return
+        networkMuted = enabled
+        val volume = if (enabled) 0f else requestedVolume
+        primarySink.setVolume(volume)
+        fallbackSink?.setVolume(volume)
+        DlnaDiagnosticLog.record(if (enabled) "Local audio muted for DLNA PCM output" else "Local audio volume restored after DLNA")
     }
 
     @Volatile
@@ -154,11 +173,6 @@ class RhythmAudioSinkCoordinator(
         val handled = sink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         val end = buffer.position()
         if (DlnaPcmStreamServer.isActive) {
-            if (!networkMuted) {
-                sink.setVolume(0f)
-                networkMuted = true
-                DlnaDiagnosticLog.record("Local AudioTrack muted; routing post-DSP PCM to DLNA")
-            }
             val format = configuredFormat
             if (end > start && format != null) {
                 val accepted = buffer.duplicate().apply {
@@ -167,10 +181,6 @@ class RhythmAudioSinkCoordinator(
                 }
                 DlnaPcmStreamServer.capture(accepted, format)
             }
-        } else if (networkMuted) {
-            sink.setVolume(requestedVolume)
-            networkMuted = false
-            DlnaDiagnosticLog.record("Local AudioTrack volume restored")
         }
         return handled
     }
@@ -278,6 +288,7 @@ class RhythmAudioSinkCoordinator(
     }
 
     override fun release() {
+        activeSinks.remove(this)
         primarySink.release()
         fallbackSink?.release()
     }
