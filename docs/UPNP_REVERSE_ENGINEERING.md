@@ -45,7 +45,7 @@ Sony's BDV-E880 specifications identify PC streaming via DLNA for audio/video/ph
 
 Official sources:
 - Sony BDV-E880 manuals: https://www.sony.com/electronics/support/product/bdv-e880/manuals
-- Official operating-instructions PDF (Sony-hosted): https://www.sony.com/electronics/support/res/manuals/BQ20/ebbf8ae0c4eb06d0ed67afadd759eb1a/BQ201742M.pdf
+- Official operating-instructions PDF (Sony-hosted): https://www.sony.com/electronics/support/res/manuals/4261/42613801M.pdf
 - Sony BDV-E880 specifications: https://www.sony.ie/electronics/support/sound-bars-home-theater-systems-blu-ray-home-theater-systems/bdv-e880/specifications
 
 ## Rhythm implementation in this branch
@@ -55,7 +55,7 @@ The DLNA output path now taps the actual Media3 AudioSink buffer after Rhythm's 
 The tap:
 - observes only bytes accepted by the AudioSink, avoiding duplicate copies when Media3 retries a partially consumed buffer;
 - converts supported PCM encodings (8/16/24/32-bit integer and float) to signed 16-bit stereo little-endian WAV;
-- downsamples rates above 48 kHz to 48 kHz and otherwise preserves the sink rate;
+- resamples to a fixed 48 kHz output rate (up- or down-sampling as needed);
 - uses a bounded queue; on overflow it drops the oldest chunk rather than blocking Media3's render thread;
 - disables audio offload while the network PCM route is active, because offload bypasses the decoded PCM sink callback;
 - mutes local AudioTrack output while the DLNA route is active and restores its previous volume when stopped.
