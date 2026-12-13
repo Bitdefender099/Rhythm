@@ -20,7 +20,8 @@ data class DlnaRenderer(
     val friendlyName: String,
     val udn: String,
     val location: URL,
-    val controlUrl: URL
+    val controlUrl: URL,
+    val connectionManagerUrl: URL? = null
 )
 
 object DlnaClient {
@@ -56,8 +57,19 @@ object DlnaClient {
                 }
             }
         }
-        locations.mapNotNull { location -> runCatching { readRenderer(URL(location)) }.getOrNull() }
-            .distinctBy { it.udn }
+        DlnaDiagnosticLog.record("SSDP replies received=${locations.size}")
+        val found = locations.mapNotNull { location ->
+            runCatching { readRenderer(URL(location)) }
+                .onFailure { DlnaDiagnosticLog.record("UPnP description failed: $location", it) }
+                .getOrNull()
+        }.distinctBy { it.udn }
+        found.forEach { renderer ->
+            DlnaDiagnosticLog.record("Renderer discovered: ${renderer.friendlyName}; UDN=${renderer.udn}; AVTransport=${renderer.controlUrl}")
+            runCatching { queryProtocolInfo(renderer) }
+                .onFailure { DlnaDiagnosticLog.record("GetProtocolInfo failed for ${renderer.friendlyName}", it) }
+        }
+        DlnaDiagnosticLog.record("SSDP discovery finished; valid renderers=${found.size}")
+        found
     }
 
     /** Starts playback of an HTTP(S) media URL on a discovered renderer. */
@@ -87,6 +99,8 @@ object DlnaClient {
         var friendly = "DLNA renderer"
         var udn = location.toString()
         var control = ""
+        var connectionControl = ""
+        var inConnectionManager = false
         val parser = Xml.newPullParser().apply { setInput(xml.reader()) }
         var current = ""
         var inTransport = false
@@ -94,34 +108,67 @@ object DlnaClient {
             when (parser.eventType) {
                 XmlPullParser.START_TAG -> {
                     current = parser.name
-                    if (current == "service") inTransport = false
+                    if (current == "service") {
+                        inTransport = false
+                        inConnectionManager = false
+                    }
                 }
                 XmlPullParser.TEXT -> {
                     val value = parser.text.trim()
                     when (current) {
                         "friendlyName" -> if (value.isNotEmpty()) friendly = value
                         "UDN" -> if (value.isNotEmpty()) udn = value
-                        "serviceType" -> inTransport = value.startsWith(AV_TRANSPORT)
-                        "controlURL" -> if (inTransport && value.isNotEmpty()) control = value
+                        "serviceType" -> {
+                            inTransport = value.startsWith(AV_TRANSPORT)
+                            inConnectionManager = value.startsWith("urn:schemas-upnp-org:service:ConnectionManager:")
+                        }
+                        "controlURL" -> if (value.isNotEmpty()) {
+                            if (inTransport) control = value
+                            if (inConnectionManager) connectionControl = value
+                        }
                     }
                 }
             }
             parser.next()
         }
         require(control.isNotBlank()) { "Device does not expose UPnP AVTransport" }
-        return DlnaRenderer(friendly, udn, location, URL(location, control))
+        return DlnaRenderer(
+            friendly,
+            udn,
+            location,
+            URL(location, control),
+            connectionControl.takeIf { it.isNotBlank() }?.let { URL(location, it) }
+        )
     }
 
-    private fun soap(renderer: DlnaRenderer, action: String, body: String) {
-        DlnaDiagnosticLog.record("SOAP $action -> ${renderer.controlUrl}")
-        val envelope = """<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:$action xmlns:u="$AV_TRANSPORT">$body</u:$action></s:Body></s:Envelope>"""
-        val connection = renderer.controlUrl.openConnection() as HttpURLConnection
+    private fun queryProtocolInfo(renderer: DlnaRenderer) {
+        val endpoint = renderer.connectionManagerUrl ?: run {
+            DlnaDiagnosticLog.record("Renderer has no ConnectionManager service; protocol negotiation unavailable")
+            return
+        }
+        val service = "urn:schemas-upnp-org:service:ConnectionManager:1"
+        val response = soap(renderer, "GetProtocolInfo", "", service, endpoint)
+        val sink = Regex("<Sink>(.*?)</Sink>", RegexOption.IGNORE_CASE or RegexOption.DOT_MATCHES_ALL)
+            .find(response)?.groupValues?.getOrNull(1).orEmpty()
+        DlnaDiagnosticLog.record("GetProtocolInfo Sink=${sink.ifBlank { "(empty)" }}")
+    }
+
+    private fun soap(
+        renderer: DlnaRenderer,
+        action: String,
+        body: String,
+        serviceType: String = AV_TRANSPORT,
+        endpoint: URL = renderer.controlUrl
+    ): String {
+        DlnaDiagnosticLog.record("SOAP $action -> $endpoint")
+        val envelope = """<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:$action xmlns:u="$serviceType">$body</u:$action></s:Body></s:Envelope>"""
+        val connection = endpoint.openConnection() as HttpURLConnection
         connection.requestMethod = "POST"
         connection.connectTimeout = 5000
         connection.readTimeout = 5000
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"")
-        connection.setRequestProperty("SOAPACTION", "\"$AV_TRANSPORT#$action\"")
+        connection.setRequestProperty("SOAPACTION", "\"$serviceType#$action\"")
         connection.outputStream.use { it.write(envelope.toByteArray(StandardCharsets.UTF_8)) }
         val code = connection.responseCode
         DlnaDiagnosticLog.record("SOAP $action HTTP status=$code")
@@ -132,8 +179,9 @@ object DlnaClient {
             DlnaDiagnosticLog.record("SOAP $action failed; response=$error", failure)
             throw failure
         }
-        connection.inputStream?.close()
+        val response = connection.inputStream.bufferedReader().use { it.readText() }
         connection.disconnect()
+        return response
     }
 
     private fun xmlEscape(value: String): String = value
