@@ -1758,6 +1758,7 @@ private fun DlnaOutputCard(context: Context) {
                                 selectedRenderer?.let { renderer ->
                                     runCatching { DlnaClient.stop(renderer) }
                                 }
+                                runCatching { castSession?.remoteMediaClient?.stop() }
                                 withContext(Dispatchers.IO) { DlnaPcmStreamServer.stop() }
                                 streaming = false
                                 status = "Disconnected"
