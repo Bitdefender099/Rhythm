@@ -304,6 +304,7 @@ dependencies {
     
     // MediaRouter for Android media output switching
     implementation(libs.androidx.mediarouter)
+    implementation(libs.google.play.services.cast.framework)
     
     // Coil for image loading
     implementation(libs.io.coil.kt.coil.compose)
