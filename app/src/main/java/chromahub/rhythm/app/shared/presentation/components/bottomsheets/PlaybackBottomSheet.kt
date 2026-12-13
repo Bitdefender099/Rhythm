@@ -106,9 +106,7 @@ import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaMetadata
 import com.google.android.gms.cast.framework.CastButtonFactory
-import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
-import com.google.android.gms.cast.framework.SessionManagerListener
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,6 +115,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import chromahub.rhythm.app.R
+import chromahub.rhythm.app.infrastructure.cast.CastOutputManager
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaClient
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaDiagnosticLog
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
@@ -1654,36 +1653,19 @@ private fun DlnaOutputCard(context: Context) {
     var busy by remember { mutableStateOf(false) }
     var streaming by remember { mutableStateOf(DlnaPcmStreamServer.isActive) }
     var status by remember { mutableStateOf("") }
-    var castSession by remember { mutableStateOf<CastSession?>(null) }
+    val castSession by CastOutputManager.session.collectAsState()
     var castAvailable by remember { mutableStateOf(true) }
 
-    DisposableEffect(context) {
-        val castContext = runCatching { CastContext.getSharedInstance(context) }.getOrNull()
-        if (castContext == null) {
-            castAvailable = false
-            onDispose { }
-        } else {
-            val listener = object : SessionManagerListener<CastSession> {
-                override fun onSessionStarting(session: CastSession) = Unit
-                override fun onSessionStarted(session: CastSession, sessionId: String) { castSession = session }
-                override fun onSessionStartFailed(session: CastSession, error: Int) { status = "Cast connection failed ($error)" }
-                override fun onSessionEnding(session: CastSession) = Unit
-                override fun onSessionEnded(session: CastSession, error: Int) {
-                    castSession = null
-                    if (streaming) {
-                        scope.launch { withContext(Dispatchers.IO) { DlnaPcmStreamServer.stop() }; streaming = false }
-                    }
-                }
-                override fun onSessionResuming(session: CastSession, sessionId: String) = Unit
-                override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) { castSession = session }
-                override fun onSessionResumeFailed(session: CastSession, error: Int) { castSession = null }
-                override fun onSessionSuspended(session: CastSession, reason: Int) = Unit
+    LaunchedEffect(context) {
+        runCatching { CastOutputManager.initialize(context) }
+            .onFailure {
+                castAvailable = false
+                status = it.message ?: "Google Cast is unavailable"
             }
-            castContext.sessionManager.addSessionManagerListener(listener, CastSession::class.java)
-            castSession = castContext.sessionManager.currentCastSession
-            onDispose {
-                castContext.sessionManager.removeSessionManagerListener(listener, CastSession::class.java)
-            }
+    }
+    LaunchedEffect(castSession) {
+        if (castSession == null && selectedRenderer == null && streaming) {
+            streaming = false
         }
     }
 
@@ -1759,6 +1741,7 @@ private fun DlnaOutputCard(context: Context) {
                                     runCatching { DlnaClient.stop(renderer) }
                                 }
                                 runCatching { castSession?.remoteMediaClient?.stop() }
+                                CastOutputManager.markOutputStopped()
                                 withContext(Dispatchers.IO) { DlnaPcmStreamServer.stop() }
                                 streaming = false
                                 status = "Disconnected"
@@ -1792,9 +1775,11 @@ private fun DlnaOutputCard(context: Context) {
                                     session.remoteMediaClient?.load(media, true)
                                         ?: throw IllegalStateException("Cast media session is unavailable")
                                     selectedRenderer = null
+                                    CastOutputManager.markOutputStarted()
                                     streaming = true
                                     status = "Casting processed Rhythm audio"
                                 } catch (error: Throwable) {
+                                    CastOutputManager.markOutputStopped()
                                     withContext(Dispatchers.IO) { DlnaPcmStreamServer.stop() }
                                     status = error.message ?: "Could not start Cast playback"
                                     DlnaDiagnosticLog.record("Google Cast output start failed", error)
