@@ -5,6 +5,8 @@
 package chromahub.rhythm.app.infrastructure.cast.dlna
 
 import android.content.Context
+import android.content.Intent
+import chromahub.rhythm.app.infrastructure.audio.dsp.RhythmAudioSinkCoordinator
 import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -29,12 +31,14 @@ import kotlin.math.min
  * the source file. The LAN server emits 16-bit stereo little-endian WAV at <=48 kHz.
  */
 object DlnaPcmStreamServer {
+    const val ACTION_OUTPUT_CHANGED = "chromahub.rhythm.app.action.DLNA_OUTPUT_CHANGED"
     private const val TAG = "Rhythm-DLNA-PCM"
     private const val PORT = 0
     private const val QUEUE_DEPTH = 64
     private val active = AtomicBoolean(false)
     private val running = AtomicBoolean(false)
     private val queue = ArrayBlockingQueue<ByteArray>(QUEUE_DEPTH)
+    @Volatile private var appContext: Context? = null
     @Volatile private var server: ServerSocket? = null
     @Volatile private var serverThread: Thread? = null
     @Volatile private var streamRate = 48_000
@@ -47,10 +51,13 @@ object DlnaPcmStreamServer {
 
     fun start(context: Context): String {
         if (running.get()) return streamUrl(context)
+        appContext = context.applicationContext
         val socket = ServerSocket(PORT, 1, InetAddress.getByName("0.0.0.0"))
         server = socket
         running.set(true)
         active.set(true)
+        RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
+        appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED))
         queue.clear()
         serverThread = Thread({ serve(socket) }, "Rhythm-DLNA-HTTP").apply {
             isDaemon = true
@@ -62,6 +69,8 @@ object DlnaPcmStreamServer {
 
     fun stop() {
         active.set(false)
+        RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
+        appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED))
         running.set(false)
         runCatching { server?.close() }
         server = null
