@@ -148,7 +148,7 @@ object DlnaClient {
         }
         val service = "urn:schemas-upnp-org:service:ConnectionManager:1"
         val response = soap(renderer, "GetProtocolInfo", "", service, endpoint)
-        val sink = Regex("<Sink>(.*?)</Sink>", RegexOption.IGNORE_CASE or RegexOption.DOT_MATCHES_ALL)
+        val sink = Regex("<Sink>(.*?)</Sink>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
             .find(response)?.groupValues?.getOrNull(1).orEmpty()
         DlnaDiagnosticLog.record("GetProtocolInfo Sink=${sink.ifBlank { "(empty)" }}")
     }
