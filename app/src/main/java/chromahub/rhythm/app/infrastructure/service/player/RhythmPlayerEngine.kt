@@ -1395,7 +1395,7 @@ class RhythmPlayerEngine(
         } catch (_: Exception) { false }
         val isBitPerfectRouting = appSettings.audioRoutingMode.value == "app"
 
-        val isOffloadSupported = !isBitPerfectRouting &&
+        val isOffloadSupported = !chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer.isActive &&\n            !isBitPerfectRouting &&
             !isOffloadDisabledByFailure &&
             !offloadFailedOnBuild &&
             appSettings.isAudioOffloadActive.value &&
