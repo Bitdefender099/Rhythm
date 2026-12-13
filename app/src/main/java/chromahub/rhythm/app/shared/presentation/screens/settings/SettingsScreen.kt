@@ -182,6 +182,7 @@ object SettingsRoutes {
     const val VIPER = "viper_settings"
     const val SLEEP_TIMER = "sleep_timer_settings"
     const val CRASH_LOG_HISTORY = "crash_log_history_settings"
+    const val DLNA_DIAGNOSTICS = "dlna_diagnostics_settings"
     const val QUEUE = "queue_settings"
     const val PLAYBACK = "playback_settings"
     const val LYRICS = "lyrics_settings"
@@ -286,6 +287,18 @@ fun SettingsScreen(
         }
     ) { modifier ->
         val settingGroups = listOf(
+            SettingGroup(
+                title = "Connections",
+                items = listOf(
+                    SettingItem(
+                        MaterialSymbolIcon("cast_connected"),
+                        "DLNA / UPnP",
+                        "Sony BDV-E880 • processed PCM stream • copyable diagnostics",
+                        palette = SettingsPalettes.Cyan,
+                        onClick = { onNavigateTo(SettingsRoutes.DLNA_DIAGNOSTICS) }
+                    )
+                )
+            ),
             // 1. Look & Feel
             SettingGroup(
                 title = context.getString(R.string.settings_section_appearance),
@@ -1046,6 +1059,7 @@ fun SettingsScreenWrapper(
                         SettingsRoutes.MINIPLAYER_CUSTOMIZATION -> MiniPlayerCustomizationSettingsScreen(onBackClick = handleBack)
                         SettingsRoutes.EXTERNAL_PLAYER_CUSTOMIZATION -> ExternalPlayerCustomizationSettingsScreen(onBackClick = handleBack)
                         SettingsRoutes.CRASH_LOG_HISTORY -> CrashLogHistorySettingsScreen(onBackClick = handleBack, appSettings = appSettings)
+                        SettingsRoutes.DLNA_DIAGNOSTICS -> DlnaDiagnosticsSettingsScreen(onBackClick = handleBack)
                         SettingsRoutes.QUEUE -> QueueSettingsScreen(onBackClick = handleBack)
                         SettingsRoutes.PLAYBACK -> PlaybackSettingsScreen(
                             onBackClick = handleBack,
