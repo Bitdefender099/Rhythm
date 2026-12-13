@@ -83,7 +83,7 @@ fun DlnaDiagnosticsSettingsScreen(onBackClick: () -> Unit) {
                     } catch (error: Throwable) {
                         DlnaDiagnosticLog.record("Renderer discovery failed", error)
                     } finally {
-                        runCatching { if (lock?.isHeld == true) lock.release() }
+                        runCatching { lock?.let { if (it.isHeld) it.release() } }
                         busy = false
                         refreshLog()
                     }
@@ -109,7 +109,7 @@ fun DlnaDiagnosticsSettingsScreen(onBackClick: () -> Unit) {
                                 selected = renderer
                                 try {
                                     DlnaDiagnosticLog.record("Selected renderer: ${renderer.friendlyName}")
-                                    val uri = DlnaPcmStreamServer.start(context)
+                                    val uri = withContext(Dispatchers.IO) { DlnaPcmStreamServer.start(context) }
                                     DlnaDiagnosticLog.record("Starting processed PCM stream: $uri")
                                     DlnaClient.play(renderer, uri, "Rhythm DSP Live", "audio/wav")
                                     playing = true
