@@ -26,8 +26,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses
+        run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses
       - name: Install Android platform and build tools
         run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
       - name: Set up Gradle
