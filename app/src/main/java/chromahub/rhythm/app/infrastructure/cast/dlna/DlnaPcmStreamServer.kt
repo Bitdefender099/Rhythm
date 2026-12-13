@@ -56,7 +56,7 @@ object DlnaPcmStreamServer {
         running.set(true)
         active.set(true)
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
-        appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED))
+        appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
         queue.clear()
         droppedChunks = 0L
         firstPcmChunkLogged.set(false)
@@ -72,7 +72,9 @@ object DlnaPcmStreamServer {
     fun stop() {
         active.set(false)
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
-        appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED))
+        appContext?.let { context ->
+            context.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
+        }
         running.set(false)
         runCatching { server?.close() }
         server = null
