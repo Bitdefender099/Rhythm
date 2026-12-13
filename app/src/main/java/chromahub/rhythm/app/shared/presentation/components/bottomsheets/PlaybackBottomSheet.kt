@@ -1685,7 +1685,7 @@ private fun DlnaOutputCard(context: Context) {
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Network audio", style = MaterialTheme.typography.titleMedium)
-                    Text("DLNA / UPnP • processed Rhythm audio", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("DLNA / Google Cast • processed Rhythm audio", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (streaming) {
                     AssistChip(onClick = {}, label = { Text("Streaming") })
