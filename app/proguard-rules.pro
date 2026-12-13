@@ -72,6 +72,27 @@
 -keep class io.ktor.** { *; }
 -dontwarn io.ktor.**
 
+
+# Google Cast SDK: preserve the Parcelable creators and dynamically loaded options provider.
+-keep class chromahub.rhythm.app.infrastructure.cast.RhythmCastOptionsProvider { *; }
+-keep public class com.google.android.gms.common.internal.safeparcel.SafeParcelable {
+    public static final *** NULL;
+}
+-keepnames class * implements android.os.Parcelable
+-keepclassmembers class * implements android.os.Parcelable {
+    public static final *** CREATOR;
+}
+-keep @interface com.google.android.gms.common.annotation.KeepName
+-keepnames @com.google.android.gms.common.annotation.KeepName class *
+-keepclassmembernames class * {
+    @com.google.android.gms.common.annotation.KeepName *;
+}
+-keep @interface com.google.android.gms.common.util.DynamiteApi
+-keep public @com.google.android.gms.common.util.DynamiteApi class * {
+    public <fields>;
+    public <methods>;
+}
+
 # ──────────────────────────────
 # Warnings Suppression
 # ──────────────────────────────
