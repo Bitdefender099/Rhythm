@@ -34,6 +34,7 @@ object DlnaPcmStreamServer {
     private const val QUEUE_DEPTH = 64
     private val active = AtomicBoolean(false)
     private val running = AtomicBoolean(false)
+    private val firstPcmChunkLogged = AtomicBoolean(false)
     private val queue = ArrayBlockingQueue<ByteArray>(QUEUE_DEPTH)
     @Volatile private var appContext: Context? = null
     @Volatile private var server: ServerSocket? = null
@@ -41,6 +42,7 @@ object DlnaPcmStreamServer {
     @Volatile private var streamRate = 48_000
     @Volatile private var lastFormat = "unconfigured"
     @Volatile private var droppedChunks = 0L
+    @Volatile private var lastUnsupportedEncoding = C.ENCODING_INVALID
     private var resamplePosition = 0.0
 
     val isActive: Boolean get() = active.get()
@@ -56,6 +58,9 @@ object DlnaPcmStreamServer {
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
         appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED))
         queue.clear()
+        droppedChunks = 0L
+        firstPcmChunkLogged.set(false)
+        lastUnsupportedEncoding = C.ENCODING_INVALID
         serverThread = Thread({ serve(socket) }, "Rhythm-DLNA-HTTP").apply {
             isDaemon = true
             start()
@@ -98,7 +103,10 @@ object DlnaPcmStreamServer {
             C.ENCODING_PCM_24BIT -> 3
             C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4
             else -> {
-                DlnaDiagnosticLog.record("Unsupported PCM encoding=$encoding; stream not updated")
+                if (lastUnsupportedEncoding != encoding) {
+                    lastUnsupportedEncoding = encoding
+                    DlnaDiagnosticLog.record("Unsupported PCM encoding=$encoding; stream not updated")
+                }
                 return
             }
         }
@@ -127,9 +135,15 @@ object DlnaPcmStreamServer {
         if (out.hasRemaining()) {
             val bytes = ByteArray(out.remaining())
             out.get(bytes)
+            if (firstPcmChunkLogged.compareAndSet(false, true)) {
+                DlnaDiagnosticLog.record("First post-DSP PCM block captured: ${bytes.size} bytes; source=${format.sampleRate}Hz/${channels}ch/encoding=$encoding; output=48000Hz/2ch/16bit")
+            }
             if (!queue.offer(bytes)) {
                 queue.poll()
                 droppedChunks++
+                if (droppedChunks == 1L || droppedChunks % 100L == 0L) {
+                    DlnaDiagnosticLog.record("PCM queue overrun; droppedChunks=$droppedChunks")
+                }
                 queue.offer(bytes)
             }
         }
