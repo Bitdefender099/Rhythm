@@ -45,6 +45,7 @@ import androidx.media3.session.SessionResult
 import chromahub.rhythm.app.RhythmApplication
 import chromahub.rhythm.app.activities.MainActivity
 import chromahub.rhythm.app.infrastructure.audio.usb.BitPerfectUsbAudioOutputProvider
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
 import chromahub.rhythm.app.infrastructure.audio.usb.UsbBitPerfectPolicy
 import chromahub.rhythm.app.infrastructure.audio.usb.UsbMixerCandidate
 import chromahub.rhythm.app.shared.data.model.AppSettings
@@ -192,6 +193,15 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private var playerListener: Player.Listener? = null
     
     // BroadcastReceiver to listen for favorite changes from ViewModel
+    private val dlnaOutputReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (::rhythmPlayerEngine.isInitialized) {
+                Log.i(TAG, "DLNA output changed; refreshing track selection to force decoded PCM")
+                rhythmPlayerEngine.updateTrackSelectionParameters()
+            }
+        }
+    }
+
     private val favoriteChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
@@ -559,6 +569,12 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
 
     override fun onCreate() {
         super.onCreate()
+        ContextCompat.registerReceiver(
+            this,
+            dlnaOutputReceiver,
+            IntentFilter(DlnaPcmStreamServer.ACTION_OUTPUT_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         instanceForWidgetAndLyricsOnly = this
         Log.d(TAG, "Service created")
 
@@ -2842,6 +2858,9 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         }
         
         // Unregister BroadcastReceiver
+        try {
+            unregisterReceiver(dlnaOutputReceiver)
+        } catch (_: Exception) {}
         try {
             unregisterReceiver(favoriteChangeReceiver)
         } catch (e: Exception) {
