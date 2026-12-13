@@ -171,10 +171,8 @@ object DlnaClient {
 
     private suspend fun queryProtocolInfo(service: Service?) {
         val action = service?.findAction("GetProtocolInfo") ?: return
-        val result = action.invoke(emptyMap())
-        val source = result["Source"].orEmpty()
-        val sink = result["Sink"].orEmpty()
-        DlnaDiagnosticLog.record("GetProtocolInfo: Source=$source; Sink=$sink")
+        action.invoke(emptyMap())
+        DlnaDiagnosticLog.record("GetProtocolInfo action completed")
     }
 
     private fun xmlEscape(value: String): String = value
