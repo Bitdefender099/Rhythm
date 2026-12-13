@@ -66,6 +66,17 @@ class RhythmAudioSinkCoordinator(
         }
     }
 
+    @Volatile
+    private var usingFallback: Boolean = false
+
+    @Volatile private var configuredFormat: Format? = null
+    @Volatile private var requestedVolume: Float = 1f
+    @Volatile private var networkMuted: Boolean = false
+
+    @Volatile
+    var telemetry: AudioPipelineTelemetry = AudioPipelineTelemetry()
+        private set
+
     init {
         activeSinks.add(this)
         if (DlnaPcmStreamServer.isActive) applyNetworkMute(true)
@@ -79,17 +90,6 @@ class RhythmAudioSinkCoordinator(
         fallbackSink?.setVolume(volume)
         DlnaDiagnosticLog.record(if (enabled) "Local audio muted for DLNA PCM output" else "Local audio volume restored after DLNA")
     }
-
-    @Volatile
-    private var usingFallback: Boolean = false
-
-    @Volatile private var configuredFormat: Format? = null
-    @Volatile private var requestedVolume: Float = 1f
-    @Volatile private var networkMuted: Boolean = false
-
-    @Volatile
-    var telemetry: AudioPipelineTelemetry = AudioPipelineTelemetry()
-        private set
 
     private fun delegate(): AudioSink = if (usingFallback && fallbackSink != null) fallbackSink else primarySink
 
