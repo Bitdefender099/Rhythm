@@ -4,6 +4,7 @@
  */
 package chromahub.rhythm.app.infrastructure.cast.dlna
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +14,7 @@ import net.mm2d.upnp.ControlPoint
 import net.mm2d.upnp.ControlPointFactory
 import net.mm2d.upnp.Device
 import net.mm2d.upnp.Service
+import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
@@ -23,14 +25,13 @@ data class DlnaRenderer(
     val location: URL,
     val controlUrl: URL,
     val connectionManagerUrl: URL? = null,
-    val serviceType: String
+    val serviceType: String,
+    val capabilityProfile: DlnaCapabilityProfile? = null
 )
 
 /**
  * UPnP discovery and AVTransport control backed by mmupnp.
- *
- * The control point performs SSDP ssdp:all discovery, parses root and embedded
- * device descriptions, and resolves service URLs from each device's URLBase.
+ * ConnectionManager Sink protocolInfo is queried directly and cached by UDN.
  */
 object DlnaClient {
     private const val AVT_SERVICE_ID = "urn:upnp-org:serviceId:AVTransport"
@@ -38,12 +39,13 @@ object DlnaClient {
     private const val AVT_SERVICE_PREFIX = "urn:schemas-upnp-org:service:AVTransport:"
     private const val CM_SERVICE_PREFIX = "urn:schemas-upnp-org:service:ConnectionManager:"
     private const val RENDERER_DEVICE_PREFIX = "urn:schemas-upnp-org:device:MediaRenderer"
+    private const val PREFS = "rhythm_dlna_capabilities"
 
     private val callbackHandler = Handler(Looper.getMainLooper())
     private val endpointByUdn = ConcurrentHashMap<String, Service>()
+    private val profileByUdn = ConcurrentHashMap<String, DlnaCapabilityProfile>()
 
-    @Volatile
-    private var controlPoint: ControlPoint? = null
+    @Volatile private var controlPoint: ControlPoint? = null
 
     private fun getControlPoint(): ControlPoint = synchronized(this) {
         controlPoint ?: ControlPointFactory.create(
@@ -56,74 +58,115 @@ object DlnaClient {
         }
     }
 
-    /** Discover all UPnP devices, then keep devices exposing a usable AVTransport service. */
-    suspend fun discover(timeoutMs: Int = 5500): List<DlnaRenderer> = withContext(Dispatchers.IO) {
-        DlnaDiagnosticLog.record("mmupnp SSDP discovery started; search=ssdp:all; timeout=${timeoutMs}ms")
-        val point = getControlPoint()
-        point.clearDeviceList()
-        endpointByUdn.clear()
-        point.search(null)
-        delay(timeoutMs.toLong())
+    /** Discover renderers and negotiate their advertised DLNA Sink protocol capabilities. */
+    suspend fun discover(context: Context? = null, timeoutMs: Int = 5500): List<DlnaRenderer> =
+        withContext(Dispatchers.IO) {
+            DlnaDiagnosticLog.record("mmupnp SSDP discovery started; search=ssdp:all; timeout=${timeoutMs}ms")
+            val point = getControlPoint()
+            point.clearDeviceList()
+            endpointByUdn.clear()
+            point.search(null)
+            delay(timeoutMs.toLong())
 
-        val allDevices = ArrayList<Device>()
-        val visited = HashSet<String>()
-        fun collect(device: Device) {
-            if (!visited.add(device.udn)) return
-            allDevices += device
-            device.deviceList.forEach(::collect)
+            val allDevices = ArrayList<Device>()
+            val visited = HashSet<String>()
+            fun collect(device: Device) {
+                if (!visited.add(device.udn)) return
+                allDevices += device
+                device.deviceList.forEach(::collect)
+            }
+            point.deviceList.forEach(::collect)
+
+            DlnaDiagnosticLog.record("mmupnp UPnP devices parsed=${allDevices.size}; roots=${point.deviceListSize}")
+            val prefs = context?.applicationContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val renderers = allDevices.mapNotNull { device ->
+                val service = findAvTransport(device)
+                val isRenderer = device.deviceType.startsWith(RENDERER_DEVICE_PREFIX, ignoreCase = true)
+                if (service == null || !hasRequiredActions(service)) {
+                    DlnaDiagnosticLog.record(
+                        "UPnP device ignored: name=${device.friendlyName}; type=${device.deviceType}; AVTransport=${service?.serviceType ?: "missing"}"
+                    )
+                    return@mapNotNull null
+                }
+                if (!isRenderer) {
+                    DlnaDiagnosticLog.record(
+                        "UPnP AVTransport device accepted despite non-standard device type: ${device.friendlyName}; type=${device.deviceType}"
+                    )
+                }
+                val connectionManager = findConnectionManager(device)
+                val base = URL(device.baseUrl)
+                val location = URL(device.location)
+                val managerUrl = connectionManager?.let { URL(base, it.controlUrl) }
+                val model = readDeviceModel(location)
+                val liveSink = runCatching {
+                    if (connectionManager != null && managerUrl != null) {
+                        queryProtocolInfo(managerUrl, connectionManager.serviceType)
+                    } else null
+                }.onFailure {
+                    DlnaDiagnosticLog.record("GetProtocolInfo unavailable for ${device.friendlyName}", it)
+                }.getOrNull()
+                val cached = prefs?.getString(device.udn, null)?.let {
+                    runCatching { DlnaCapabilityProfile.fromJson(org.json.JSONObject(it)) }.getOrNull()
+                }
+                val profile = if (liveSink != null) {
+                    DlnaCapabilityProfile.fromSink(
+                        device.udn, device.friendlyName, model, location.host, liveSink
+                    ).also { learned ->
+                        profileByUdn[device.udn] = learned
+                        prefs?.edit()?.putString(device.udn, learned.toJson().toString())?.apply()
+                    }
+                } else {
+                    cached?.copy(friendlyName = device.friendlyName, model = model, address = location.host)
+                        ?.also {
+                            profileByUdn[device.udn] = it
+                            DlnaDiagnosticLog.record("Using cached DLNA profile: ${it.friendlyName}; Sink entries=${it.sinkProtocolInfo.size}")
+                        }
+                }
+                val renderer = DlnaRenderer(
+                    friendlyName = device.friendlyName.ifBlank { "DLNA renderer" },
+                    udn = device.udn,
+                    location = location,
+                    controlUrl = URL(base, service.controlUrl),
+                    connectionManagerUrl = managerUrl,
+                    serviceType = service.serviceType,
+                    capabilityProfile = profile
+                )
+                endpointByUdn[renderer.udn] = service
+                profile?.let {
+                    DlnaDiagnosticLog.record(
+                        "DLNA capabilities: name=${it.friendlyName}; model=${it.model}; host=${it.address}; " +
+                            "Sink entries=${it.sinkProtocolInfo.size}; WAV/LPCM=${it.supportsPcmWav}; MP3=${it.supportsMp3}; AAC=${it.supportsAac}; " +
+                            "metadataComplete=${it.metadataComplete}; selected=${it.preferredImplementedFormat}"
+                    )
+                } ?: DlnaDiagnosticLog.record("DLNA capabilities unknown; conservative WAV/LPCM profile retained for ${renderer.friendlyName}")
+                DlnaDiagnosticLog.record(
+                    "DLNA renderer discovered: ${renderer.friendlyName}; service=${renderer.serviceType}; control=${renderer.controlUrl}"
+                )
+                renderer
+            }.distinctBy { it.udn }
+
+            DlnaDiagnosticLog.record("mmupnp discovery finished; valid renderers=${renderers.size}")
+            renderers
         }
-        point.deviceList.forEach(::collect)
-
-        DlnaDiagnosticLog.record("mmupnp UPnP devices parsed=${allDevices.size}; roots=${point.deviceListSize}")
-        val renderers = allDevices.mapNotNull { device ->
-            val service = findAvTransport(device)
-            val isRenderer = device.deviceType.startsWith(RENDERER_DEVICE_PREFIX, ignoreCase = true)
-            if (service == null || !hasRequiredActions(service)) {
-                DlnaDiagnosticLog.record(
-                    "UPnP device ignored: name=${device.friendlyName}; type=${device.deviceType}; AVTransport=${service?.serviceType ?: "missing"}"
-                )
-                return@mapNotNull null
-            }
-            if (!isRenderer) {
-                DlnaDiagnosticLog.record(
-                    "UPnP AVTransport device accepted despite non-standard device type: ${device.friendlyName}; type=${device.deviceType}"
-                )
-            }
-            val connectionManager = findConnectionManager(device)
-            val base = URL(device.baseUrl)
-            val renderer = DlnaRenderer(
-                friendlyName = device.friendlyName.ifBlank { "DLNA renderer" },
-                udn = device.udn,
-                location = URL(device.location),
-                controlUrl = URL(base, service.controlUrl),
-                connectionManagerUrl = connectionManager?.let { URL(base, it.controlUrl) },
-                serviceType = service.serviceType
-            )
-            endpointByUdn[renderer.udn] = service
-            DlnaDiagnosticLog.record(
-                "DLNA renderer discovered: ${renderer.friendlyName}; type=${device.deviceType}; service=${service.serviceType}; control=${renderer.controlUrl}"
-            )
-            runCatching { queryProtocolInfo(connectionManager) }
-                .onFailure { DlnaDiagnosticLog.record("GetProtocolInfo unavailable for ${renderer.friendlyName}", it) }
-            renderer
-        }.distinctBy { it.udn }
-
-        DlnaDiagnosticLog.record("mmupnp discovery finished; valid renderers=${renderers.size}")
-        renderers
-    }
 
     /** Set the live WAV resource and ask the selected renderer to play it. */
     suspend fun play(
         renderer: DlnaRenderer,
         mediaUrl: String,
         title: String,
-        mimeType: String = "audio/mpeg"
+        mimeType: String = "audio/wav"
     ) = withContext(Dispatchers.IO) {
         require(mediaUrl.startsWith("http://") || mediaUrl.startsWith("https://")) {
             "Media URL must be HTTP(S)"
         }
         val service = requireNotNull(endpointByUdn[renderer.udn]) {
             "Renderer is no longer available; search for devices again"
+        }
+        val profile = renderer.capabilityProfile ?: profileByUdn[renderer.udn]
+        if (profile?.supportsPcmWav == false) {
+            DlnaDiagnosticLog.record(
+                "Renderer explicitly omitted WAV/LPCM from Sink protocols; no verified alternate live encoder is available; attempting compatibility fallback anyway"
+            )
         }
         val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${xmlEscape(title)}</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="http-get:*:$mimeType:*">${xmlEscape(mediaUrl)}</res></item></DIDL-Lite>"""
         DlnaDiagnosticLog.record(
@@ -169,11 +212,50 @@ object DlnaClient {
         service.findAction("SetAVTransportURI") != null &&
             service.findAction("Play") != null
 
-    private suspend fun queryProtocolInfo(service: Service?) {
-        val action = service?.findAction("GetProtocolInfo") ?: return
-        action.invoke(emptyMap())
-        DlnaDiagnosticLog.record("GetProtocolInfo action completed")
+    private fun queryProtocolInfo(controlUrl: URL, serviceType: String): String? {
+        val connection = (controlUrl.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 3500
+            readTimeout = 3500
+            doOutput = true
+            setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"")
+            setRequestProperty("SOAPACTION", "\"$serviceType#GetProtocolInfo\"")
+        }
+        val body = """<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetProtocolInfo xmlns:u="$serviceType"></u:GetProtocolInfo></s:Body></s:Envelope>"""
+        return try {
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val response = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) error("GetProtocolInfo HTTP $code")
+            val source = Regex("<Source>(.*?)</Source>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                .find(response)?.groupValues?.getOrNull(1)?.let(::xmlUnescape).orEmpty()
+            val sink = Regex("<Sink>(.*?)</Sink>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                .find(response)?.groupValues?.getOrNull(1)?.let(::xmlUnescape)
+            DlnaDiagnosticLog.record("ConnectionManager GetProtocolInfo: sourceEntries=${source.split(',').count { it.isNotBlank() }}; sinkEntries=${sink.orEmpty().split(',').count { it.isNotBlank() }}")
+            sink
+        } finally {
+            connection.disconnect()
+        }
     }
+
+    private fun readDeviceModel(location: URL): String = runCatching {
+        val connection = (location.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 2500
+            readTimeout = 2500
+        }
+        try {
+            val xml = connection.inputStream.bufferedReader().use { it.readText() }
+            Regex("<modelName>(.*?)</modelName>", RegexOption.IGNORE_CASE)
+                .find(xml)?.groupValues?.getOrNull(1)?.let(::xmlUnescape).orEmpty()
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrDefault("")
+
+    private fun xmlUnescape(value: String): String = value
+        .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+        .replace("&apos;", "'").replace("&amp;", "&")
 
     private fun xmlEscape(value: String): String = value
         .replace("&", "&amp;")
