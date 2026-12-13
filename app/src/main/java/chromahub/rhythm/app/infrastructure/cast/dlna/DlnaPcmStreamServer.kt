@@ -218,7 +218,8 @@ object DlnaPcmStreamServer {
                     if (request.endsWith("\r\n\r\n")) break
                 }
                 val requestLine = request.lineSequence().firstOrNull().orEmpty()
-                DlnaDiagnosticLog.record("PCM HTTP client connected: ${connection.inetAddress.hostAddress}; request=$requestLine")
+                val rawHeaders = request.toString().lineSequence().drop(1).joinToString(" | ")
+                DlnaDiagnosticLog.record("PCM HTTP client connected: ${connection.inetAddress.hostAddress}; request=$requestLine; headers=$rawHeaders")
                 val output = BufferedOutputStream(connection.getOutputStream())
                 val rate = streamRate
                 val headers = "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nTransfer-Encoding: chunked\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n"
