@@ -7,7 +7,6 @@ package chromahub.rhythm.app.infrastructure.cast.dlna
 import android.content.Context
 import android.content.Intent
 import chromahub.rhythm.app.infrastructure.audio.dsp.RhythmAudioSinkCoordinator
-import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import java.io.BufferedInputStream
@@ -22,8 +21,6 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.floor
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Live, bounded PCM bridge from Media3's post-processor AudioSink to a DLNA HTTP WAV resource.
@@ -79,7 +76,7 @@ object DlnaPcmStreamServer {
     }
 
     fun onSinkConfigured(format: Format) {
-        streamRate = if (format.sampleRate > 48_000) 48_000 else format.sampleRate.coerceAtLeast(8_000)
+        streamRate = 48_000
         lastFormat = "${format.sampleRate}Hz/${format.channelCount}ch/encoding=${format.pcmEncoding} -> ${streamRate}Hz/2ch/16bit WAV"
         resamplePosition = 0.0
         DlnaDiagnosticLog.record("Post-DSP PCM tap configured: $lastFormat")
@@ -201,10 +198,17 @@ object DlnaPcmStreamServer {
                     request.append(b.toChar())
                     if (request.endsWith("\r\n\r\n")) break
                 }
-                DlnaDiagnosticLog.record("PCM HTTP client connected: ${connection.inetAddress.hostAddress}; request=${request.lineSequence().firstOrNull()}")
+                val requestLine = request.lineSequence().firstOrNull().orEmpty()
+                DlnaDiagnosticLog.record("PCM HTTP client connected: ${connection.inetAddress.hostAddress}; request=$requestLine")
                 val output = BufferedOutputStream(connection.getOutputStream())
                 val rate = streamRate
-                output.write(("HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nTransfer-Encoding: chunked\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n").toByteArray(Charsets.US_ASCII))
+                val headers = "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nTransfer-Encoding: chunked\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n"
+                if (requestLine.startsWith("HEAD ", ignoreCase = true)) {
+                    output.write(headers.toByteArray(Charsets.US_ASCII))
+                    output.flush()
+                    return
+                }
+                output.write(headers.toByteArray(Charsets.US_ASCII))
                 output.write(chunk(wavHeader(rate)))
                 output.flush()
                 while (running.get() && active.get() && !connection.isClosed) {
