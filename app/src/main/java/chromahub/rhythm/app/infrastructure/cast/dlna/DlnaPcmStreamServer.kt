@@ -34,6 +34,7 @@ object DlnaPcmStreamServer {
     private const val QUEUE_DEPTH = 64
     private val active = AtomicBoolean(false)
     private val running = AtomicBoolean(false)
+    private val clientStreaming = AtomicBoolean(false)
     private val firstPcmChunkLogged = AtomicBoolean(false)
     private val queue = ArrayBlockingQueue<ByteArray>(QUEUE_DEPTH)
     @Volatile private var appContext: Context? = null
@@ -55,6 +56,7 @@ object DlnaPcmStreamServer {
         server = socket
         running.set(true)
         active.set(true)
+        clientStreaming.set(false)
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
         appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
         queue.clear()
@@ -71,6 +73,7 @@ object DlnaPcmStreamServer {
 
     fun stop() {
         active.set(false)
+        clientStreaming.set(false)
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
         appContext?.let { context ->
             context.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
@@ -91,7 +94,7 @@ object DlnaPcmStreamServer {
 
     /** Called only for bytes actually accepted by AudioSink; never blocks the audio render thread. */
     fun capture(buffer: ByteBuffer, format: Format) {
-        if (!active.get() || !buffer.hasRemaining()) return
+        if (!active.get() || !clientStreaming.get() || !buffer.hasRemaining()) return
         val channels = format.channelCount
         val encoding = format.pcmEncoding
         if (channels <= 0 || format.sampleRate <= 0 || encoding == C.ENCODING_INVALID) {
@@ -224,6 +227,14 @@ object DlnaPcmStreamServer {
                     output.flush()
                     return
                 }
+                if (!requestLine.startsWith("GET ", ignoreCase = true)) {
+                    output.write("HTTP/1.1 405 Method Not Allowed\\r\\nConnection: close\\r\\n\\r\\n".toByteArray(Charsets.US_ASCII))
+                    output.flush()
+                    return
+                }
+                queue.clear()
+                clientStreaming.set(true)
+                DlnaDiagnosticLog.record("PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}")
                 output.write(headers.toByteArray(Charsets.US_ASCII))
                 output.write(chunk(wavHeader(rate)))
                 output.flush()
@@ -234,8 +245,10 @@ object DlnaPcmStreamServer {
                 }
                 output.write("0\r\n\r\n".toByteArray(Charsets.US_ASCII))
                 output.flush()
+                clientStreaming.set(false)
                 DlnaDiagnosticLog.record("PCM HTTP stream client disconnected")
             } catch (error: Exception) {
+                clientStreaming.set(false)
                 DlnaDiagnosticLog.record("PCM HTTP streaming error", error)
             }
         }
