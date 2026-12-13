@@ -41,7 +41,7 @@ The official Sony BDV-E880 operating instructions list these music file types (p
 - MP3 `.mp3` and AAC `.m4a`: the manual marks these with footnote 5, which explicitly says those formats are not played via DLNA.
 - DRM-protected and lossless-compressed variants are excluded by other footnotes.
 
-Sony's BDV-E880 specifications identify PC streaming via DLNA for audio/video/photo and list LPCM (.wav), MP3, WMA9 and AAC at the product level. The more detailed operating manual has the stricter DLNA footnotes above, so Rhythm deliberately targets WAV/LPCM rather than assuming MP3/AAC support. The manual does not publish an explicit DLNA WAV bit-depth/sample-rate matrix or a definitive HTTP MIME string. It separately documents 2-channel LPCM up to 48 kHz on the optical/coaxial digital inputs and up to 96 kHz on HDMI; those input figures must not be misrepresented as a DLNA-specific guarantee.
+Sony's BDV-E880 specifications identify PC streaming via DLNA for audio/video/photo and list LPCM (.wav), MP3, WMA9 and AAC at the product level. The more detailed operating manual's footnote 5 excludes AAC from DLNA, while MP3, WMA9 and LPCM remain listed without that exclusion. Rhythm deliberately targets WAV/LPCM for a processed PCM stream. The manual does not publish an explicit DLNA WAV bit-depth/sample-rate matrix or a definitive HTTP MIME string. It separately documents 2-channel LPCM up to 48 kHz on the optical/coaxial digital inputs and up to 96 kHz on HDMI; those input figures must not be misrepresented as a DLNA-specific guarantee.
 
 Official sources:
 - Sony BDV-E880 manuals: https://www.sony.com/electronics/support/product/bdv-e880/manuals
