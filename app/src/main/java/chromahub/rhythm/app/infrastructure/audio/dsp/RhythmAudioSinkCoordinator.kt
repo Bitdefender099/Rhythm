@@ -25,7 +25,6 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import chromahub.rhythm.app.infrastructure.service.player.replaygain.ReplayGainAudioProcessor
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaDiagnosticLog
-import java.nio.ByteBuffer
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -170,20 +169,7 @@ class RhythmAudioSinkCoordinator(
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         val sink = delegate()
-        val start = buffer.position()
-        val handled = sink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
-        val end = buffer.position()
-        if (DlnaPcmStreamServer.isActive) {
-            val format = configuredFormat
-            if (end > start && format != null) {
-                val accepted = buffer.duplicate().apply {
-                    position(start)
-                    limit(end)
-                }
-                DlnaPcmStreamServer.capture(accepted, format)
-            }
-        }
-        return handled
+        return sink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
     }
 
     override fun playToEndOfStream() = delegate().playToEndOfStream()
