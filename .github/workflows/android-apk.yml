@@ -11,7 +11,7 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -45,10 +45,20 @@ jobs:
         env:
           APPLE_MUSIC_FALLBACK_TOKEN: ${{ secrets.APPLE_MUSIC_FALLBACK_TOKEN }}
         run: ./gradlew --no-daemon --stacktrace assembleGithubRelease
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
           name: Rhythm-GitHub-Release-APK
           path: app/build/outputs/apk/github/release/*.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Publish downloadable prerelease
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="dlna-test-${GITHUB_RUN_ID}"
+          gh release create "$TAG" app/build/outputs/apk/github/release/*.apk \
+            --title "Rhythm DLNA test build ${GITHUB_RUN_NUMBER}" \
+            --notes "Automated GitHub flavor APK for testing processed PCM DLNA output." \
+            --prerelease
