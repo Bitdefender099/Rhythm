@@ -68,6 +68,7 @@ class RhythmAudioSinkCoordinator(
 
     init {
         activeSinks.add(this)
+        if (DlnaPcmStreamServer.isActive) applyNetworkMute(true)
     }
 
     private fun applyNetworkMute(enabled: Boolean) {
