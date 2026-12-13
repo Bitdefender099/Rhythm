@@ -60,7 +60,6 @@
 
     <application
         android:name=".RhythmApplication"
-        android:name=".RhythmApplication"
         android:allowBackup="true"
         android:usesCleartextTraffic="true"
         android:networkSecurityConfig="@xml/network_security_config"
