@@ -32,15 +32,22 @@ jobs:
           cache: gradle
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
-      - name: Create private.properties for build
+      - name: Configure persistent release signing
+        if: github.event_name != 'pull_request'
         env:
-          PRIVATE_PROPERTIES: ${{ secrets.PRIVATE_PROPERTIES }}
+          SIGNING_BUNDLE_BASE64: ${{ secrets.SIGNING_BUNDLE_BASE64 }}
         run: |
-          if [ -n "$PRIVATE_PROPERTIES" ]; then
-            printf '%s' "$PRIVATE_PROPERTIES" | base64 -di > ./private.properties
-          else
-            touch ./private.properties
+          if [ -z "$SIGNING_BUNDLE_BASE64" ]; then
+            echo "::error::Missing SIGNING_BUNDLE_BASE64 repository secret. Add the generated signing bundle in Settings > Secrets and variables > Actions."
+            exit 1
           fi
+          mkdir -p .config
+          printf '%s' "$SIGNING_BUNDLE_BASE64" | base64 --decode > /tmp/rhythm-signing-bundle.zip
+          unzip -oq /tmp/rhythm-signing-bundle.zip -d /tmp/rhythm-signing
+          install -m 600 /tmp/rhythm-signing/rhythm_signing_bundle/.config/rhythm-release.jks .config/rhythm-release.jks
+          install -m 600 /tmp/rhythm-signing/rhythm_signing_bundle/.config/keystore.properties .config/keystore.properties
+          test -s .config/rhythm-release.jks
+          test -s .config/keystore.properties
       - name: Build GitHub release APK
         env:
           APPLE_MUSIC_FALLBACK_TOKEN: ${{ secrets.APPLE_MUSIC_FALLBACK_TOKEN }}
@@ -60,5 +67,5 @@ jobs:
           TAG="dlna-test-${GITHUB_RUN_ID}"
           gh release create "$TAG" app/build/outputs/apk/github/release/*.apk \
             --title "Rhythm DLNA test build ${GITHUB_RUN_NUMBER}" \
-            --notes "Automated GitHub flavor APK for testing processed PCM DLNA output." \
+            --notes "Automated GitHub flavor APK for processed PCM DLNA output. Signed with the persistent Rhythm release key." \
             --prerelease
