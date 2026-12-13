@@ -63,7 +63,7 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
                     setReferenceCounted(false)
                     acquire()
                 }
-                val found = DlnaClient.discover()
+                val found = DlnaClient.discover(context)
                 devices = found
                 selectedUdn = found.firstOrNull()?.udn
                 status = if (found.isEmpty()) {
@@ -149,6 +149,12 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
                             Column {
                                 Text(device.friendlyName)
                                 Text(device.location.host, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                                device.capabilityProfile?.let { profile ->
+                                    Text(
+                                        "WAV/LPCM=${profile.supportsPcmWav ?: "نامشخص"} · MP3=${profile.supportsMp3 ?: "نامشخص"} · AAC=${profile.supportsAac ?: "نامشخص"}",
+                                        style = androidx.compose.material3.MaterialTheme.typography.labelSmall
+                                    )
+                                }
                             }
                         }
                     }
