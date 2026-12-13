@@ -111,13 +111,14 @@ object DlnaPcmStreamServer {
         val ratio = format.sampleRate.toDouble() / streamRate.toDouble()
         val out = ByteBuffer.allocate(((frameCount / ratio + 2) * 4).toInt()).order(ByteOrder.LITTLE_ENDIAN)
         var position = resamplePosition
-        while (position < frameCount - 1) {
-            val base = floor(position).toInt()
+        while (position < frameCount) {
+            val base = floor(position).toInt().coerceIn(0, frameCount - 1)
+            val next = (base + 1).coerceAtMost(frameCount - 1)
             val fraction = (position - base).toFloat()
             val leftA = sample(src, base, 0, channels, bytesPerSample, encoding)
             val rightA = sample(src, base, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
-            val leftB = sample(src, base + 1, 0, channels, bytesPerSample, encoding)
-            val rightB = sample(src, base + 1, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
+            val leftB = sample(src, next, 0, channels, bytesPerSample, encoding)
+            val rightB = sample(src, next, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
             val left = leftA + (leftB - leftA) * fraction
             val right = rightA + (rightB - rightA) * fraction
             out.putShort(toPcm16(left))
