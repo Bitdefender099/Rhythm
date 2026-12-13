@@ -253,6 +253,7 @@ fun SettingsScreen(
     var showDefaultScreenDialog by remember { mutableStateOf(false) }
     var showLanguageSwitcher by remember { mutableStateOf(false) }
     var showFdroidWarningDialog by remember { mutableStateOf(false) }
+    var showDlnaDialog by remember { mutableStateOf(false) }
     
     // Search state
     var searchQuery by remember { mutableStateOf("") }
@@ -375,6 +376,7 @@ fun SettingsScreen(
                 items = buildList {
                     // Equalizer is available in both LOCAL and STREAMING modes
                     add(SettingItem(RhythmIcons.Equalizer, context.getString(R.string.settings_equalizer_title), context.getString(R.string.settings_equalizer_desc), palette = SettingsPalettes.Coral, onClick = { onNavigateTo(SettingsRoutes.EQUALIZER) }))
+                    add(SettingItem(MaterialSymbolIcon("cast_connected"), "DLNA output", "Stream processed audio to a network player", palette = SettingsPalettes.Cyan, onClick = { showDlnaDialog = true }))
                     add(SettingItem(
                         icon = MaterialSymbolIcon("lyrics"),
                         title = context.getString(R.string.settings_lyrics_source),
@@ -644,6 +646,10 @@ fun SettingsScreen(
             )
         }
         
+        if (showDlnaDialog) {
+            DlnaDiagnosticsDialog(onDismiss = { showDlnaDialog = false })
+        }
+
         if (showFdroidWarningDialog) {
             FdroidUpdateWarningDialog(
                 onDismiss = { showFdroidWarningDialog = false },
