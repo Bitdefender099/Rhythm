@@ -28,6 +28,7 @@ navigationEvent = "1.2.0"
 accompanistPermissions = "0.37.3"
 fragmentKtx = "1.9.1"
 mediaRouter = "1.9.0"
+castFramework = "23.0.0"
 coilCompose = "2.7.0"
 jaudiotagger = "3.0.1"
 taglib = "1.0.6"
@@ -91,6 +92,7 @@ com-google-accompanist-accompanist-permissions = { group = "com.google.accompani
 androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragmentKtx" }
 androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfile" }
 androidx-mediarouter = { group = "androidx.mediarouter", name = "mediarouter", version.ref = "mediaRouter" }
+google-play-services-cast-framework = { group = "com.google.android.gms", name = "play-services-cast-framework", version.ref = "castFramework" }
 io-coil-kt-coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coilCompose" }
 net-jthink-jaudiotagger = { group = "net.jthink", name = "jaudiotagger", version.ref = "jaudiotagger" }
 com-squareup-retrofit2-retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
