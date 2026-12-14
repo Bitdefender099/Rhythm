@@ -229,7 +229,7 @@ object DlnaPcmStreamServer {
                     val split = line.indexOf(':')
                     if (split <= 0) null else line.substring(0, split).trim().lowercase() to line.substring(split + 1).trim()
                 }.toMap()
-                DlnaDiagnosticLog.record("PCM HTTP client connected: \${connection.inetAddress.hostAddress}; request=$requestLine; headers=\${lines.drop(1).joinToString(" | ")}")
+                DlnaDiagnosticLog.record("PCM HTTP client connected: ${connection.inetAddress.hostAddress}; request=$requestLine; headers=${lines.drop(1).joinToString(" | ")}")
                 val output = BufferedOutputStream(connection.getOutputStream())
                 if (path != "/rhythm/live.wav") {
                     output.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
@@ -251,7 +251,7 @@ object DlnaPcmStreamServer {
                     append("Content-Type: audio/wav\r\n")
                     append("Content-Length: $liveLength\r\n")
                     append("Accept-Ranges: bytes\r\n")
-                    if (method == "GET" && rangedFromZero) append("Content-Range: bytes 0-\${liveLength - 1}/$liveLength\r\n")
+                    if (method == "GET" && rangedFromZero) append("Content-Range: bytes 0-${liveLength - 1}/$liveLength\r\n")
                     append("transferMode.dlna.org: Streaming\r\n")
                     append("contentFeatures.dlna.org: DLNA.ORG_PN=LPCM;DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000\r\n")
                     append("Cache-Control: no-store\r\n")
@@ -260,18 +260,18 @@ object DlnaPcmStreamServer {
                 if (method == "HEAD") {
                     output.write(response.toByteArray(Charsets.US_ASCII))
                     output.flush()
-                    DlnaDiagnosticLog.record("PCM HTTP HEAD answered; client=\${connection.inetAddress.hostAddress}; liveLength=$liveLength")
+                    DlnaDiagnosticLog.record("PCM HTTP HEAD answered; client=${connection.inetAddress.hostAddress}; liveLength=$liveLength")
                     return
                 }
                 if (!clientStreaming.compareAndSet(false, true)) {
                     output.write("HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
                     output.flush()
-                    DlnaDiagnosticLog.record("PCM HTTP duplicate GET rejected; active stream retained; client=\${connection.inetAddress.hostAddress}")
+                    DlnaDiagnosticLog.record("PCM HTTP duplicate GET rejected; active stream retained; client=${connection.inetAddress.hostAddress}")
                     return
                 }
                 ownsStream = true
                 queue.clear()
-                DlnaDiagnosticLog.record("PCM HTTP GET stream opened; client=\${connection.inetAddress.hostAddress}; range=\${range ?: "none"}; ua=\${requestHeaders["user-agent"] ?: "unknown"}")
+                DlnaDiagnosticLog.record("PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}")
                 output.write(response.toByteArray(Charsets.US_ASCII))
                 output.write(wavHeader(rate))
                 output.flush()
