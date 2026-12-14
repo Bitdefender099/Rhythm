@@ -36,10 +36,13 @@ object DlnaPcmStreamServer {
     private val running = AtomicBoolean(false)
     private val clientStreaming = AtomicBoolean(false)
     private val firstPcmChunkLogged = AtomicBoolean(false)
+    private data class RawPcmChunk(val bytes: ByteArray, val format: Format)
     private val queue = ArrayBlockingQueue<ByteArray>(QUEUE_DEPTH)
+    private val rawQueue = ArrayBlockingQueue<RawPcmChunk>(QUEUE_DEPTH)
     @Volatile private var appContext: Context? = null
     @Volatile private var server: ServerSocket? = null
     @Volatile private var serverThread: Thread? = null
+    @Volatile private var pcmWorkerThread: Thread? = null
     @Volatile private var activeStreamClient: Socket? = null
     @Volatile private var responseContentType = "audio/wav"
     @Volatile private var outputIsL16 = false
@@ -97,9 +100,14 @@ object DlnaPcmStreamServer {
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
         appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
         queue.clear()
+        rawQueue.clear()
         droppedChunks = 0L
         firstPcmChunkLogged.set(false)
         lastUnsupportedEncoding = C.ENCODING_INVALID
+        pcmWorkerThread = Thread({ processRawPcmQueue() }, "Rhythm-DLNA-PCM-worker").apply {
+            isDaemon = true
+            start()
+        }
         serverThread = Thread({ serve(socket) }, "Rhythm-DLNA-HTTP").apply {
             isDaemon = true
             start()
@@ -115,6 +123,9 @@ object DlnaPcmStreamServer {
         clientStreaming.set(false)
         runCatching { activeStreamClient?.close() }
         activeStreamClient = null
+        pcmWorkerThread?.interrupt()
+        pcmWorkerThread = null
+        rawQueue.clear()
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
         appContext?.let { context ->
             context.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
@@ -132,9 +143,42 @@ object DlnaPcmStreamServer {
         DlnaDiagnosticLog.record("Post-DSP PCM tap configured: $lastFormat")
     }
 
-    /** Called only for bytes actually accepted by AudioSink; never blocks the audio render thread. */
-    fun capture(buffer: ByteBuffer, format: Format) {
+    /**
+     * Copy final post-DSP PCM into a bounded handoff queue. This method runs on Media3's
+     * audio-processing thread, so it performs no resampling, sample conversion, or socket I/O.
+     */
+    fun capturePostDsp(buffer: ByteBuffer, format: Format) {
         if (!active.get() || !clientStreaming.get() || !buffer.hasRemaining()) return
+        val source = buffer.duplicate()
+        val bytes = ByteArray(source.remaining())
+        source.get(bytes)
+        val chunk = RawPcmChunk(bytes, format)
+        if (!rawQueue.offer(chunk)) {
+            rawQueue.poll()
+            droppedChunks++
+            if (droppedChunks == 1L || droppedChunks % 100L == 0L) {
+                DlnaDiagnosticLog.record("Raw post-DSP PCM queue overrun; droppedChunks=$droppedChunks")
+            }
+            rawQueue.offer(chunk)
+        }
+    }
+
+    private fun processRawPcmQueue() {
+        while (running.get() && !Thread.currentThread().isInterrupted) {
+            try {
+                val chunk = rawQueue.poll(250, TimeUnit.MILLISECONDS) ?: continue
+                convertAndQueue(ByteBuffer.wrap(chunk.bytes).order(ByteOrder.LITTLE_ENDIAN), chunk.format)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            } catch (error: Exception) {
+                DlnaDiagnosticLog.record("Post-DSP PCM conversion error", error)
+            }
+        }
+    }
+
+    /** Runs on the dedicated PCM worker, never on Media3's audio render thread. */
+    private fun convertAndQueue(buffer: ByteBuffer, format: Format) {
         val channels = format.channelCount
         val encoding = format.pcmEncoding
         if (channels <= 0 || format.sampleRate <= 0 || encoding == C.ENCODING_INVALID) {
@@ -189,7 +233,7 @@ object DlnaPcmStreamServer {
                 }
             }
             if (firstPcmChunkLogged.compareAndSet(false, true)) {
-                DlnaDiagnosticLog.record("First post-DSP PCM block captured: ${bytes.size} bytes; source=${format.sampleRate}Hz/${channels}ch/encoding=$encoding; output=48000Hz/2ch/16bit")
+                DlnaDiagnosticLog.record("First post-DSP PCM block captured: ${bytes.size} bytes; source=${format.sampleRate}Hz/${channels}ch/encoding=$encoding; output=${streamRate}Hz/2ch/16bit")
             }
             if (!queue.offer(bytes)) {
                 queue.poll()
@@ -319,6 +363,8 @@ object DlnaPcmStreamServer {
                 }
                 ownsStream = true
                 queue.clear()
+                rawQueue.clear()
+                resamplePosition = 0.0
                 DlnaDiagnosticLog.record("PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType")
                 output.write(response.toByteArray(Charsets.US_ASCII))
                 if (!outputIsL16) output.write(chunk(wavHeader(rate)))
