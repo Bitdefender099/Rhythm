@@ -64,7 +64,7 @@ object DlnaPcmStreamServer {
         if (outputIsL16) {
             val rate = Regex("(?:^|;)\\s*rate=(\\d+)", RegexOption.IGNORE_CASE)
                 .find(contentType)?.groupValues?.getOrNull(1)?.toIntOrNull()
-            require(rate in setOf(44_100, 48_000)) { "Unsupported advertised audio/L16 sample rate: $contentType" }
+            require(rate == 44_100 || rate == 48_000) { "Unsupported advertised audio/L16 sample rate: $contentType" }
             negotiatedStreamRate = rate
         } else {
             negotiatedStreamRate = 48_000
