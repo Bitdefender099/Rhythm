@@ -14,7 +14,6 @@ import net.mm2d.upnp.ControlPoint
 import net.mm2d.upnp.ControlPointFactory
 import net.mm2d.upnp.Device
 import net.mm2d.upnp.Service
-import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
@@ -97,13 +96,15 @@ object DlnaClient {
                 val base = URL(device.baseUrl)
                 val location = URL(device.location)
                 val managerUrl = connectionManager?.let { URL(base, it.controlUrl) }
-                val model = readDeviceModel(location)
+                val model = listOfNotNull(
+                    device.manufacture?.takeIf(String::isNotBlank),
+                    device.modelName.takeIf(String::isNotBlank),
+                    device.modelNumber?.takeIf(String::isNotBlank)
+                ).joinToString(" / ")
                 val liveSink = runCatching {
-                    if (connectionManager != null && managerUrl != null) {
-                        queryProtocolInfo(managerUrl, connectionManager.serviceType)
-                    } else null
+                    connectionManager?.let(::queryProtocolInfo)
                 }.onFailure {
-                    DlnaDiagnosticLog.record("GetProtocolInfo unavailable for ${device.friendlyName}", it)
+                    DlnaDiagnosticLog.record("mmupnp GetProtocolInfo unavailable for ${device.friendlyName}", it)
                 }.getOrNull()
                 val cached = prefs?.getString(device.udn, null)?.let {
                     runCatching { DlnaCapabilityProfile.fromJson(org.json.JSONObject(it)) }.getOrNull()
@@ -225,51 +226,22 @@ object DlnaClient {
         service.findAction("SetAVTransportURI") != null &&
             service.findAction("Play") != null
 
-    private fun queryProtocolInfo(controlUrl: URL, serviceType: String): String? {
-        val connection = (controlUrl.openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 3500
-            readTimeout = 3500
-            doOutput = true
-            setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"")
-            setRequestProperty("SOAPACTION", "\"$serviceType#GetProtocolInfo\"")
-        }
-        val body = """<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetProtocolInfo xmlns:u="$serviceType"></u:GetProtocolInfo></s:Body></s:Envelope>"""
-        return try {
-            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val code = connection.responseCode
-            val response = (if (code in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) error("GetProtocolInfo HTTP $code")
-            val source = Regex("<Source>(.*?)</Source>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-                .find(response)?.groupValues?.getOrNull(1)?.let(::xmlUnescape).orEmpty()
-            val sink = Regex("<Sink>(.*?)</Sink>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-                .find(response)?.groupValues?.getOrNull(1)?.let(::xmlUnescape)
-            DlnaDiagnosticLog.record("ConnectionManager GetProtocolInfo: sourceEntries=${source.split(',').count { it.isNotBlank() }}; sinkEntries=${sink.orEmpty().split(',').count { it.isNotBlank() }}; rawSink=${sink.orEmpty().take(12000)}")
-            sink
-        } finally {
-            connection.disconnect()
-        }
+    /**
+     * Query the renderer's actual Sink capabilities through mmupnp's parsed ConnectionManager
+     * service/action model. This keeps SSDP, service discovery and SOAP invocation on one UPnP
+     * stack instead of hand-building a second SOAP client beside the library.
+     */
+    private suspend fun queryProtocolInfo(service: Service): String? {
+        val action = service.findAction("GetProtocolInfo") ?: return null
+        val result = action.invoke(emptyMap())
+        val source = result["Source"].orEmpty()
+        val sink = result["Sink"]
+        DlnaDiagnosticLog.record(
+            "mmupnp ConnectionManager GetProtocolInfo: sourceEntries=${source.split(',').count { it.isNotBlank() }}; " +
+                "sinkEntries=${sink.orEmpty().split(',').count { it.isNotBlank() }}; rawSink=${sink.orEmpty().take(12000)}"
+        )
+        return sink
     }
-
-    private fun readDeviceModel(location: URL): String = runCatching {
-        val connection = (location.openConnection() as HttpURLConnection).apply {
-            connectTimeout = 2500
-            readTimeout = 2500
-        }
-        try {
-            val xml = connection.inputStream.bufferedReader().use { it.readText() }
-            val manufacturer = Regex("<manufacturer>(.*?)</manufacturer>", RegexOption.IGNORE_CASE)
-                .find(xml)?.groupValues?.getOrNull(1)?.let(::xmlUnescape).orEmpty()
-            val model = Regex("<modelName>(.*?)</modelName>", RegexOption.IGNORE_CASE)
-                .find(xml)?.groupValues?.getOrNull(1)?.let(::xmlUnescape).orEmpty()
-            val modelNumber = Regex("<modelNumber>(.*?)</modelNumber>", RegexOption.IGNORE_CASE)
-                .find(xml)?.groupValues?.getOrNull(1)?.let(::xmlUnescape).orEmpty()
-            listOf(manufacturer, model, modelNumber).filter(String::isNotBlank).joinToString(" / ")
-        } finally {
-            connection.disconnect()
-        }
-    }.getOrDefault("")
 
     private fun xmlUnescape(value: String): String = value
         .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
