@@ -51,9 +51,10 @@ data class DlnaCapabilityProfile(
         get() = pcmProtocolInfo?.split(':', limit = 4)?.getOrNull(2) ?: "audio/wav"
 
     /** Resource metadata describes our live output, not the receiver capability record. */
-    val pcmOutputProtocolInfo: String
+    val pcmOutputProtocolInfo: String?
         get() {
-            val fields = pcmProtocolInfo?.split(':', limit = 4).orEmpty()
+            val selected = pcmProtocolInfo ?: return null
+            val fields = selected.split(':', limit = 4)
             val network = fields.getOrNull(1).orEmpty().ifBlank { "*" }
             val mime = fields.getOrNull(2).orEmpty().ifBlank { pcmContentType }
             val sinkInfo = fields.getOrNull(3).orEmpty()
