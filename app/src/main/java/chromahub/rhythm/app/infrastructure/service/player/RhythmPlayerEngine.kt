@@ -37,6 +37,7 @@ import chromahub.rhythm.app.infrastructure.audio.RhythmSpatializationProcessor
 import chromahub.rhythm.app.infrastructure.audio.RhythmMonoAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.StreamHealthTracker
 import chromahub.rhythm.app.infrastructure.audio.dsp.AudioPipelineTelemetry
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmTapAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.dsp.RhythmAudioSinkCoordinator
 import chromahub.rhythm.app.infrastructure.audio.dsp.SampleRateCapAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.dsp.SurroundDownmixAudioProcessor
@@ -580,6 +581,7 @@ class RhythmPlayerEngine(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): androidx.media3.exoplayer.audio.AudioSink? {
+                val dlnaPcmTapProcessor = DlnaPcmTapAudioProcessor()
                 val processors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
                 if (downmixProcessor != null) {
                     processors.add(downmixProcessor)
@@ -622,7 +624,7 @@ class RhythmPlayerEngine(
                 val safeSilenceSkippingProcessor = SafeSilenceSkippingAudioProcessor(silenceSkippingDelegate)
                 val sonicAudioProcessor = SonicAudioProcessor()
                 val allProcessors: Array<androidx.media3.common.audio.AudioProcessor> =
-                    (listOf(safeSilenceSkippingProcessor) + processors + sonicAudioProcessor).toTypedArray()
+                    (listOf(safeSilenceSkippingProcessor) + processors + sonicAudioProcessor + dlnaPcmTapProcessor).toTypedArray()
                 val processorChain = object : androidx.media3.common.audio.AudioProcessorChain {
                     override fun getAudioProcessors(): Array<androidx.media3.common.audio.AudioProcessor> = allProcessors
 
