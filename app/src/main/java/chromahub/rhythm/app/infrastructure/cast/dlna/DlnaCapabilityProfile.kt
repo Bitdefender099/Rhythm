@@ -25,13 +25,25 @@ data class DlnaCapabilityProfile(
     val observedHttpMethods: Set<String> = emptySet(),
     val updatedAtMs: Long = System.currentTimeMillis()
 ) {
+    /** Exact HTTP WAV protocol entry advertised by the receiver and supported by this bridge. */
+    val pcmWavProtocolInfo: String?
+        get() = sinkProtocolInfo.firstOrNull { entry ->
+            val fields = entry.split(':', limit = 4)
+            val protocol = fields.getOrNull(0).orEmpty()
+            val mime = fields.getOrNull(2).orEmpty().substringBefore(';').lowercase()
+            protocol.equals("http-get", ignoreCase = true) &&
+                mime in setOf("audio/wav", "audio/x-wav", "audio/vnd.wave")
+        }
+
+    val pcmWavMimeType: String
+        get() = pcmWavProtocolInfo?.split(':', limit = 4)?.getOrNull(2)?.substringBefore(';') ?: "audio/wav"
+
     val preferredImplementedFormat: String
         get() = when {
-            supportsPcmWav == true -> "audio/wav (LPCM)"
+            supportsPcmWav == true -> "$pcmWavMimeType (advertised by receiver)"
             supportsPcmWav == null -> "audio/wav (conservative fallback; Sink unknown)"
             else -> "No advertised implemented PCM profile"
         }
-
     fun toJson(): JSONObject = JSONObject()
         .put("udn", udn)
         .put("friendlyName", friendlyName)
@@ -54,12 +66,13 @@ data class DlnaCapabilityProfile(
             sink: String?
         ): DlnaCapabilityProfile {
             val entries = sink.orEmpty().split(',').map(String::trim).filter(String::isNotEmpty)
+            // This bridge emits a WAV container. audio/L16 is raw PCM, not WAV.
             val pcm = entries.any { entry ->
                 val fields = entry.split(':', limit = 4)
+                val protocol = fields.getOrNull(0).orEmpty()
                 val mime = fields.getOrNull(2).orEmpty().substringBefore(';').lowercase()
-                val info = fields.getOrNull(3).orEmpty().uppercase()
-                mime in setOf("audio/wav", "audio/x-wav", "audio/l16") ||
-                    "LPCM" in info || "L16" in info
+                protocol.equals("http-get", ignoreCase = true) &&
+                    mime in setOf("audio/wav", "audio/x-wav", "audio/vnd.wave")
             }
             val mp3 = entries.any { it.split(':', limit = 4).getOrNull(2).orEmpty().substringBefore(';').lowercase() in setOf("audio/mpeg", "audio/mp3") }
             val aac = entries.any { it.split(':', limit = 4).getOrNull(2).orEmpty().substringBefore(';').lowercase() in setOf("audio/aac", "audio/mp4", "audio/x-aac") }
