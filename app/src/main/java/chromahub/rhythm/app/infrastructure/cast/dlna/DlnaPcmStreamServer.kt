@@ -355,7 +355,7 @@ object DlnaPcmStreamServer {
                 val previous = synchronized(this) {
                     val old = activeStreamClient
                     activeStreamClient = connection
-                    clientStreaming.set(true)
+                    clientStreaming.set(false)
                     old
                 }
                 if (previous != null && previous !== connection) {
@@ -366,6 +366,7 @@ object DlnaPcmStreamServer {
                 queue.clear()
                 rawQueue.clear()
                 resamplePosition = 0.0
+                clientStreaming.set(true)
                 DlnaDiagnosticLog.record("PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType")
                 output.write(response.toByteArray(Charsets.US_ASCII))
                 if (!outputIsL16) output.write(chunk(wavHeader(rate)))
