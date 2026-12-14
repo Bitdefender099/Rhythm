@@ -330,7 +330,7 @@ object DlnaPcmStreamServer {
                 }
                 if (!connection.isClosed && connection.isConnected) {
                     runCatching {
-                        output.write("0\\r\\n\\r\\n".toByteArray(Charsets.US_ASCII))
+                        output.write("0\r\n\r\n".toByteArray(Charsets.US_ASCII))
                         output.flush()
                     }
                 }
