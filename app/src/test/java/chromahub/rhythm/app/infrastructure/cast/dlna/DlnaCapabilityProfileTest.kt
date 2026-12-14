@@ -20,6 +20,9 @@ class DlnaCapabilityProfileTest {
         assertTrue(profile.supportsPcmWav == true)
         assertEquals("http-get:*:audio/wav:DLNA.ORG_PN=LPCM;DLNA.ORG_OP=00", profile.pcmWavProtocolInfo)
         assertEquals("audio/wav", profile.pcmWavMimeType)
+        assertTrue(profile.pcmOutputProtocolInfo.contains("DLNA.ORG_OP=00"))
+        assertTrue(profile.pcmOutputProtocolInfo.contains("DLNA.ORG_CI=1"))
+        assertTrue(profile.pcmOutputProtocolInfo.contains("DLNA.ORG_PN=LPCM"))
     }
 
     @Test
