@@ -25,23 +25,45 @@ data class DlnaCapabilityProfile(
     val observedHttpMethods: Set<String> = emptySet(),
     val updatedAtMs: Long = System.currentTimeMillis()
 ) {
-    /** Exact HTTP WAV protocol entry advertised by the receiver and supported by this bridge. */
-    val pcmWavProtocolInfo: String?
+    /** First PCM representation this app can actually emit and the renderer advertises. */
+    val pcmProtocolInfo: String?
         get() = sinkProtocolInfo.firstOrNull { entry ->
             val fields = entry.split(':', limit = 4)
             val protocol = fields.getOrNull(0).orEmpty()
-            val mime = fields.getOrNull(2).orEmpty().substringBefore(';').lowercase()
+            val mimeField = fields.getOrNull(2).orEmpty()
+            val mime = mimeField.substringBefore(';').lowercase()
             protocol.equals("http-get", ignoreCase = true) &&
                 mime in setOf("audio/wav", "audio/x-wav", "audio/vnd.wave")
+        } ?: sinkProtocolInfo.firstOrNull { entry ->
+            val fields = entry.split(':', limit = 4)
+            val protocol = fields.getOrNull(0).orEmpty()
+            val mimeField = fields.getOrNull(2).orEmpty()
+            val mime = mimeField.substringBefore(';').lowercase()
+            val rate = Regex("(?:^|;)\\s*rate=(\\d+)", RegexOption.IGNORE_CASE)
+                .find(mimeField)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val channels = Regex("(?:^|;)\\s*channels=(\\d+)", RegexOption.IGNORE_CASE)
+                .find(mimeField)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            protocol.equals("http-get", ignoreCase = true) &&
+                mime == "audio/l16" && rate in setOf(44_100, 48_000) && channels == 2
+        }
+
+    val pcmContentType: String
+        get() = pcmProtocolInfo?.split(':', limit = 4)?.getOrNull(2) ?: "audio/wav"
+
+    val pcmWavProtocolInfo: String?
+        get() = sinkProtocolInfo.firstOrNull { entry ->
+            val fields = entry.split(':', limit = 4)
+            fields.getOrNull(0).orEmpty().equals("http-get", ignoreCase = true) &&
+                fields.getOrNull(2).orEmpty().substringBefore(';').lowercase() in
+                setOf("audio/wav", "audio/x-wav", "audio/vnd.wave")
         }
 
     val pcmWavMimeType: String
         get() = pcmWavProtocolInfo?.split(':', limit = 4)?.getOrNull(2)?.substringBefore(';') ?: "audio/wav"
-
     val preferredImplementedFormat: String
         get() = when {
-            supportsPcmWav == true -> "$pcmWavMimeType (advertised by receiver)"
-            supportsPcmWav == null -> "audio/wav (conservative fallback; Sink unknown)"
+            pcmProtocolInfo != null -> "$pcmContentType (advertised by receiver)"
+            sinkProtocolInfo.isEmpty() -> "audio/wav (conservative fallback; Sink unknown)"
             else -> "No advertised implemented PCM profile"
         }
     fun toJson(): JSONObject = JSONObject()
