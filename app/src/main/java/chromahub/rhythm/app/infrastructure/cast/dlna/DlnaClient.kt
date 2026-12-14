@@ -116,11 +116,21 @@ object DlnaClient {
                         prefs?.edit()?.putString(device.udn, learned.toJson().toString())?.apply()
                     }
                 } else {
-                    cached?.copy(friendlyName = device.friendlyName, model = model, address = location.host)
-                        ?.also {
-                            profileByUdn[device.udn] = it
-                            DlnaDiagnosticLog.record("Using cached DLNA profile: ${it.friendlyName}; Sink entries=${it.sinkProtocolInfo.size}")
-                        }
+                    // Re-parse persisted raw Sink entries with the current capability rules.
+                    // This prevents older cached heuristics (e.g. treating raw audio/L16 as WAV)
+                    // from authorizing a container the renderer never advertised.
+                    cached?.let { previous ->
+                        DlnaCapabilityProfile.fromSink(
+                            device.udn, device.friendlyName, model, location.host,
+                            previous.sinkProtocolInfo.joinToString(",")
+                        ).copy(
+                            observedHttpMethods = previous.observedHttpMethods,
+                            updatedAtMs = previous.updatedAtMs
+                        )
+                    }?.also { learned ->
+                        profileByUdn[device.udn] = learned
+                        DlnaDiagnosticLog.record("Using revalidated cached DLNA profile: ${learned.friendlyName}; Sink entries=${learned.sinkProtocolInfo.size}; WAV=${learned.supportsPcmWav}")
+                    }
                 }
                 val renderer = DlnaRenderer(
                     friendlyName = device.friendlyName.ifBlank { "DLNA renderer" },
