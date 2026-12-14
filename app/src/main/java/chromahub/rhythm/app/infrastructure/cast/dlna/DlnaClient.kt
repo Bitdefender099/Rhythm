@@ -178,7 +178,7 @@ object DlnaClient {
             DlnaDiagnosticLog.record("DLNA negotiation rejected: renderer advertises no implemented PCM transport (WAV or supported L16); Sink=$advertised")
             error("This DLNA receiver does not advertise a supported PCM profile (WAV or supported L16).")
         }
-        val selectedProtocolInfo = profile?.pcmProtocolInfo ?: "http-get:*:$mimeType:*"
+        val selectedProtocolInfo = profile?.pcmOutputProtocolInfo ?: "http-get:*:$mimeType:*"
         val selectedMime = profile?.pcmContentType ?: mimeType
         DlnaPcmStreamServer.configureRenderer(selectedProtocolInfo)
         val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${xmlEscape(title)}</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="${xmlEscape(selectedProtocolInfo)}">${xmlEscape(mediaUrl)}</res></item></DIDL-Lite>"""
