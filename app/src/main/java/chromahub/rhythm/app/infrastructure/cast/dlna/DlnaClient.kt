@@ -173,13 +173,13 @@ object DlnaClient {
             "Renderer is no longer available; search for devices again"
         }
         val profile = renderer.capabilityProfile ?: profileByUdn[renderer.udn]
-        if (profile?.supportsPcmWav == false) {
+        if (profile != null && profile.sinkProtocolInfo.isNotEmpty() && profile.pcmProtocolInfo == null) {
             val advertised = profile.sinkProtocolInfo.joinToString(" | ").take(6000)
-            DlnaDiagnosticLog.record("DLNA negotiation rejected: renderer does not advertise HTTP audio/WAV; no MP3/AAC live encoder is implemented; Sink=$advertised")
-            error("This DLNA receiver does not advertise a supported WAV profile. No compatible live encoder is available.")
+            DlnaDiagnosticLog.record("DLNA negotiation rejected: renderer advertises no implemented PCM transport (WAV or supported L16); Sink=$advertised")
+            error("This DLNA receiver does not advertise a supported PCM profile (WAV or supported L16).")
         }
-        val selectedProtocolInfo = profile?.pcmWavProtocolInfo ?: "http-get:*:$mimeType:*"
-        val selectedMime = profile?.pcmWavMimeType ?: mimeType
+        val selectedProtocolInfo = profile?.pcmProtocolInfo ?: "http-get:*:$mimeType:*"
+        val selectedMime = profile?.pcmContentType ?: mimeType
         DlnaPcmStreamServer.configureRenderer(selectedProtocolInfo)
         val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${xmlEscape(title)}</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="${xmlEscape(selectedProtocolInfo)}">${xmlEscape(mediaUrl)}</res></item></DIDL-Lite>"""
         DlnaDiagnosticLog.record(
