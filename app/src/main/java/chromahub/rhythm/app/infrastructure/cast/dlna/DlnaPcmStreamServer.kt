@@ -41,7 +41,8 @@ object DlnaPcmStreamServer {
     @Volatile private var server: ServerSocket? = null
     @Volatile private var serverThread: Thread? = null
     @Volatile private var activeStreamClient: Socket? = null
-    @Volatile private var responseMimeType = "audio/wav"
+    @Volatile private var responseContentType = "audio/wav"
+    @Volatile private var outputIsL16 = false
     @Volatile private var responseContentFeatures: String? = null
     @Volatile private var streamRate = 48_000
     @Volatile private var lastFormat = "unconfigured"
@@ -55,12 +56,22 @@ object DlnaPcmStreamServer {
     /** Configure the HTTP representation from the exact protocol selected during Sink negotiation. */
     fun configureRenderer(protocolInfo: String) {
         val fields = protocolInfo.split(':', limit = 4)
-        val mime = fields.getOrNull(2).orEmpty().substringBefore(';').lowercase()
-        if (mime in setOf("audio/wav", "audio/x-wav", "audio/vnd.wave")) responseMimeType = mime
+        val contentType = fields.getOrNull(2).orEmpty()
+        val mime = contentType.substringBefore(';').lowercase()
+        responseContentType = contentType
+        outputIsL16 = mime == "audio/l16"
+        if (outputIsL16) {
+            val rate = Regex("(?:^|;)\\s*rate=(\\d+)", RegexOption.IGNORE_CASE)
+                .find(contentType)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            require(rate in setOf(44_100, 48_000)) { "Unsupported advertised audio/L16 sample rate: $contentType" }
+            streamRate = rate!!
+        } else {
+            streamRate = 48_000
+        }
         val info = fields.getOrNull(3).orEmpty()
         val parameters = info.split(';').filter { it.startsWith("DLNA.ORG_", ignoreCase = true) }
         responseContentFeatures = parameters.takeIf { it.isNotEmpty() }?.joinToString(";")
-        DlnaDiagnosticLog.record("DLNA HTTP representation configured: MIME=$responseMimeType; contentFeatures=${responseContentFeatures ?: "not advertised"}; protocolInfo=$protocolInfo")
+        DlnaDiagnosticLog.record("DLNA HTTP representation configured: Content-Type=$responseContentType; rawL16=$outputIsL16; rate=$streamRate; contentFeatures=${responseContentFeatures ?: "not advertised"}; protocolInfo=$protocolInfo")
     }
 
     @Synchronized
@@ -73,7 +84,9 @@ object DlnaPcmStreamServer {
         active.set(true)
         clientStreaming.set(false)
         activeStreamClient = null
-        responseMimeType = "audio/wav"
+        responseContentType = "audio/wav"
+        outputIsL16 = false
+        streamRate = 48_000
         responseContentFeatures = null
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
         appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
@@ -161,6 +174,14 @@ object DlnaPcmStreamServer {
         if (out.hasRemaining()) {
             val bytes = ByteArray(out.remaining())
             out.get(bytes)
+            if (outputIsL16) {
+                // DLNA audio/L16 is signed 16-bit big-endian PCM; the internal queue is little-endian.
+                for (index in bytes.indices step 2) {
+                    val low = bytes[index]
+                    bytes[index] = bytes[index + 1]
+                    bytes[index + 1] = low
+                }
+            }
             if (firstPcmChunkLogged.compareAndSet(false, true)) {
                 DlnaDiagnosticLog.record("First post-DSP PCM block captured: ${bytes.size} bytes; source=${format.sampleRate}Hz/${channels}ch/encoding=$encoding; output=48000Hz/2ch/16bit")
             }
@@ -266,7 +287,7 @@ object DlnaPcmStreamServer {
                 // Never fabricate a 2 GiB entity or claim a false 206 Partial Content response.
                 val response = buildString {
                     append("HTTP/1.1 200 OK\r\n")
-                    append("Content-Type: $responseMimeType\r\n")
+                    append("Content-Type: $responseContentType\r\n")
                     append("Accept-Ranges: none\r\n")
                     append("transferMode.dlna.org: Streaming\r\n")
                     responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
@@ -276,7 +297,7 @@ object DlnaPcmStreamServer {
                 if (method == "HEAD") {
                     output.write(response.toByteArray(Charsets.US_ASCII))
                     output.flush()
-                    DlnaDiagnosticLog.record("PCM HTTP HEAD answered without fabricated length/ranges; client=${connection.inetAddress.hostAddress}; range=${range ?: "none"}; MIME=$responseMimeType")
+                    DlnaDiagnosticLog.record("PCM HTTP HEAD answered without fabricated length/ranges; client=${connection.inetAddress.hostAddress}; range=${range ?: "none"}; Content-Type=$responseContentType")
                     return
                 }
                 val previous = synchronized(this) {
@@ -293,7 +314,7 @@ object DlnaPcmStreamServer {
                 queue.clear()
                 DlnaDiagnosticLog.record("PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}; MIME=$responseMimeType")
                 output.write(response.toByteArray(Charsets.US_ASCII))
-                output.write(wavHeader(rate))
+                if (!outputIsL16) output.write(wavHeader(rate))
                 output.flush()
                 while (running.get() && active.get() && !connection.isClosed && activeStreamClient === connection) {
                     val pcm = queue.poll(2, TimeUnit.SECONDS) ?: continue
