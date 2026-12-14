@@ -50,6 +50,23 @@ data class DlnaCapabilityProfile(
     val pcmContentType: String
         get() = pcmProtocolInfo?.split(':', limit = 4)?.getOrNull(2) ?: "audio/wav"
 
+    /** Resource metadata describes our live output, not the receiver capability record. */
+    val pcmOutputProtocolInfo: String
+        get() {
+            val fields = pcmProtocolInfo?.split(':', limit = 4).orEmpty()
+            val network = fields.getOrNull(1).orEmpty().ifBlank { "*" }
+            val mime = fields.getOrNull(2).orEmpty().ifBlank { pcmContentType }
+            val sinkInfo = fields.getOrNull(3).orEmpty()
+            val profileName = Regex("(?:^|;)\\s*DLNA\\.ORG_PN=([^;]+)", RegexOption.IGNORE_CASE)
+                .find(sinkInfo)?.groupValues?.getOrNull(1)
+            val outputInfo = listOfNotNull(
+                profileName?.let { "DLNA.ORG_PN=$it" },
+                "DLNA.ORG_OP=00",
+                "DLNA.ORG_CI=1",
+                "DLNA.ORG_FLAGS=01700000000000000000000000000000"
+            ).joinToString(";")
+            return "http-get:$network:$mime:$outputInfo"
+        }
     val pcmWavProtocolInfo: String?
         get() = sinkProtocolInfo.firstOrNull { entry ->
             val fields = entry.split(':', limit = 4)
