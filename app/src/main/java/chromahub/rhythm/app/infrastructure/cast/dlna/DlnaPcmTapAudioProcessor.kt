@@ -41,9 +41,11 @@ class DlnaPcmTapAudioProcessor : AudioProcessor {
                 format
             )
         }
-        // Pass the same buffer downstream. Its position is advanced by the next processor,
-        // avoiding an extra copy or allocation on the local playback path.
-        outputBuffer = inputBuffer
+        // Forward a zero-copy slice and consume the input view as required by Media3's
+        // AudioProcessor contract. The downstream processor advances the shared storage view.
+        val output = inputBuffer.slice().order(inputBuffer.order())
+        inputBuffer.position(inputBuffer.limit())
+        outputBuffer = output
     }
 
     override fun getOutput(): ByteBuffer {
