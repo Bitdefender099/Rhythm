@@ -164,13 +164,16 @@ object DlnaClient {
         }
         val profile = renderer.capabilityProfile ?: profileByUdn[renderer.udn]
         if (profile?.supportsPcmWav == false) {
-            DlnaDiagnosticLog.record(
-                "Renderer explicitly omitted WAV/LPCM from Sink protocols; no verified alternate live encoder is available; attempting compatibility fallback anyway"
-            )
+            val advertised = profile.sinkProtocolInfo.joinToString(" | ").take(6000)
+            DlnaDiagnosticLog.record("DLNA negotiation rejected: renderer does not advertise HTTP audio/WAV; no MP3/AAC live encoder is implemented; Sink=$advertised")
+            error("This DLNA receiver does not advertise a supported WAV profile. No compatible live encoder is available.")
         }
-        val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${xmlEscape(title)}</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="http-get:*:$mimeType:*">${xmlEscape(mediaUrl)}</res></item></DIDL-Lite>"""
+        val selectedProtocolInfo = profile?.pcmWavProtocolInfo ?: "http-get:*:$mimeType:*"
+        val selectedMime = profile?.pcmWavMimeType ?: mimeType
+        DlnaPcmStreamServer.configureRenderer(selectedProtocolInfo)
+        val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${xmlEscape(title)}</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="${xmlEscape(selectedProtocolInfo)}">${xmlEscape(mediaUrl)}</res></item></DIDL-Lite>"""
         DlnaDiagnosticLog.record(
-            "mmupnp SetAVTransportURI: renderer=${renderer.friendlyName}; service=${renderer.serviceType}; URI=$mediaUrl; MIME=$mimeType"
+            "DLNA negotiated SetAVTransportURI: renderer=${renderer.friendlyName}; service=${renderer.serviceType}; URI=$mediaUrl; MIME=$selectedMime; protocolInfo=$selectedProtocolInfo"
         )
         requireNotNull(service.findAction("SetAVTransportURI")) {
             "Renderer does not implement SetAVTransportURI"
@@ -232,7 +235,7 @@ object DlnaClient {
                 .find(response)?.groupValues?.getOrNull(1)?.let(::xmlUnescape).orEmpty()
             val sink = Regex("<Sink>(.*?)</Sink>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
                 .find(response)?.groupValues?.getOrNull(1)?.let(::xmlUnescape)
-            DlnaDiagnosticLog.record("ConnectionManager GetProtocolInfo: sourceEntries=${source.split(',').count { it.isNotBlank() }}; sinkEntries=${sink.orEmpty().split(',').count { it.isNotBlank() }}")
+            DlnaDiagnosticLog.record("ConnectionManager GetProtocolInfo: sourceEntries=${source.split(',').count { it.isNotBlank() }}; sinkEntries=${sink.orEmpty().split(',').count { it.isNotBlank() }}; rawSink=${sink.orEmpty().take(12000)}")
             sink
         } finally {
             connection.disconnect()
@@ -246,8 +249,13 @@ object DlnaClient {
         }
         try {
             val xml = connection.inputStream.bufferedReader().use { it.readText() }
-            Regex("<modelName>(.*?)</modelName>", RegexOption.IGNORE_CASE)
+            val manufacturer = Regex("<manufacturer>(.*?)</manufacturer>", RegexOption.IGNORE_CASE)
                 .find(xml)?.groupValues?.getOrNull(1)?.let(::xmlUnescape).orEmpty()
+            val model = Regex("<modelName>(.*?)</modelName>", RegexOption.IGNORE_CASE)
+                .find(xml)?.groupValues?.getOrNull(1)?.let(::xmlUnescape).orEmpty()
+            val modelNumber = Regex("<modelNumber>(.*?)</modelNumber>", RegexOption.IGNORE_CASE)
+                .find(xml)?.groupValues?.getOrNull(1)?.let(::xmlUnescape).orEmpty()
+            listOf(manufacturer, model, modelNumber).filter(String::isNotBlank).joinToString(" / ")
         } finally {
             connection.disconnect()
         }
