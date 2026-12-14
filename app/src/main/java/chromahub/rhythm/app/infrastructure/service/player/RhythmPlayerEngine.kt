@@ -38,7 +38,6 @@ import chromahub.rhythm.app.infrastructure.audio.RhythmMonoAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.StreamHealthTracker
 import chromahub.rhythm.app.infrastructure.audio.dsp.AudioPipelineTelemetry
 import chromahub.rhythm.app.infrastructure.audio.dsp.RhythmAudioSinkCoordinator
-import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmTapAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.dsp.SampleRateCapAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.dsp.SurroundDownmixAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsController
@@ -543,7 +542,6 @@ class RhythmPlayerEngine(
             kotlin.math.abs(appSettings.playbackSpeed.value - 1f) > 0.001f ||
             kotlin.math.abs(appSettings.playbackPitch.value - 1f) > 0.001f
         val isBitPerfectRouting = appSettings.audioRoutingMode.value == "app"
-        val dlnaPcmTapProcessor = DlnaPcmTapAudioProcessor()
 
         // Preserve high-res PCM in Bit-Perfect routing (DefaultAudioSink truncates 24/32-bit to 16-bit
         // whenever enableFloatOutput is false) while keeping 16-bit tracks untouched at native 16-bit.
@@ -624,7 +622,7 @@ class RhythmPlayerEngine(
                 val safeSilenceSkippingProcessor = SafeSilenceSkippingAudioProcessor(silenceSkippingDelegate)
                 val sonicAudioProcessor = SonicAudioProcessor()
                 val allProcessors: Array<androidx.media3.common.audio.AudioProcessor> =
-                    (listOf(safeSilenceSkippingProcessor) + processors + sonicAudioProcessor + dlnaPcmTapProcessor).toTypedArray()
+                    (listOf(safeSilenceSkippingProcessor) + processors + sonicAudioProcessor).toTypedArray()
                 val processorChain = object : androidx.media3.common.audio.AudioProcessorChain {
                     override fun getAudioProcessors(): Array<androidx.media3.common.audio.AudioProcessor> = allProcessors
 
