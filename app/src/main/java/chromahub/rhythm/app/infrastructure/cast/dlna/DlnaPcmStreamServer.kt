@@ -158,7 +158,7 @@ object DlnaPcmStreamServer {
             rawQueue.poll()
             val dropped = droppedChunks.incrementAndGet()
             if (dropped == 1L || dropped % 100L == 0L) {
-                DlnaDiagnosticLog.record("Raw post-DSP PCM queue overrun; droppedChunks=$droppedChunks")
+                DlnaDiagnosticLog.record("Raw post-DSP PCM queue overrun; droppedChunks=$dropped")
             }
             rawQueue.offer(chunk)
         }
@@ -238,9 +238,9 @@ object DlnaPcmStreamServer {
             }
             if (!queue.offer(bytes)) {
                 queue.poll()
-                droppedChunks++
-                if (droppedChunks == 1L || droppedChunks % 100L == 0L) {
-                    DlnaDiagnosticLog.record("PCM queue overrun; droppedChunks=$droppedChunks")
+                val dropped = droppedChunks.incrementAndGet()
+                if (dropped == 1L || dropped % 100L == 0L) {
+                    DlnaDiagnosticLog.record("PCM queue overrun; droppedChunks=$dropped")
                 }
                 queue.offer(bytes)
             }
