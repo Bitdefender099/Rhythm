@@ -318,7 +318,7 @@ object DlnaPcmStreamServer {
                 }
                 ownsStream = true
                 queue.clear()
-                DlnaDiagnosticLog.record("PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}; MIME=$responseMimeType")
+                DlnaDiagnosticLog.record("PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType")
                 output.write(response.toByteArray(Charsets.US_ASCII))
                 if (!outputIsL16) output.write(wavHeader(rate))
                 output.flush()
