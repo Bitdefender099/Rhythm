@@ -40,6 +40,9 @@ object DlnaPcmStreamServer {
     @Volatile private var appContext: Context? = null
     @Volatile private var server: ServerSocket? = null
     @Volatile private var serverThread: Thread? = null
+    @Volatile private var activeStreamClient: Socket? = null
+    @Volatile private var responseMimeType = "audio/wav"
+    @Volatile private var responseContentFeatures: String? = null
     @Volatile private var streamRate = 48_000
     @Volatile private var lastFormat = "unconfigured"
     @Volatile private var droppedChunks = 0L
@@ -48,6 +51,17 @@ object DlnaPcmStreamServer {
 
     val isActive: Boolean get() = active.get()
     val formatDescription: String get() = lastFormat
+
+    /** Configure the HTTP representation from the exact protocol selected during Sink negotiation. */
+    fun configureRenderer(protocolInfo: String) {
+        val fields = protocolInfo.split(':', limit = 4)
+        val mime = fields.getOrNull(2).orEmpty().substringBefore(';').lowercase()
+        if (mime in setOf("audio/wav", "audio/x-wav", "audio/vnd.wave")) responseMimeType = mime
+        val info = fields.getOrNull(3).orEmpty()
+        val parameters = info.split(';').filter { it.startsWith("DLNA.ORG_", ignoreCase = true) }
+        responseContentFeatures = parameters.takeIf { it.isNotEmpty() }?.joinToString(";")
+        DlnaDiagnosticLog.record("DLNA HTTP representation configured: MIME=$responseMimeType; contentFeatures=${responseContentFeatures ?: "not advertised"}; protocolInfo=$protocolInfo")
+    }
 
     @Synchronized
     fun start(context: Context): String {
@@ -58,6 +72,9 @@ object DlnaPcmStreamServer {
         running.set(true)
         active.set(true)
         clientStreaming.set(false)
+        activeStreamClient = null
+        responseMimeType = "audio/wav"
+        responseContentFeatures = null
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
         appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
         queue.clear()
@@ -77,6 +94,8 @@ object DlnaPcmStreamServer {
         if (!running.getAndSet(false)) return
         active.set(false)
         clientStreaming.set(false)
+        runCatching { activeStreamClient?.close() }
+        activeStreamClient = null
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
         appContext?.let { context ->
             context.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
@@ -242,40 +261,41 @@ object DlnaPcmStreamServer {
                     return
                 }
                 val rate = streamRate
-                val liveLength = 2_147_483_647L
                 val range = requestHeaders["range"]
-                val rangedFromZero = range?.startsWith("bytes=0-", ignoreCase = true) == true
-                val status = if (method == "GET" && rangedFromZero) "206 Partial Content" else "200 OK"
+                // An unbounded live resource has no knowable Content-Length or byte range.
+                // Never fabricate a 2 GiB entity or claim a false 206 Partial Content response.
                 val response = buildString {
-                    append("HTTP/1.1 $status\r\n")
-                    append("Content-Type: audio/wav\r\n")
-                    append("Content-Length: $liveLength\r\n")
-                    append("Accept-Ranges: bytes\r\n")
-                    if (method == "GET" && rangedFromZero) append("Content-Range: bytes 0-${liveLength - 1}/$liveLength\r\n")
-                    append("transferMode.dlna.org: Streaming\r\n")
-                    append("contentFeatures.dlna.org: DLNA.ORG_PN=LPCM;DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000\r\n")
-                    append("Cache-Control: no-store\r\n")
-                    append("Connection: close\r\n\r\n")
+                    append("HTTP/1.1 200 OK\\r\\n")
+                    append("Content-Type: $responseMimeType\\r\\n")
+                    append("Accept-Ranges: none\\r\\n")
+                    append("transferMode.dlna.org: Streaming\\r\\n")
+                    responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\\r\\n") }
+                    append("Cache-Control: no-store\\r\\n")
+                    append("Connection: close\\r\\n\\r\\n")
                 }
                 if (method == "HEAD") {
                     output.write(response.toByteArray(Charsets.US_ASCII))
                     output.flush()
-                    DlnaDiagnosticLog.record("PCM HTTP HEAD answered; client=${connection.inetAddress.hostAddress}; liveLength=$liveLength")
+                    DlnaDiagnosticLog.record("PCM HTTP HEAD answered without fabricated length/ranges; client=${connection.inetAddress.hostAddress}; range=${range ?: "none"}; MIME=$responseMimeType")
                     return
                 }
-                if (!clientStreaming.compareAndSet(false, true)) {
-                    output.write("HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
-                    output.flush()
-                    DlnaDiagnosticLog.record("PCM HTTP duplicate GET rejected; active stream retained; client=${connection.inetAddress.hostAddress}")
-                    return
+                val previous = synchronized(this) {
+                    val old = activeStreamClient
+                    activeStreamClient = connection
+                    clientStreaming.set(true)
+                    old
+                }
+                if (previous != null && previous !== connection) {
+                    runCatching { previous.close() }
+                    DlnaDiagnosticLog.record("PCM HTTP stream takeover: replaced older GET session")
                 }
                 ownsStream = true
                 queue.clear()
-                DlnaDiagnosticLog.record("PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}")
+                DlnaDiagnosticLog.record("PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}; MIME=$responseMimeType")
                 output.write(response.toByteArray(Charsets.US_ASCII))
                 output.write(wavHeader(rate))
                 output.flush()
-                while (running.get() && active.get() && !connection.isClosed) {
+                while (running.get() && active.get() && !connection.isClosed && activeStreamClient === connection) {
                     val pcm = queue.poll(2, TimeUnit.SECONDS) ?: continue
                     output.write(pcm)
                     output.flush()
@@ -284,7 +304,12 @@ object DlnaPcmStreamServer {
             } catch (error: Exception) {
                 DlnaDiagnosticLog.record("PCM HTTP streaming error", error)
             } finally {
-                if (ownsStream) clientStreaming.set(false)
+                if (ownsStream) synchronized(this) {
+                    if (activeStreamClient === client) {
+                        activeStreamClient = null
+                        clientStreaming.set(false)
+                    }
+                }
             }
         }
     }
