@@ -92,6 +92,7 @@ object DlnaPcmStreamServer {
         responseContentType = "audio/wav"
         outputIsL16 = false
         streamRate = 48_000
+        negotiatedStreamRate = null
         responseContentFeatures = null
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
         appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
@@ -126,7 +127,7 @@ object DlnaPcmStreamServer {
 
     fun onSinkConfigured(format: Format) {
         streamRate = negotiatedStreamRate ?: 48_000
-        lastFormat = "${format.sampleRate}Hz/${format.channelCount}ch/encoding=${format.pcmEncoding} -> ${streamRate}Hz/2ch/16bit WAV"
+        lastFormat = "${format.sampleRate}Hz/${format.channelCount}ch/encoding=${format.pcmEncoding} -> ${streamRate}Hz/2ch/16bit network PCM"
         resamplePosition = 0.0
         DlnaDiagnosticLog.record("Post-DSP PCM tap configured: $lastFormat")
     }
