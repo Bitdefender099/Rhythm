@@ -45,6 +45,7 @@ object DlnaPcmStreamServer {
     @Volatile private var outputIsL16 = false
     @Volatile private var responseContentFeatures: String? = null
     @Volatile private var streamRate = 48_000
+    @Volatile private var negotiatedStreamRate: Int? = null
     @Volatile private var lastFormat = "unconfigured"
     @Volatile private var droppedChunks = 0L
     @Volatile private var lastUnsupportedEncoding = C.ENCODING_INVALID
@@ -64,9 +65,13 @@ object DlnaPcmStreamServer {
             val rate = Regex("(?:^|;)\\s*rate=(\\d+)", RegexOption.IGNORE_CASE)
                 .find(contentType)?.groupValues?.getOrNull(1)?.toIntOrNull()
             require(rate in setOf(44_100, 48_000)) { "Unsupported advertised audio/L16 sample rate: $contentType" }
-            streamRate = rate!!
+            negotiatedStreamRate = rate
         } else {
-            streamRate = 48_000
+            negotiatedStreamRate = 48_000
+        }
+        streamRate = negotiatedStreamRate ?: 48_000
+        if (outputIsL16 && streamRate !in setOf(44_100, 48_000)) {
+            error("Unsupported negotiated audio/L16 rate: $streamRate")
         }
         val info = fields.getOrNull(3).orEmpty()
         val parameters = info.split(';').filter { it.startsWith("DLNA.ORG_", ignoreCase = true) }
@@ -120,7 +125,7 @@ object DlnaPcmStreamServer {
     }
 
     fun onSinkConfigured(format: Format) {
-        streamRate = 48_000
+        streamRate = negotiatedStreamRate ?: 48_000
         lastFormat = "${format.sampleRate}Hz/${format.channelCount}ch/encoding=${format.pcmEncoding} -> ${streamRate}Hz/2ch/16bit WAV"
         resamplePosition = 0.0
         DlnaDiagnosticLog.record("Post-DSP PCM tap configured: $lastFormat")
