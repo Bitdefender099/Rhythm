@@ -37,6 +37,20 @@ class DlnaCapabilityProfileTest {
     }
 
     @Test
+    fun selectsRawL16OnlyWhenItsRateAndChannelLayoutAreImplemented() {
+        val profile = DlnaCapabilityProfile.fromSink(
+            udn = "uuid:test",
+            friendlyName = "Renderer",
+            model = "Test Model",
+            address = "192.0.2.10",
+            sink = "http-get:*:audio/L16;rate=48000;channels=2:*"
+        )
+
+        assertEquals("http-get:*:audio/L16;rate=48000;channels=2:*", profile.pcmProtocolInfo)
+        assertEquals("audio/L16;rate=48000;channels=2", profile.pcmContentType)
+        assertFalse(profile.supportsPcmWav == true)
+    }
+    @Test
     fun unknownSinkRemainsUnknownRatherThanClaimingSupport() {
         val profile = DlnaCapabilityProfile.fromSink(
             udn = "uuid:test",
