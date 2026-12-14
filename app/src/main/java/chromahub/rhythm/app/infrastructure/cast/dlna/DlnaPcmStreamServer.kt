@@ -49,6 +49,7 @@ object DlnaPcmStreamServer {
     val isActive: Boolean get() = active.get()
     val formatDescription: String get() = lastFormat
 
+    @Synchronized
     fun start(context: Context): String {
         if (running.get()) return streamUrl(context)
         appContext = context.applicationContext
@@ -71,14 +72,15 @@ object DlnaPcmStreamServer {
         return streamUrl(context)
     }
 
+    @Synchronized
     fun stop() {
+        if (!running.getAndSet(false)) return
         active.set(false)
         clientStreaming.set(false)
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
         appContext?.let { context ->
             context.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
         }
-        running.set(false)
         runCatching { server?.close() }
         server = null
         queue.clear()
@@ -207,50 +209,82 @@ object DlnaPcmStreamServer {
 
     private fun handleClient(client: Socket) {
         client.use { connection ->
+            var ownsStream = false
             try {
                 connection.soTimeout = 15_000
                 val input = BufferedInputStream(connection.getInputStream())
                 val request = StringBuilder()
                 while (request.length < 8192) {
-                    val b = input.read()
-                    if (b < 0) break
-                    request.append(b.toChar())
+                    val value = input.read()
+                    if (value < 0) break
+                    request.append(value.toChar())
                     if (request.endsWith("\r\n\r\n")) break
                 }
-                val requestLine = request.lineSequence().firstOrNull().orEmpty()
-                val rawHeaders = request.toString().lineSequence().drop(1).joinToString(" | ")
-                DlnaDiagnosticLog.record("PCM HTTP client connected: ${connection.inetAddress.hostAddress}; request=$requestLine; headers=$rawHeaders")
+                val lines = request.toString().lineSequence().toList()
+                val requestLine = lines.firstOrNull().orEmpty()
+                val fields = requestLine.split(' ')
+                val method = fields.getOrNull(0).orEmpty().uppercase()
+                val path = fields.getOrNull(1).orEmpty()
+                val requestHeaders = lines.drop(1).mapNotNull { line ->
+                    val split = line.indexOf(':')
+                    if (split <= 0) null else line.substring(0, split).trim().lowercase() to line.substring(split + 1).trim()
+                }.toMap()
+                DlnaDiagnosticLog.record("PCM HTTP client connected: \${connection.inetAddress.hostAddress}; request=$requestLine; headers=\${lines.drop(1).joinToString(" | ")}")
                 val output = BufferedOutputStream(connection.getOutputStream())
+                if (path != "/rhythm/live.wav") {
+                    output.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
+                    output.flush()
+                    return
+                }
+                if (method != "GET" && method != "HEAD") {
+                    output.write("HTTP/1.1 405 Method Not Allowed\r\nAllow: GET, HEAD\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
+                    output.flush()
+                    return
+                }
                 val rate = streamRate
-                val headers = "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nTransfer-Encoding: chunked\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n"
-                if (requestLine.startsWith("HEAD ", ignoreCase = true)) {
-                    output.write(headers.toByteArray(Charsets.US_ASCII))
+                val liveLength = 2_147_483_603L
+                val range = requestHeaders["range"]
+                val rangedFromZero = range?.startsWith("bytes=0-", ignoreCase = true) == true
+                val status = if (method == "GET" && rangedFromZero) "206 Partial Content" else "200 OK"
+                val response = buildString {
+                    append("HTTP/1.1 $status\r\n")
+                    append("Content-Type: audio/wav\r\n")
+                    append("Content-Length: $liveLength\r\n")
+                    append("Accept-Ranges: bytes\r\n")
+                    if (method == "GET" && rangedFromZero) append("Content-Range: bytes 0-\${liveLength - 1}/$liveLength\r\n")
+                    append("transferMode.dlna.org: Streaming\r\n")
+                    append("contentFeatures.dlna.org: DLNA.ORG_PN=LPCM;DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000\r\n")
+                    append("Cache-Control: no-store\r\n")
+                    append("Connection: close\r\n\r\n")
+                }
+                if (method == "HEAD") {
+                    output.write(response.toByteArray(Charsets.US_ASCII))
                     output.flush()
+                    DlnaDiagnosticLog.record("PCM HTTP HEAD answered; client=\${connection.inetAddress.hostAddress}; liveLength=$liveLength")
                     return
                 }
-                if (!requestLine.startsWith("GET ", ignoreCase = true)) {
-                    output.write("HTTP/1.1 405 Method Not Allowed\\r\\nConnection: close\\r\\n\\r\\n".toByteArray(Charsets.US_ASCII))
+                if (!clientStreaming.compareAndSet(false, true)) {
+                    output.write("HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
                     output.flush()
+                    DlnaDiagnosticLog.record("PCM HTTP duplicate GET rejected; active stream retained; client=\${connection.inetAddress.hostAddress}")
                     return
                 }
+                ownsStream = true
                 queue.clear()
-                clientStreaming.set(true)
-                DlnaDiagnosticLog.record("PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}")
-                output.write(headers.toByteArray(Charsets.US_ASCII))
-                output.write(chunk(wavHeader(rate)))
+                DlnaDiagnosticLog.record("PCM HTTP GET stream opened; client=\${connection.inetAddress.hostAddress}; range=\${range ?: "none"}; ua=\${requestHeaders["user-agent"] ?: "unknown"}")
+                output.write(response.toByteArray(Charsets.US_ASCII))
+                output.write(wavHeader(rate))
                 output.flush()
                 while (running.get() && active.get() && !connection.isClosed) {
                     val pcm = queue.poll(2, TimeUnit.SECONDS) ?: continue
-                    output.write(chunk(pcm))
+                    output.write(pcm)
                     output.flush()
                 }
-                output.write("0\r\n\r\n".toByteArray(Charsets.US_ASCII))
-                output.flush()
-                clientStreaming.set(false)
                 DlnaDiagnosticLog.record("PCM HTTP stream client disconnected")
             } catch (error: Exception) {
-                clientStreaming.set(false)
                 DlnaDiagnosticLog.record("PCM HTTP streaming error", error)
+            } finally {
+                if (ownsStream) clientStreaming.set(false)
             }
         }
     }
