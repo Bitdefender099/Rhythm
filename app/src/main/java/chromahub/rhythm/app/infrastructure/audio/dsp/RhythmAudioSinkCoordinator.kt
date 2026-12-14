@@ -170,7 +170,18 @@ class RhythmAudioSinkCoordinator(
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         val sink = delegate()
-        return sink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        val startPosition = buffer.position()
+        val handled = sink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        val endPosition = buffer.position()
+        val format = configuredFormat
+        // Tee only bytes accepted by the real AudioSink; never mutate or block local playback.
+        if (endPosition > startPosition && DlnaPcmStreamServer.isActive && format != null) {
+            val accepted = buffer.duplicate()
+            accepted.position(startPosition)
+            accepted.limit(endPosition)
+            DlnaPcmStreamServer.capture(accepted.slice(), format)
+        }
+        return handled
     }
 
     override fun playToEndOfStream() = delegate().playToEndOfStream()
