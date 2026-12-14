@@ -294,6 +294,7 @@ object DlnaPcmStreamServer {
                 val response = buildString {
                     append("HTTP/1.1 200 OK\r\n")
                     append("Content-Type: $responseContentType\r\n")
+                    append("Transfer-Encoding: chunked\r\n")
                     append("Accept-Ranges: none\r\n")
                     append("transferMode.dlna.org: Streaming\r\n")
                     responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
@@ -320,12 +321,18 @@ object DlnaPcmStreamServer {
                 queue.clear()
                 DlnaDiagnosticLog.record("PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType")
                 output.write(response.toByteArray(Charsets.US_ASCII))
-                if (!outputIsL16) output.write(wavHeader(rate))
+                if (!outputIsL16) output.write(chunk(wavHeader(rate)))
                 output.flush()
                 while (running.get() && active.get() && !connection.isClosed && activeStreamClient === connection) {
                     val pcm = queue.poll(2, TimeUnit.SECONDS) ?: continue
-                    output.write(pcm)
+                    output.write(chunk(pcm))
                     output.flush()
+                }
+                if (!connection.isClosed && connection.isConnected) {
+                    runCatching {
+                        output.write("0\\r\\n\\r\\n".toByteArray(Charsets.US_ASCII))
+                        output.flush()
+                    }
                 }
                 DlnaDiagnosticLog.record("PCM HTTP stream client disconnected")
             } catch (error: Exception) {
