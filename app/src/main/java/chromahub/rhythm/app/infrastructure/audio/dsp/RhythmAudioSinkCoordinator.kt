@@ -78,7 +78,6 @@ class RhythmAudioSinkCoordinator(
     @Volatile
     private var usingFallback: Boolean = false
 
-    @Volatile private var configuredFormat: Format? = null
     @Volatile private var requestedVolume: Float = 1f
     @Volatile private var networkMuted: Boolean = false
 
@@ -104,7 +103,6 @@ class RhythmAudioSinkCoordinator(
     override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
         val inputFormat = audioSinkConfig.format
         replayGainProcessor?.setRootFormat(inputFormat)
-        configuredFormat = inputFormat
         usingFallback = false
         try {
             primarySink.configure(audioSinkConfig)
@@ -133,9 +131,6 @@ class RhythmAudioSinkCoordinator(
             bitPerfectMode = isBitPerfectActive()
         )
         telemetry = next
-        val outputFormat = inputFormat.buildUpon().setPcmEncoding(next.outputEncoding).build()
-        configuredFormat = outputFormat
-        DlnaPcmStreamServer.onSinkConfigured(outputFormat)
         Log.d(
             TAG,
             "Sink configured: inEnc=${inputFormat.pcmEncoding} outEnc=${next.outputEncoding} " +
@@ -176,21 +171,8 @@ class RhythmAudioSinkCoordinator(
 
     override fun handleDiscontinuity() = delegate().handleDiscontinuity()
 
-    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-        val sink = delegate()
-        val startPosition = buffer.position()
-        val handled = sink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
-        val endPosition = buffer.position()
-        val format = configuredFormat
-        // Tee only bytes accepted by the real AudioSink; never mutate or block local playback.
-        if (endPosition > startPosition && DlnaPcmStreamServer.isActive && format != null) {
-            val accepted = buffer.duplicate()
-            accepted.position(startPosition)
-            accepted.limit(endPosition)
-            DlnaPcmStreamServer.capture(accepted.slice(), format)
-        }
-        return handled
-    }
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean =
+        delegate().handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
 
     override fun playToEndOfStream() = delegate().playToEndOfStream()
 
