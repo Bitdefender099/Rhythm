@@ -1,0 +1,52 @@
+package chromahub.rhythm.app.infrastructure.cast.dlna
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DlnaCapabilityProfileTest {
+    @Test
+    fun selectsExactHttpWavProtocolAdvertisedByRenderer() {
+        val profile = DlnaCapabilityProfile.fromSink(
+            udn = "uuid:test",
+            friendlyName = "Renderer",
+            model = "Test Model",
+            address = "192.0.2.10",
+            sink = "http-get:*:audio/mpeg:*,http-get:*:audio/wav:DLNA.ORG_PN=LPCM;DLNA.ORG_OP=00"
+        )
+
+        assertTrue(profile.supportsPcmWav == true)
+        assertEquals("http-get:*:audio/wav:DLNA.ORG_PN=LPCM;DLNA.ORG_OP=00", profile.pcmWavProtocolInfo)
+        assertEquals("audio/wav", profile.pcmWavMimeType)
+    }
+
+    @Test
+    fun doesNotConfuseRawL16PcmWithWavContainer() {
+        val profile = DlnaCapabilityProfile.fromSink(
+            udn = "uuid:test",
+            friendlyName = "Renderer",
+            model = "Test Model",
+            address = "192.0.2.10",
+            sink = "http-get:*:audio/L16;rate=48000;channels=2:*"
+        )
+
+        assertFalse(profile.supportsPcmWav == true)
+        assertNull(profile.pcmWavProtocolInfo)
+    }
+
+    @Test
+    fun unknownSinkRemainsUnknownRatherThanClaimingSupport() {
+        val profile = DlnaCapabilityProfile.fromSink(
+            udn = "uuid:test",
+            friendlyName = "Renderer",
+            model = "Test Model",
+            address = "192.0.2.10",
+            sink = null
+        )
+
+        assertNull(profile.supportsPcmWav)
+        assertNull(profile.pcmWavProtocolInfo)
+    }
+}
