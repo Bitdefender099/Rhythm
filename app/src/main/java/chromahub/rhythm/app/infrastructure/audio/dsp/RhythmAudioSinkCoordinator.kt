@@ -27,6 +27,7 @@ import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaDiagnosticLog
 import java.nio.ByteBuffer
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Signal-path snapshot describing the active Media3 PCM encoding, sample rate,
@@ -60,9 +61,17 @@ class RhythmAudioSinkCoordinator(
     companion object {
         private const val TAG = "RhythmSinkCoord"
         private val activeSinks = CopyOnWriteArrayList<RhythmAudioSinkCoordinator>()
+        private val dlnaOutputEnabled = AtomicBoolean(false)
 
         fun setDlnaOutputEnabled(enabled: Boolean) {
+            val changed = dlnaOutputEnabled.getAndSet(enabled) != enabled
             activeSinks.forEach { it.applyNetworkMute(enabled) }
+            if (changed) {
+                DlnaDiagnosticLog.record(
+                    if (enabled) "Local audio muted for DLNA PCM output"
+                    else "Local audio volume restored after DLNA"
+                )
+            }
         }
     }
 
@@ -88,7 +97,6 @@ class RhythmAudioSinkCoordinator(
         val volume = if (enabled) 0f else requestedVolume
         primarySink.setVolume(volume)
         fallbackSink?.setVolume(volume)
-        DlnaDiagnosticLog.record(if (enabled) "Local audio muted for DLNA PCM output" else "Local audio volume restored after DLNA")
     }
 
     private fun delegate(): AudioSink = if (usingFallback && fallbackSink != null) fallbackSink else primarySink
