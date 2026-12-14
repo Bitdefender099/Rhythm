@@ -242,7 +242,7 @@ object DlnaPcmStreamServer {
                     return
                 }
                 val rate = streamRate
-                val liveLength = 2_147_483_603L
+                val liveLength = 2_147_483_647L
                 val range = requestHeaders["range"]
                 val rangedFromZero = range?.startsWith("bytes=0-", ignoreCase = true) == true
                 val status = if (method == "GET" && rangedFromZero) "206 Partial Content" else "200 OK"
