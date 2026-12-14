@@ -333,23 +333,33 @@ object DlnaPcmStreamServer {
                     return
                 }
                 val rate = streamRate
+                // Preserve the legacy renderer compatibility used by older Sony/FFmpeg DLNA
+                // clients: they probe with HEAD and/or request bytes=0-. The stream is live,
+                // so this deliberately advertises the historical large entity length rather
+                // than switching these renderers to HTTP chunked transfer encoding.
+                val liveLength = 2_147_483_647L
                 val range = requestHeaders["range"]
-                // An unbounded live resource has no knowable Content-Length or byte range.
-                // Never fabricate a 2 GiB entity or claim a false 206 Partial Content response.
+                val rangedFromZero = range?.startsWith("bytes=0-", ignoreCase = true) == true
+                val status = if (method == "GET" && rangedFromZero) "206 Partial Content" else "200 OK"
                 val response = buildString {
-                    append("HTTP/1.1 200 OK\r\n")
-                    append("Content-Type: $responseContentType\r\n")
-                    append("Transfer-Encoding: chunked\r\n")
-                    append("Accept-Ranges: none\r\n")
-                    append("transferMode.dlna.org: Streaming\r\n")
-                    responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
-                    append("Cache-Control: no-store\r\n")
-                    append("Connection: close\r\n\r\n")
+                    append("HTTP/1.1 $status\\r\\n")
+                    append("Content-Type: $responseContentType\\r\\n")
+                    append("Content-Length: $liveLength\\r\\n")
+                    append("Accept-Ranges: bytes\\r\\n")
+                    if (method == "GET" && rangedFromZero) {
+                        append("Content-Range: bytes 0-${liveLength - 1}/$liveLength\\r\\n")
+                    }
+                    append("transferMode.dlna.org: Streaming\\r\\n")
+                    responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\\r\\n") }
+                    append("Cache-Control: no-store\\r\\n")
+                    append("Connection: close\\r\\n\\r\\n")
                 }
                 if (method == "HEAD") {
                     output.write(response.toByteArray(Charsets.US_ASCII))
                     output.flush()
-                    DlnaDiagnosticLog.record("PCM HTTP HEAD answered without fabricated length/ranges; client=${connection.inetAddress.hostAddress}; range=${range ?: "none"}; Content-Type=$responseContentType")
+                    DlnaDiagnosticLog.record(
+                        "PCM HTTP HEAD answered; client=${connection.inetAddress.hostAddress}; liveLength=$liveLength; Content-Type=$responseContentType"
+                    )
                     return
                 }
                 val previous = synchronized(this) {
@@ -367,13 +377,15 @@ object DlnaPcmStreamServer {
                 rawQueue.clear()
                 resamplePosition = 0.0
                 clientStreaming.set(true)
-                DlnaDiagnosticLog.record("PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType")
+                DlnaDiagnosticLog.record(
+                    "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=$status; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType"
+                )
                 output.write(response.toByteArray(Charsets.US_ASCII))
-                if (!outputIsL16) output.write(chunk(wavHeader(rate)))
+                if (!outputIsL16) output.write(wavHeader(rate))
                 output.flush()
                 while (running.get() && active.get() && !connection.isClosed && activeStreamClient === connection) {
                     val pcm = queue.poll(2, TimeUnit.SECONDS) ?: continue
-                    output.write(chunk(pcm))
+                    output.write(pcm)
                     output.flush()
                 }
                 if (!connection.isClosed && connection.isConnected) {
@@ -394,11 +406,6 @@ object DlnaPcmStreamServer {
                 }
             }
         }
-    }
-
-    private fun chunk(bytes: ByteArray): ByteArray {
-        val prefix = "${bytes.size.toString(16)}\r\n".toByteArray(Charsets.US_ASCII)
-        return prefix + bytes + byteArrayOf(13, 10)
     }
 
     private fun wavHeader(rate: Int): ByteArray {
