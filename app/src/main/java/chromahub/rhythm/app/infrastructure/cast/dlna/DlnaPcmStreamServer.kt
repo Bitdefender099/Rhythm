@@ -20,6 +20,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.floor
 
 /**
@@ -50,9 +51,9 @@ object DlnaPcmStreamServer {
     @Volatile private var streamRate = 48_000
     @Volatile private var negotiatedStreamRate: Int? = null
     @Volatile private var lastFormat = "unconfigured"
-    @Volatile private var droppedChunks = 0L
+    private val droppedChunks = AtomicLong(0L)
     @Volatile private var lastUnsupportedEncoding = C.ENCODING_INVALID
-    private var resamplePosition = 0.0
+    @Volatile private var resamplePosition = 0.0
 
     val isActive: Boolean get() = active.get()
     val formatDescription: String get() = lastFormat
@@ -101,7 +102,7 @@ object DlnaPcmStreamServer {
         appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
         queue.clear()
         rawQueue.clear()
-        droppedChunks = 0L
+        droppedChunks.set(0L)
         firstPcmChunkLogged.set(false)
         lastUnsupportedEncoding = C.ENCODING_INVALID
         pcmWorkerThread = Thread({ processRawPcmQueue() }, "Rhythm-DLNA-PCM-worker").apply {
@@ -133,7 +134,7 @@ object DlnaPcmStreamServer {
         runCatching { server?.close() }
         server = null
         queue.clear()
-        DlnaDiagnosticLog.record("PCM stream server stopped; droppedChunks=$droppedChunks")
+        DlnaDiagnosticLog.record("PCM stream server stopped; droppedChunks=${droppedChunks.get()}")
     }
 
     fun onSinkConfigured(format: Format) {
@@ -155,8 +156,8 @@ object DlnaPcmStreamServer {
         val chunk = RawPcmChunk(bytes, format)
         if (!rawQueue.offer(chunk)) {
             rawQueue.poll()
-            droppedChunks++
-            if (droppedChunks == 1L || droppedChunks % 100L == 0L) {
+            val dropped = droppedChunks.incrementAndGet()
+            if (dropped == 1L || dropped % 100L == 0L) {
                 DlnaDiagnosticLog.record("Raw post-DSP PCM queue overrun; droppedChunks=$droppedChunks")
             }
             rawQueue.offer(chunk)
