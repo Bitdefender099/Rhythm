@@ -63,20 +63,27 @@ jobs:
         APPLE_MUSIC_FALLBACK_TOKEN: ${{ secrets.APPLE_MUSIC_FALLBACK_TOKEN }}
       run: ./gradlew assembleGithubRelease assembleGithubDebug
 
-    - name: Generate build info
-      if: github.event_name == 'pull_request'
+    - name: Verify ARM64 release APK
+      shell: bash
       run: |
-        echo "Build completed at: $(date)" > build_info.txt
-        echo "Commit: ${{ github.sha }}" >> build_info.txt
-        echo "Branch: ${{ github.head_ref }}" >> build_info.txt
+        set -euo pipefail
+        apk="$(find app/build/outputs/apk/github/release -maxdepth 1 -type f -name '*arm64-v8a*.apk' -print -quit)"
+        test -n "$apk"
+        unzip -t "$apk" >/dev/null
+        build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V | tail -n1)"
+        "$ANDROID_HOME/build-tools/$build_tools/apksigner" verify --verbose "$apk"
+        "$ANDROID_HOME/build-tools/$build_tools/zipalign" -c -v 4 "$apk"
+        unzip -Z1 "$apk" | grep -q '^lib/arm64-v8a/'
+        if unzip -Z1 "$apk" | grep -Eq '^lib/(armeabi-v7a|x86|x86_64)/'; then
+          echo "Unexpected non-ARM64 native library found"
+          exit 1
+        fi
 
-    - name: Upload PR artifacts
-      if: github.event_name == 'pull_request'
+    - name: Upload verified ARM64 APK
+      if: always()
       uses: actions/upload-artifact@v7
       with:
-        name: rhythm-pr-${{ github.event.pull_request.number }}
-        path: |
-          app/build/outputs/apk/github/release/*.apk
-          app/build/outputs/apk/github/debug/*.apk
-          build_info.txt
+        name: rhythm-arm64-v8a-release
+        path: app/build/outputs/apk/github/release/*arm64-v8a*.apk
+        if-no-files-found: error
         retention-days: 14
