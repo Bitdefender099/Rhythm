@@ -342,17 +342,17 @@ object DlnaPcmStreamServer {
                 val rangedFromZero = range?.startsWith("bytes=0-", ignoreCase = true) == true
                 val status = if (method == "GET" && rangedFromZero) "206 Partial Content" else "200 OK"
                 val response = buildString {
-                    append("HTTP/1.1 $status\\r\\n")
-                    append("Content-Type: $responseContentType\\r\\n")
-                    append("Content-Length: $liveLength\\r\\n")
-                    append("Accept-Ranges: bytes\\r\\n")
+                    append("HTTP/1.1 $status\r\n")
+                    append("Content-Type: $responseContentType\r\n")
+                    append("Content-Length: $liveLength\r\n")
+                    append("Accept-Ranges: bytes\r\n")
                     if (method == "GET" && rangedFromZero) {
-                        append("Content-Range: bytes 0-${liveLength - 1}/$liveLength\\r\\n")
+                        append("Content-Range: bytes 0-${liveLength - 1}/$liveLength\r\n")
                     }
-                    append("transferMode.dlna.org: Streaming\\r\\n")
-                    responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\\r\\n") }
-                    append("Cache-Control: no-store\\r\\n")
-                    append("Connection: close\\r\\n\\r\\n")
+                    append("transferMode.dlna.org: Streaming\r\n")
+                    responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
+                    append("Cache-Control: no-store\r\n")
+                    append("Connection: close\r\n\r\n")
                 }
                 if (method == "HEAD") {
                     output.write(response.toByteArray(Charsets.US_ASCII))
@@ -387,12 +387,6 @@ object DlnaPcmStreamServer {
                     val pcm = queue.poll(2, TimeUnit.SECONDS) ?: continue
                     output.write(pcm)
                     output.flush()
-                }
-                if (!connection.isClosed && connection.isConnected) {
-                    runCatching {
-                        output.write("0\r\n\r\n".toByteArray(Charsets.US_ASCII))
-                        output.flush()
-                    }
                 }
                 DlnaDiagnosticLog.record("PCM HTTP stream client disconnected")
             } catch (error: Exception) {
