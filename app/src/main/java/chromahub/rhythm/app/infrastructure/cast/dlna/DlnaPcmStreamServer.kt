@@ -265,13 +265,13 @@ object DlnaPcmStreamServer {
                 // An unbounded live resource has no knowable Content-Length or byte range.
                 // Never fabricate a 2 GiB entity or claim a false 206 Partial Content response.
                 val response = buildString {
-                    append("HTTP/1.1 200 OK\\r\\n")
-                    append("Content-Type: $responseMimeType\\r\\n")
-                    append("Accept-Ranges: none\\r\\n")
-                    append("transferMode.dlna.org: Streaming\\r\\n")
-                    responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\\r\\n") }
-                    append("Cache-Control: no-store\\r\\n")
-                    append("Connection: close\\r\\n\\r\\n")
+                    append("HTTP/1.1 200 OK\r\n")
+                    append("Content-Type: $responseMimeType\r\n")
+                    append("Accept-Ranges: none\r\n")
+                    append("transferMode.dlna.org: Streaming\r\n")
+                    responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
+                    append("Cache-Control: no-store\r\n")
+                    append("Connection: close\r\n\r\n")
                 }
                 if (method == "HEAD") {
                     output.write(response.toByteArray(Charsets.US_ASCII))
