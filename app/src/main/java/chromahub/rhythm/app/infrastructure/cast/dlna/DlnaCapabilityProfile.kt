@@ -44,7 +44,7 @@ data class DlnaCapabilityProfile(
             val channels = Regex("(?:^|;)\\s*channels=(\\d+)", RegexOption.IGNORE_CASE)
                 .find(mimeField)?.groupValues?.getOrNull(1)?.toIntOrNull()
             protocol.equals("http-get", ignoreCase = true) &&
-                mime == "audio/l16" && rate in setOf(44_100, 48_000) && channels == 2
+                mime == "audio/l16" && (rate == 44_100 || rate == 48_000) && channels == 2
         }
 
     val pcmContentType: String
