@@ -30,7 +30,7 @@ class DlnaPcmTapAudioProcessorTest {
         processor.queueInput(input)
 
         assertEquals(input.limit(), input.position())
-        val output = processor.output.order(ByteOrder.LITTLE_ENDIAN)
+        val output = processor.getOutput().order(ByteOrder.LITTLE_ENDIAN)
         assertEquals(8, output.remaining())
         assertEquals(1_234.toShort(), output.short)
         assertEquals((-2_345).toShort(), output.short)
@@ -49,20 +49,21 @@ class DlnaPcmTapAudioProcessorTest {
         processor.queueInput(input)
         processor.queueEndOfStream()
 
-        assertFalse(processor.isEnded)
-        processor.output.position(processor.output.limit())
-        assertTrue(processor.isEnded)
+        assertFalse(processor.isEnded())
+        val output = processor.getOutput()
+        output.position(output.limit())
+        assertTrue(processor.isEnded())
     }
 
     @Test
     fun resetReturnsProcessorToInactiveState() {
         val processor = DlnaPcmTapAudioProcessor()
         processor.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
-        assertTrue(processor.isActive)
+        assertTrue(processor.isActive())
 
         processor.reset()
 
-        assertFalse(processor.isActive)
-        assertTrue(processor.isEnded)
+        assertFalse(processor.isActive())
+        assertTrue(processor.isEnded())
     }
 }
