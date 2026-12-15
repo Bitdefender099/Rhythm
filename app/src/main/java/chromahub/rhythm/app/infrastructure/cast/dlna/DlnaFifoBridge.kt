@@ -17,6 +17,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * Bounded circular OutputStream feeding a named POSIX FIFO.
@@ -138,7 +139,8 @@ internal class DlnaFifoBridge(
         private val silenceTimeoutMs: Long
     ) : Closeable {
         private val data = ByteArray(capacity)
-        private val lock = Object()
+        private val lock = ReentrantLock()
+        private val changed = lock.newCondition()
         private var readPosition = 0
         private var writePosition = 0
         private var size = 0
@@ -157,9 +159,10 @@ internal class DlnaFifoBridge(
                 }
                 var cursor = offset
                 var remaining = length
-                synchronized(lock) {
+                lock.lock()
+                try {
                     while (remaining > 0) {
-                        while (size == data.size && !isClosed) lock.wait()
+                        while (size == data.size && !isClosed) changed.await()
                         if (isClosed) throw IOException("DLNA circular buffer is closed")
                         val writable = minOf(remaining, data.size - size, data.size - writePosition)
                         System.arraycopy(source, cursor, data, writePosition, writable)
@@ -168,8 +171,10 @@ internal class DlnaFifoBridge(
                         cursor += writable
                         remaining -= writable
                         lastWriteAtMs = System.currentTimeMillis()
-                        lock.notifyAll()
+                        changed.signalAll()
                     }
+                } finally {
+                    lock.unlock()
                 }
             }
 
@@ -188,29 +193,35 @@ internal class DlnaFifoBridge(
                     throw IndexOutOfBoundsException()
                 }
                 if (length == 0) return 0
-                synchronized(lock) {
+                lock.lock()
+                try {
                     while (size == 0 && !isClosed) {
                         val silentFor = System.currentTimeMillis() - lastWriteAtMs
                         if (silentFor >= silenceTimeoutMs) return -1
                         val waitFor = minOf(1000L, silenceTimeoutMs - silentFor)
-                        lock.wait(waitFor)
+                        changed.await(waitFor, TimeUnit.MILLISECONDS)
                     }
                     if (size == 0 && isClosed) return -1
                     val readable = minOf(length, size, data.size - readPosition)
                     System.arraycopy(data, readPosition, target, offset, readable)
                     readPosition = (readPosition + readable) % data.size
                     size -= readable
-                    lock.notifyAll()
+                    changed.signalAll()
                     return readable
+                } finally {
+                    lock.unlock()
                 }
             }
         }
 
         override fun close() {
-            synchronized(lock) {
+            lock.lock()
+            try {
                 if (isClosed) return
                 isClosed = true
-                lock.notifyAll()
+                changed.signalAll()
+            } finally {
+                lock.unlock()
             }
         }
     }
