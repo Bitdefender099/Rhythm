@@ -94,8 +94,9 @@ internal class DlnaFifoBridge(
         try {
             // openReader() creates the non-blocking read endpoint first, so this open completes.
             val descriptor = Os.open(fifo.absolutePath, OsConstants.O_WRONLY, 0)
-            output = FileOutputStream(descriptor)
-            fifoOutput = output
+            val fifoWriter = FileOutputStream(descriptor)
+            output = fifoWriter
+            fifoOutput = fifoWriter
             endpointsOpened.countDown()
             if (!endpointsOpened.await(3, TimeUnit.SECONDS)) {
                 throw IOException("Timed out waiting for the DLNA FIFO reader endpoint")
@@ -105,8 +106,8 @@ internal class DlnaFifoBridge(
                 val count = ring.input.read(buffer, 0, buffer.size)
                 if (count < 0) break
                 if (count == 0) continue
-                output.write(buffer, 0, count)
-                output.flush()
+                fifoWriter.write(buffer, 0, count)
+                fifoWriter.flush()
             }
         } catch (error: InterruptedException) {
             Thread.currentThread().interrupt()
