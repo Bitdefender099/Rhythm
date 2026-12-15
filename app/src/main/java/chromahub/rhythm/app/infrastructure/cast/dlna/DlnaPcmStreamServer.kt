@@ -17,7 +17,6 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -38,7 +37,8 @@ object DlnaPcmStreamServer {
     private val clientStreaming = AtomicBoolean(false)
     private val firstPcmChunkLogged = AtomicBoolean(false)
     private data class RawPcmChunk(val bytes: ByteArray, val format: Format)
-    private val queue = ArrayBlockingQueue<ByteArray>(QUEUE_DEPTH)
+    @Volatile private var activeFifoBridge: DlnaFifoBridge? = null
+    @Volatile private var fifoBufferCapacityBytes = DlnaFifoBridge.DEFAULT_CAPACITY_BYTES
     private val rawQueue = ArrayBlockingQueue<RawPcmChunk>(QUEUE_DEPTH)
     @Volatile private var appContext: Context? = null
     @Volatile private var server: ServerSocket? = null
@@ -59,7 +59,7 @@ object DlnaPcmStreamServer {
     val formatDescription: String get() = lastFormat
 
     /** Configure the HTTP representation from the exact protocol selected during Sink negotiation. */
-    fun configureRenderer(protocolInfo: String) {
+    fun configureRenderer(protocolInfo: String, rendererModel: String = "") {
         val fields = protocolInfo.split(':', limit = 4)
         val contentType = fields.getOrNull(2).orEmpty()
         val mime = contentType.substringBefore(';').lowercase()
@@ -90,6 +90,20 @@ object DlnaPcmStreamServer {
             responseContentType = contentType
         }
         streamRate = negotiatedStreamRate ?: 48_000
+        val uappRenderer = rendererModel.contains("USB Audio Player", ignoreCase = true) ||
+            rendererModel.contains("UAPP", ignoreCase = true)
+        fifoBufferCapacityBytes = if (uappRenderer) {
+            DlnaFifoBridge.UAPP_CAPACITY_BYTES
+        } else {
+            DlnaFifoBridge.DEFAULT_CAPACITY_BYTES
+        }
+        if (uappRenderer) {
+            DlnaDiagnosticLog.record(
+                "BubbleUPnP compatibility policy: USB Audio Player PRO renderer detected; " +
+                    fifoBufferCapacityBytes / 1024 + " KiB FIFO buffer selected. BubbleUPnP Auto " +
+                    "prefers FLAC for this renderer, but this live post-DSP path currently emits PCM only."
+            )
+        }
         val parameters = info.split(';').filter { it.startsWith("DLNA.ORG_", ignoreCase = true) }
         responseContentFeatures = parameters.takeIf { it.isNotEmpty() }?.joinToString(";")
         DlnaDiagnosticLog.record("DLNA HTTP representation configured: Content-Type=$responseContentType; rawL16=$outputIsL16; rate=$streamRate; contentFeatures=${responseContentFeatures ?: "not advertised"}; protocolInfo=$protocolInfo")
@@ -112,7 +126,8 @@ object DlnaPcmStreamServer {
         responseContentFeatures = null
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
         appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
-        queue.clear()
+        activeFifoBridge?.close()
+        activeFifoBridge = null
         rawQueue.clear()
         droppedChunks.set(0L)
         firstPcmChunkLogged.set(false)
@@ -139,6 +154,8 @@ object DlnaPcmStreamServer {
         pcmWorkerThread?.interrupt()
         pcmWorkerThread = null
         rawQueue.clear()
+        activeFifoBridge?.close()
+        activeFifoBridge = null
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
         appContext?.let { context ->
             context.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
@@ -248,13 +265,13 @@ object DlnaPcmStreamServer {
             if (firstPcmChunkLogged.compareAndSet(false, true)) {
                 DlnaDiagnosticLog.record("First post-DSP PCM block captured: ${bytes.size} bytes; source=${format.sampleRate}Hz/${channels}ch/encoding=$encoding; output=${streamRate}Hz/2ch/16bit")
             }
-            if (!queue.offer(bytes)) {
-                queue.poll()
-                val dropped = droppedChunks.incrementAndGet()
-                if (dropped == 1L || dropped % 100L == 0L) {
-                    DlnaDiagnosticLog.record("PCM queue overrun; droppedChunks=$dropped")
+            val fifo = activeFifoBridge
+            if (clientStreaming.get() && fifo != null) {
+                try {
+                    fifo.writePcm(bytes)
+                } catch (error: Exception) {
+                    DlnaDiagnosticLog.record("PCM ring-buffer/FIFO write failed", error)
                 }
-                queue.offer(bytes)
             }
         }
     }
@@ -313,6 +330,7 @@ object DlnaPcmStreamServer {
     private fun handleClient(client: Socket) {
         client.use { connection ->
             var ownsStream = false
+            var ownedPipe: DlnaFifoBridge? = null
             try {
                 connection.soTimeout = 15_000
                 val input = BufferedInputStream(connection.getInputStream())
@@ -389,41 +407,66 @@ object DlnaPcmStreamServer {
                     )
                     return
                 }
-                val previous = synchronized(this) {
-                    val old = activeStreamClient
+                val previousState = synchronized(this) {
+                    val oldClient = activeStreamClient
+                    val oldPipe = activeFifoBridge
                     activeStreamClient = connection
+                    activeFifoBridge = null
                     clientStreaming.set(false)
-                    old
+                    oldClient to oldPipe
                 }
+                val previous = previousState.first
+                previousState.second?.close()
                 if (previous != null && previous !== connection) {
                     runCatching { previous.close() }
                     DlnaDiagnosticLog.record("PCM HTTP stream takeover: replaced older GET session")
                 }
                 ownsStream = true
-                queue.clear()
                 rawQueue.clear()
                 resamplePosition = 0.0
+                val cacheDirectory = requireNotNull(appContext?.cacheDir) {
+                    "Application cache directory unavailable for DLNA FIFO"
+                }
+                val fifo = DlnaFifoBridge(
+                    cacheDirectory = cacheDirectory,
+                    onError = { event, error -> DlnaDiagnosticLog.record(event, error) },
+                    capacityBytes = fifoBufferCapacityBytes
+                )
+                ownedPipe = fifo
+                val fifoInput = fifo.openReader()
+                activeFifoBridge = fifo
                 clientStreaming.set(true)
                 DlnaDiagnosticLog.record(
-                    "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=$status; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType"
+                    "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=$status; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType; ringBuffer=${fifoBufferCapacityBytes}B; FIFO=ready"
                 )
                 output.write(response.toByteArray(Charsets.US_ASCII))
                 if (!outputIsL16 && rangeOffset != 44L) output.write(wavHeader(rate))
                 output.flush()
+                val copyBuffer = ByteArray(16 * 1024)
                 while (running.get() && active.get() && !connection.isClosed && activeStreamClient === connection) {
-                    val pcm = queue.poll(2, TimeUnit.SECONDS) ?: continue
-                    output.write(pcm)
+                    val count = fifoInput.read(copyBuffer)
+                    if (count < 0) break
+                    if (count == 0) {
+                        Thread.sleep(5)
+                        continue
+                    }
+                    output.write(copyBuffer, 0, count)
                     output.flush()
                 }
                 DlnaDiagnosticLog.record("PCM HTTP stream client disconnected")
             } catch (error: Exception) {
                 DlnaDiagnosticLog.record("PCM HTTP streaming error", error)
             } finally {
-                if (ownsStream) synchronized(this) {
-                    if (activeStreamClient === client) {
-                        activeStreamClient = null
-                        clientStreaming.set(false)
+                if (ownsStream) {
+                    val shouldClosePipe = synchronized(this) {
+                        if (activeStreamClient === client) {
+                            activeStreamClient = null
+                            clientStreaming.set(false)
+                            if (activeFifoBridge === ownedPipe) activeFifoBridge = null
+                            true
+                        } else false
                     }
+                    if (shouldClosePipe) ownedPipe?.close()
                 }
             }
         }
