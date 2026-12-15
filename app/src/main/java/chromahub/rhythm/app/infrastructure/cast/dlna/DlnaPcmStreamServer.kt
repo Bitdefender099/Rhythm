@@ -375,10 +375,12 @@ object DlnaPcmStreamServer {
                 val liveLength = 2_147_483_647L
                 val range = requestHeaders["range"]
                 val wantsContentFeatures = requestHeaders["getcontentfeatures.dlna.org"] == "1"
+                // BubbleUPnP's observed AudioCast path handles these two exact probes only.
+                // Do not imply arbitrary byte seeking for an unbounded live stream.
                 val rangeOffset = when {
                     range == null -> null
-                    range.startsWith("bytes=0-", ignoreCase = true) -> 0L
-                    !outputIsL16 && range.startsWith("bytes=44-", ignoreCase = true) -> 44L
+                    range.equals("bytes=0-", ignoreCase = true) -> 0L
+                    !outputIsL16 && range.equals("bytes=44-", ignoreCase = true) -> 44L
                     else -> -1L
                 }
                 if (rangeOffset == -1L) {
