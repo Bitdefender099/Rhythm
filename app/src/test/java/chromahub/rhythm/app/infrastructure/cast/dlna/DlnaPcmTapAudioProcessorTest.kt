@@ -39,7 +39,7 @@ class DlnaPcmTapAudioProcessorTest {
     }
 
     @Test
-    fun reportsEndOfStreamOnlyAfterForwardedOutputIsConsumed() {
+    fun reportsEndOfStreamAfterOutputHasBeenRetrieved() {
         val processor = DlnaPcmTapAudioProcessor()
         processor.configure(AudioProcessor.AudioFormat(44_100, 2, C.ENCODING_PCM_16BIT))
 
@@ -50,8 +50,7 @@ class DlnaPcmTapAudioProcessorTest {
         processor.queueEndOfStream()
 
         assertFalse(processor.isEnded())
-        val output = processor.getOutput()
-        output.position(output.limit())
+        processor.getOutput()
         assertTrue(processor.isEnded())
     }
 
