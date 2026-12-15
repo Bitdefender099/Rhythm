@@ -63,21 +63,33 @@ object DlnaPcmStreamServer {
         val fields = protocolInfo.split(':', limit = 4)
         val contentType = fields.getOrNull(2).orEmpty()
         val mime = contentType.substringBefore(';').lowercase()
-        responseContentType = contentType
+        val info = fields.getOrNull(3).orEmpty()
         outputIsL16 = mime == "audio/l16"
         if (outputIsL16) {
-            val rate = Regex("(?:^|;)\\s*rate=(\\d+)", RegexOption.IGNORE_CASE)
+            val profileName = Regex("(?:^|;)\\s*DLNA\\.ORG_PN=([^;]+)", RegexOption.IGNORE_CASE)
+                .find(info)?.groupValues?.getOrNull(1)
+            val advertisedRate = Regex("(?:^|;)\\s*rate=(\\d+)", RegexOption.IGNORE_CASE)
                 .find(contentType)?.groupValues?.getOrNull(1)?.toIntOrNull()
-            require(rate == 44_100 || rate == 48_000) { "Unsupported advertised audio/L16 sample rate: $contentType" }
+            val advertisedChannels = Regex("(?:^|;)\\s*channels=(\\d+)", RegexOption.IGNORE_CASE)
+                .find(contentType)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val implicitLpcm = profileName.equals("LPCM", ignoreCase = true)
+            val rate = advertisedRate ?: if (implicitLpcm) 44_100 else null
+            val channels = advertisedChannels ?: if (implicitLpcm) 2 else null
+            require(rate == 44_100 || rate == 48_000) {
+                "Unsupported advertised audio/L16 sample rate: $contentType"
+            }
+            require(channels == 2) {
+                "Unsupported advertised audio/L16 channel layout: $contentType"
+            }
             negotiatedStreamRate = rate
+            responseContentType = if (advertisedRate == null || advertisedChannels == null) {
+                "audio/L16;rate=$rate;channels=$channels"
+            } else contentType
         } else {
             negotiatedStreamRate = 48_000
+            responseContentType = contentType
         }
         streamRate = negotiatedStreamRate ?: 48_000
-        if (outputIsL16 && streamRate !in setOf(44_100, 48_000)) {
-            error("Unsupported negotiated audio/L16 rate: $streamRate")
-        }
-        val info = fields.getOrNull(3).orEmpty()
         val parameters = info.split(';').filter { it.startsWith("DLNA.ORG_", ignoreCase = true) }
         responseContentFeatures = parameters.takeIf { it.isNotEmpty() }?.joinToString(";")
         DlnaDiagnosticLog.record("DLNA HTTP representation configured: Content-Type=$responseContentType; rawL16=$outputIsL16; rate=$streamRate; contentFeatures=${responseContentFeatures ?: "not advertised"}; protocolInfo=$protocolInfo")
