@@ -70,6 +70,7 @@ class DlnaCapabilityProfileTest {
         )
         assertEquals("audio/L16", profile.pcmContentType)
         assertTrue(requireNotNull(profile.pcmOutputProtocolInfo).contains("DLNA.ORG_PN=LPCM"))
+        assertTrue(requireNotNull(profile.pcmOutputProtocolInfo).contains("audio/L16;rate=44100;channels=2"))
         assertFalse(profile.supportsPcmWav == true)
     }
 
