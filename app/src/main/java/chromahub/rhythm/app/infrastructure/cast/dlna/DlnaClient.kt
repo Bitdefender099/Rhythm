@@ -186,9 +186,12 @@ object DlnaClient {
         val selectedProtocolInfo = profile?.pcmOutputProtocolInfo ?: "http-get:*:$mimeType:*"
         val selectedMime = profile?.pcmContentType ?: mimeType
         DlnaPcmStreamServer.configureRenderer(selectedProtocolInfo, profile?.model.orEmpty())
-        val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${xmlEscape(title)}</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="${xmlEscape(selectedProtocolInfo)}">${xmlEscape(mediaUrl)}</res></item></DIDL-Lite>"""
+        // Use a matching resource suffix for legacy renderers that infer the decoder from the URI.
+        val negotiatedUrl = mediaUrl.substringBeforeLast('/') +
+            if (selectedMime.substringBefore(';').equals("audio/l16", ignoreCase = true)) "/live.l16" else "/live.wav"
+        val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1.0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp.org/metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${xmlEscape(title)}</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="${xmlEscape(selectedProtocolInfo)}">${xmlEscape(negotiatedUrl)}</res></item></DIDL-Lite>"""
         DlnaDiagnosticLog.record(
-            "DLNA negotiated SetAVTransportURI: renderer=${renderer.friendlyName}; service=${renderer.serviceType}; URI=$mediaUrl; MIME=$selectedMime; protocolInfo=$selectedProtocolInfo"
+            "DLNA negotiated SetAVTransportURI: renderer=${renderer.friendlyName}; service=${renderer.serviceType}; URI=$negotiatedUrl; MIME=$selectedMime; protocolInfo=$selectedProtocolInfo"
         )
         requireNotNull(service.findAction("SetAVTransportURI")) {
             "Renderer does not implement SetAVTransportURI"
