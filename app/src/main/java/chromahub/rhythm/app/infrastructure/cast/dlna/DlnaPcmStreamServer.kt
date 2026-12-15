@@ -351,6 +351,7 @@ object DlnaPcmStreamServer {
                 // than switching these renderers to HTTP chunked transfer encoding.
                 val liveLength = 2_147_483_647L
                 val range = requestHeaders["range"]
+                val wantsContentFeatures = requestHeaders["getcontentfeatures.dlna.org"] == "1"
                 val rangeOffset = when {
                     range == null -> null
                     range.startsWith("bytes=0-", ignoreCase = true) -> 0L
@@ -374,7 +375,9 @@ object DlnaPcmStreamServer {
                         append("Content-Range: bytes $rangeOffset-${liveLength - 1}/$liveLength\r\n")
                     }
                     append("transferMode.dlna.org: Streaming\r\n")
-                    responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
+                    if (wantsContentFeatures) {
+                        responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\\r\\n") }
+                    }
                     append("Cache-Control: no-store\r\n")
                     append("Connection: close\r\n\r\n")
                 }
