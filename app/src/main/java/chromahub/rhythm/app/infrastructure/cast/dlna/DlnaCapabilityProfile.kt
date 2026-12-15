@@ -63,10 +63,20 @@ data class DlnaCapabilityProfile(
             val selected = pcmProtocolInfo ?: return null
             val fields = selected.split(':', limit = 4)
             val network = fields.getOrNull(1).orEmpty().ifBlank { "*" }
-            val mime = fields.getOrNull(2).orEmpty().ifBlank { pcmContentType }
+            val advertisedMime = fields.getOrNull(2).orEmpty().ifBlank { pcmContentType }
             val sinkInfo = fields.getOrNull(3).orEmpty()
             val profileName = Regex("(?:^|;)\\s*DLNA\\.ORG_PN=([^;]+)", RegexOption.IGNORE_CASE)
                 .find(sinkInfo)?.groupValues?.getOrNull(1)
+            val rate = Regex("(?:^|;)\\s*rate=(\\d+)", RegexOption.IGNORE_CASE)
+                .find(advertisedMime)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: if (profileName.equals("LPCM", ignoreCase = true)) 44_100 else null
+            val channels = Regex("(?:^|;)\\s*channels=(\\d+)", RegexOption.IGNORE_CASE)
+                .find(advertisedMime)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: if (profileName.equals("LPCM", ignoreCase = true)) 2 else null
+            val mime = if (
+                advertisedMime.substringBefore(';').equals("audio/l16", ignoreCase = true) &&
+                profileName.equals("LPCM", ignoreCase = true) && rate != null && channels != null
+            ) "audio/L16;rate=$rate;channels=$channels" else advertisedMime
             val outputInfo = listOfNotNull(
                 profileName?.let { "DLNA.ORG_PN=$it" },
                 "DLNA.ORG_OP=01",
