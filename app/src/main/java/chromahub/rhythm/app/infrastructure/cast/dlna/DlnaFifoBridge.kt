@@ -39,7 +39,7 @@ internal class DlnaFifoBridge(
         private const val COPY_BUFFER_SIZE = 16 * 1024
     }
 
-    private val fifo = File(cacheDirectory, "rhythm-dlna-${UUID.randomUUID()}.fifo")
+    private val fifo = makePath(cacheDirectory)
     private val endpointsOpened = CountDownLatch(2)
     private val closed = AtomicBoolean(false)
     private val ring = CircularOutputBuffer(capacityBytes, silenceTimeoutMs)
@@ -73,6 +73,15 @@ internal class DlnaFifoBridge(
         }
         return input
     }
+
+    /** Mirrors AudioCastServlet's abort lifecycle and closes both FIFO endpoints. */
+    fun abort(reason: String) {
+        onError("DLNA FIFO abort: $reason", null)
+        close()
+    }
+
+    private fun makePath(directory: File): File =
+        File(directory, "rhythm-dlna-${UUID.randomUUID()}.fifo")
 
     /** Bounded OutputStream API used by the PCM worker, never by the audio-render callback. */
     fun writePcm(bytes: ByteArray) {
