@@ -21,7 +21,7 @@ class DlnaCapabilityProfileTest {
         assertEquals("http-get:*:audio/wav:DLNA.ORG_PN=LPCM;DLNA.ORG_OP=00", profile.pcmWavProtocolInfo)
         assertEquals("audio/wav", profile.pcmWavMimeType)
         val outputProtocolInfo = requireNotNull(profile.pcmOutputProtocolInfo)
-        assertTrue(outputProtocolInfo.contains("DLNA.ORG_OP=01"))
+        assertTrue(outputProtocolInfo.contains("DLNA.ORG_OP=00"))
         assertTrue(outputProtocolInfo.contains("DLNA.ORG_CI=1"))
         assertTrue(outputProtocolInfo.contains("DLNA.ORG_PN=LPCM"))
     }
