@@ -23,9 +23,9 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.floor
 
 /**
- * Live, bounded PCM bridge from Media3's post-processor AudioSink to a DLNA HTTP WAV resource.
+ * Live, bounded PCM bridge from Media3's post-processor AudioSink to a DLNA HTTP resource.
  * Audio is tapped after the complete Rhythm processor chain (including Sonic), not re-read from
- * the source file. The LAN server emits 16-bit stereo little-endian WAV at <=48 kHz.
+ * the source file. The LAN server emits 16-bit stereo WAV or big-endian audio/L16 at <=48 kHz.
  */
 object DlnaPcmStreamServer {
     const val ACTION_OUTPUT_CHANGED = "chromahub.rhythm.app.action.DLNA_OUTPUT_CHANGED"
@@ -140,7 +140,7 @@ object DlnaPcmStreamServer {
             isDaemon = true
             start()
         }
-        DlnaDiagnosticLog.record("PCM stream server started on port ${socket.localPort}; format=16-bit stereo WAV; queue=$QUEUE_DEPTH")
+        DlnaDiagnosticLog.record("PCM stream server started on port ${socket.localPort}; output=adaptive 16-bit stereo PCM; rawQueue=$QUEUE_DEPTH")
         return streamUrl(context)
     }
 
@@ -162,7 +162,6 @@ object DlnaPcmStreamServer {
         }
         runCatching { server?.close() }
         server = null
-        queue.clear()
         DlnaDiagnosticLog.record("PCM stream server stopped; droppedChunks=${droppedChunks.get()}")
     }
 
@@ -396,7 +395,7 @@ object DlnaPcmStreamServer {
                     if (wantsContentFeatures) {
                         responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
                     }
-                    append("Cache-Control: no-store\r\n")
+                    append("Cache-Control: no-cache\r\n")
                     append("Connection: close\r\n\r\n")
                 }
                 if (method == "HEAD") {
