@@ -376,7 +376,7 @@ object DlnaPcmStreamServer {
                     }
                     append("transferMode.dlna.org: Streaming\r\n")
                     if (wantsContentFeatures) {
-                        responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\\r\\n") }
+                        responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
                     }
                     append("Cache-Control: no-store\r\n")
                     append("Connection: close\r\n\r\n")
