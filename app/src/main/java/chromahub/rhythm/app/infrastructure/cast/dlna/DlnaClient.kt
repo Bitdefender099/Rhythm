@@ -198,7 +198,7 @@ object DlnaClient {
         }.invoke(
             mapOf(
                 "InstanceID" to "0",
-                "CurrentURI" to mediaUrl,
+                "CurrentURI" to negotiatedUrl,
                 "CurrentURIMetaData" to metadata
             )
         )
