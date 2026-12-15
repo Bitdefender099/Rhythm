@@ -69,7 +69,7 @@ data class DlnaCapabilityProfile(
                 .find(sinkInfo)?.groupValues?.getOrNull(1)
             val outputInfo = listOfNotNull(
                 profileName?.let { "DLNA.ORG_PN=$it" },
-                "DLNA.ORG_OP=00",
+                "DLNA.ORG_OP=01",
                 "DLNA.ORG_CI=1",
                 "DLNA.ORG_FLAGS=01700000000000000000000000000000"
             ).joinToString(";")
