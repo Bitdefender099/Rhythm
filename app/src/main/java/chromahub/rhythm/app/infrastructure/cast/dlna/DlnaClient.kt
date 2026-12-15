@@ -101,11 +101,15 @@ object DlnaClient {
                     device.modelName.takeIf(String::isNotBlank),
                     device.modelNumber?.takeIf(String::isNotBlank)
                 ).joinToString(" / ")
-                val liveSink = runCatching {
-                    connectionManager?.let(::queryProtocolInfo)
-                }.onFailure {
-                    DlnaDiagnosticLog.record("mmupnp GetProtocolInfo unavailable for ${device.friendlyName}", it)
-                }.getOrNull()
+                val liveSink = try {
+                    connectionManager?.let { manager -> queryProtocolInfo(manager) }
+                } catch (error: Exception) {
+                    DlnaDiagnosticLog.record(
+                        "mmupnp GetProtocolInfo unavailable for ${device.friendlyName}",
+                        error
+                    )
+                    null
+                }
                 val cached = prefs?.getString(device.udn, null)?.let {
                     runCatching { DlnaCapabilityProfile.fromJson(org.json.JSONObject(it)) }.getOrNull()
                 }
@@ -233,7 +237,7 @@ object DlnaClient {
      */
     private suspend fun queryProtocolInfo(service: Service): String? {
         val action = service.findAction("GetProtocolInfo") ?: return null
-        val result = action.invoke(emptyMap())
+        val result = action.invoke(emptyMap<String, String?>())
         val source = result["Source"].orEmpty()
         val sink = result["Sink"]
         DlnaDiagnosticLog.record(
