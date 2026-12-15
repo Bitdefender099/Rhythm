@@ -359,7 +359,8 @@ object DlnaPcmStreamServer {
                 }.toMap()
                 DlnaDiagnosticLog.record("PCM HTTP client connected: ${connection.inetAddress.hostAddress}; request=$requestLine; headers=${lines.drop(1).joinToString(" | ")}")
                 val output = BufferedOutputStream(connection.getOutputStream())
-                if (path != "/rhythm/live.wav") {
+                val expectedPath = if (outputIsL16) "/rhythm/live.l16" else "/rhythm/live.wav"
+                if (path != expectedPath) {
                     output.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
                     output.flush()
                     return
