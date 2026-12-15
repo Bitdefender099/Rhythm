@@ -351,15 +351,27 @@ object DlnaPcmStreamServer {
                 // than switching these renderers to HTTP chunked transfer encoding.
                 val liveLength = 2_147_483_647L
                 val range = requestHeaders["range"]
-                val rangedFromZero = range?.startsWith("bytes=0-", ignoreCase = true) == true
-                val status = if (method == "GET" && rangedFromZero) "206 Partial Content" else "200 OK"
+                val rangeOffset = when {
+                    range == null -> null
+                    range.startsWith("bytes=0-", ignoreCase = true) -> 0L
+                    !outputIsL16 && range.startsWith("bytes=44-", ignoreCase = true) -> 44L
+                    else -> -1L
+                }
+                if (rangeOffset == -1L) {
+                    output.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$liveLength\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
+                    output.flush()
+                    DlnaDiagnosticLog.record("PCM HTTP range rejected; client=${connection.inetAddress.hostAddress}; range=$range")
+                    return
+                }
+                val responseLength = liveLength - (rangeOffset ?: 0L)
+                val status = if (rangeOffset != null) "206 Partial Content" else "200 OK"
                 val response = buildString {
                     append("HTTP/1.1 $status\r\n")
                     append("Content-Type: $responseContentType\r\n")
-                    append("Content-Length: $liveLength\r\n")
+                    append("Content-Length: $responseLength\r\n")
                     append("Accept-Ranges: bytes\r\n")
-                    if (method == "GET" && rangedFromZero) {
-                        append("Content-Range: bytes 0-${liveLength - 1}/$liveLength\r\n")
+                    if (rangeOffset != null) {
+                        append("Content-Range: bytes $rangeOffset-${liveLength - 1}/$liveLength\r\n")
                     }
                     append("transferMode.dlna.org: Streaming\r\n")
                     responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
@@ -370,7 +382,7 @@ object DlnaPcmStreamServer {
                     output.write(response.toByteArray(Charsets.US_ASCII))
                     output.flush()
                     DlnaDiagnosticLog.record(
-                        "PCM HTTP HEAD answered; client=${connection.inetAddress.hostAddress}; liveLength=$liveLength; Content-Type=$responseContentType"
+                        "PCM HTTP HEAD answered; client=${connection.inetAddress.hostAddress}; liveLength=$responseLength; range=${range ?: "none"}; Content-Type=$responseContentType"
                     )
                     return
                 }
@@ -393,7 +405,7 @@ object DlnaPcmStreamServer {
                     "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=$status; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType"
                 )
                 output.write(response.toByteArray(Charsets.US_ASCII))
-                if (!outputIsL16) output.write(wavHeader(rate))
+                if (!outputIsL16 && rangeOffset != 44L) output.write(wavHeader(rate))
                 output.flush()
                 while (running.get() && active.get() && !connection.isClosed && activeStreamClient === connection) {
                     val pcm = queue.poll(2, TimeUnit.SECONDS) ?: continue
