@@ -79,7 +79,7 @@ data class DlnaCapabilityProfile(
             ) "audio/L16;rate=$rate;channels=$channels" else advertisedMime
             val outputInfo = listOfNotNull(
                 profileName?.let { "DLNA.ORG_PN=$it" },
-                "DLNA.ORG_OP=01",
+                "DLNA.ORG_OP=00",
                 "DLNA.ORG_CI=1",
                 "DLNA.ORG_FLAGS=01700000000000000000000000000000"
             ).joinToString(";")
