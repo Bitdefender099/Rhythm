@@ -126,7 +126,7 @@ object DlnaPcmStreamServer {
         responseContentFeatures = null
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
         appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
-        activeFifoBridge?.close()
+        activeFifoBridge?.abort("DLNA server lifecycle reset")
         activeFifoBridge = null
         rawQueue.clear()
         droppedChunks.set(0L)
@@ -415,7 +415,7 @@ object DlnaPcmStreamServer {
                     oldClient to oldPipe
                 }
                 val previous = previousState.first
-                previousState.second?.close()
+                previousState.second?.abort("replaced by a newer HTTP GET session")
                 if (previous != null && previous !== connection) {
                     runCatching { previous.close() }
                     DlnaDiagnosticLog.record("PCM HTTP stream takeover: replaced older GET session")
@@ -465,7 +465,7 @@ object DlnaPcmStreamServer {
                             true
                         } else false
                     }
-                    if (shouldClosePipe) ownedPipe?.close()
+                    if (shouldClosePipe) ownedPipe?.abort("HTTP client disconnected")
                 }
             }
         }
