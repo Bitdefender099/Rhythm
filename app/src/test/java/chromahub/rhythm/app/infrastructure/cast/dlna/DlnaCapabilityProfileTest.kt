@@ -55,6 +55,25 @@ class DlnaCapabilityProfileTest {
         assertFalse(profile.supportsPcmWav == true)
     }
     @Test
+    fun acceptsDlnaLpcmProfileWithImplicitStereo44100Defaults() {
+        val profile = DlnaCapabilityProfile.fromSink(
+            udn = "uuid:samsung",
+            friendlyName = "Samsung TV",
+            model = "UA46D6400",
+            address = "192.0.2.20",
+            sink = "http-get:*:audio/L16:DLNA.ORG_PN=LPCM;DLNA.ORG_FLAGS=ED100000000000000000000000000000"
+        )
+
+        assertEquals(
+            "http-get:*:audio/L16:DLNA.ORG_PN=LPCM;DLNA.ORG_FLAGS=ED100000000000000000000000000000",
+            profile.pcmProtocolInfo
+        )
+        assertEquals("audio/L16", profile.pcmContentType)
+        assertTrue(requireNotNull(profile.pcmOutputProtocolInfo).contains("DLNA.ORG_PN=LPCM"))
+        assertFalse(profile.supportsPcmWav == true)
+    }
+
+    @Test
     fun unknownSinkRemainsUnknownRatherThanClaimingSupport() {
         val profile = DlnaCapabilityProfile.fromSink(
             udn = "uuid:test",
