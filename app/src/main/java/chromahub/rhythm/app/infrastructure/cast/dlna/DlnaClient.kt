@@ -237,7 +237,7 @@ object DlnaClient {
      */
     private suspend fun queryProtocolInfo(service: Service): String? {
         val action = service.findAction("GetProtocolInfo") ?: return null
-        val result = action.invoke(emptyMap<String, String?>())
+        val result = action.invokeAsync(emptyMap<String, String?>())
         val source = result["Source"].orEmpty()
         val sink = result["Sink"]
         DlnaDiagnosticLog.record(
