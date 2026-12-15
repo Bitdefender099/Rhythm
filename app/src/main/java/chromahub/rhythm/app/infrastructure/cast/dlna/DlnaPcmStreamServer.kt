@@ -398,21 +398,21 @@ object DlnaPcmStreamServer {
                     if (rangeOffset != null) "DLNA.ORG_OP=01" else "DLNA.ORG_OP=00"
                 )
                 val response = buildString {
-                    append("HTTP/1.1 $status\\r\\n")
-                    append("Content-Type: $responseContentType\\r\\n")
+                    append("HTTP/1.1 $status\r\n")
+                    append("Content-Type: $responseContentType\r\n")
                     // The live response is close-delimited unless the client requests one of
                     // the two explicitly supported compatibility ranges.
                     if (responseLength != null) {
-                        append("Content-Length: $responseLength\\r\\n")
-                        append("Accept-Ranges: bytes\\r\\n")
-                        append("Content-Range: bytes $rangeOffset-${liveLength - 1}/$liveLength\\r\\n")
+                        append("Content-Length: $responseLength\r\n")
+                        append("Accept-Ranges: bytes\r\n")
+                        append("Content-Range: bytes $rangeOffset-${liveLength - 1}/$liveLength\r\n")
                     }
-                    append("transferMode.dlna.org: Streaming\\r\\n")
+                    append("transferMode.dlna.org: Streaming\r\n")
                     if (wantsContentFeatures) {
-                        contentFeatures?.let { append("contentFeatures.dlna.org: $it\\r\\n") }
+                        contentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
                     }
-                    append("Cache-Control: no-cache\\r\\n")
-                    append("Connection: close\\r\\n\\r\\n")
+                    append("Cache-Control: no-cache\r\n")
+                    append("Connection: close\r\n\r\n")
                 }
                 if (method == "HEAD") {
                     output.write(response.toByteArray(Charsets.US_ASCII))
