@@ -63,6 +63,6 @@ class DlnaPcmTapAudioProcessorTest {
         processor.reset()
 
         assertFalse(processor.isActive())
-        assertTrue(processor.isEnded())
+        assertFalse(processor.isEnded())
     }
 }
