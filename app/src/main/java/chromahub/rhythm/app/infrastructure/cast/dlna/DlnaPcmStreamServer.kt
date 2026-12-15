@@ -109,8 +109,9 @@ object DlnaPcmStreamServer {
         // Match JettyUtils: wildcard AdditionalInfo gets the minimal OP/CI response, and the
         // header is still emitted only when the renderer explicitly asks for it.
         responseContentFeatures = when {
-            info.trim() == "*" -> "DLNA.ORG_OP=01;DLNA.ORG_CI=0"
+            info.trim() == "*" -> "DLNA.ORG_OP=00;DLNA.ORG_CI=0"
             parameters.isNotEmpty() -> parameters.joinToString(";")
+                .replace(Regex("DLNA\\.ORG_OP=\\d{2}", RegexOption.IGNORE_CASE), "DLNA.ORG_OP=00")
             else -> null
         }
         DlnaDiagnosticLog.record("DLNA HTTP representation configured: Content-Type=$responseContentType; rawL16=$outputIsL16; rate=$streamRate; contentFeatures=${responseContentFeatures ?: "not advertised"}; protocolInfo=$protocolInfo")
@@ -369,10 +370,10 @@ object DlnaPcmStreamServer {
                     return
                 }
                 val rate = streamRate
-                // Preserve the legacy renderer compatibility used by older Sony/FFmpeg DLNA
-                // clients: they probe with HEAD and/or request bytes=0-. The stream is live,
-                // so this deliberately advertises the historical large entity length rather
-                // than switching these renderers to HTTP chunked transfer encoding.
+                // A live PCM resource has no known final length and does not support seeking.
+                // Do not tell a renderer that a HEAD response describes a 2 GiB seekable object:
+                // Sony BDV firmware may stop after HEAD when that metadata is inconsistent.
+                // Keep the exact bytes=0-/bytes=44- compatibility probes for legacy clients.
                 val liveLength = 2_147_483_647L
                 val range = requestHeaders["range"]
                 val wantsContentFeatures = requestHeaders["getcontentfeatures.dlna.org"] == "1"
@@ -411,7 +412,7 @@ object DlnaPcmStreamServer {
                     output.write(response.toByteArray(Charsets.US_ASCII))
                     output.flush()
                     DlnaDiagnosticLog.record(
-                        "PCM HTTP HEAD answered; client=${connection.inetAddress.hostAddress}; liveLength=$responseLength; range=${range ?: "none"}; Content-Type=$responseContentType"
+                        "PCM HTTP HEAD answered; client=${connection.inetAddress.hostAddress}; length=${responseLength ?: "unknown/live"}; range=${range ?: "none"}; Content-Type=$responseContentType; contentFeatures=${contentFeatures ?: "not sent"}"
                     )
                     return
                 }
