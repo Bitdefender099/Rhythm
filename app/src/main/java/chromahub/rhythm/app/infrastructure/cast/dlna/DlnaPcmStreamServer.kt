@@ -49,6 +49,7 @@ object DlnaPcmStreamServer {
     @Volatile private var responseContentType = "audio/wav"
     @Volatile private var outputIsL16 = false
     @Volatile private var responseContentFeatures: String? = null
+    @Volatile private var activeRendererUdn: String? = null
     @Volatile private var streamRate = 48_000
     @Volatile private var negotiatedStreamRate: Int? = null
     @Volatile private var lastFormat = "unconfigured"
@@ -60,7 +61,8 @@ object DlnaPcmStreamServer {
     val formatDescription: String get() = lastFormat
 
     /** Configure the HTTP representation from the exact protocol selected during Sink negotiation. */
-    fun configureRenderer(protocolInfo: String, rendererModel: String = "") {
+    fun configureRenderer(protocolInfo: String, rendererModel: String = "", rendererUdn: String = "") {
+        activeRendererUdn = rendererUdn.takeIf(String::isNotBlank)
         val fields = protocolInfo.split(':', limit = 4)
         val contentType = fields.getOrNull(2).orEmpty()
         val mime = contentType.substringBefore(';').lowercase()
@@ -121,6 +123,7 @@ object DlnaPcmStreamServer {
     fun start(context: Context): String {
         if (running.get()) return streamUrl(context)
         appContext = context.applicationContext
+        DlnaAdaptiveLearning.initialize(context)
         val socket = ServerSocket(PORT, 1, InetAddress.getByName("0.0.0.0"))
         server = socket
         running.set(true)
@@ -276,6 +279,7 @@ object DlnaPcmStreamServer {
             if (clientStreaming.get() && fifo != null) {
                 try {
                     fifo.writePcm(bytes)
+                    DlnaAdaptiveLearning.onPcmBytesDelivered(bytes.size)
                 } catch (error: Exception) {
                     DlnaDiagnosticLog.record("PCM ring-buffer/FIFO write failed", error)
                 }
@@ -427,6 +431,7 @@ object DlnaPcmStreamServer {
                 ownedPipe = fifo
                 val fifoInput = fifo.openReader()
                 activeFifoBridge = fifo
+                DlnaAdaptiveLearning.onHttpGetOpened()
                 clientStreaming.set(true)
                 DlnaDiagnosticLog.record(
                     "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=200 OK; range=${range ?: "none"} (ignored for live stream); ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType; ringBuffer=${fifoBufferCapacityBytes}B; FIFO=ready"
