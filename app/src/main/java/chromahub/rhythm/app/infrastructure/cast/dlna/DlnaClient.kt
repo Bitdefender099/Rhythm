@@ -60,7 +60,7 @@ object DlnaClient {
     /** Discover renderers and negotiate their advertised DLNA Sink protocol capabilities. */
     suspend fun discover(context: Context? = null, timeoutMs: Int = 5500): List<DlnaRenderer> =
         withContext(Dispatchers.IO) {
-            context?.let(DlnaAdaptiveLearning::initialize)
+            context?.let { DlnaAdaptiveLearning.initialize(it) }
             DlnaDiagnosticLog.record("mmupnp SSDP discovery started; search=ssdp:all; timeout=${timeoutMs}ms")
             val point = getControlPoint()
             point.clearDeviceList()
