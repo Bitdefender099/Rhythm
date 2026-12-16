@@ -382,14 +382,14 @@ object DlnaPcmStreamServer {
                     "DLNA.ORG_OP=00"
                 )
                 val response = buildString {
-                    append("HTTP/1.1 200 OK\\r\\n")
-                    append("Content-Type: $responseContentType\\r\\n")
-                    append("transferMode.dlna.org: Streaming\\r\\n")
+                    append("HTTP/1.1 200 OK\r\n")
+                    append("Content-Type: $responseContentType\r\n")
+                    append("transferMode.dlna.org: Streaming\r\n")
                     if (wantsContentFeatures) {
-                        contentFeatures?.let { append("contentFeatures.dlna.org: $it\\r\\n") }
+                        contentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
                     }
-                    append("Cache-Control: no-cache\\r\\n")
-                    append("Connection: close\\r\\n\\r\\n")
+                    append("Cache-Control: no-cache\r\n")
+                    append("Connection: close\r\n\r\n")
                 }
                 if (method == "HEAD") {
                     output.write(response.toByteArray(Charsets.US_ASCII))
