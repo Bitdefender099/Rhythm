@@ -277,7 +277,6 @@ object DlnaPcmStreamServer {
             if (clientStreaming.get() && fifo != null) {
                 try {
                     fifo.writePcm(bytes)
-                    DlnaAdaptiveLearning.onPcmBytesDelivered(bytes.size)
                 } catch (error: Exception) {
                     DlnaDiagnosticLog.record("PCM ring-buffer/FIFO write failed", error)
                 }
@@ -447,6 +446,7 @@ object DlnaPcmStreamServer {
                     }
                     output.write(copyBuffer, 0, count)
                     output.flush()
+                    DlnaAdaptiveLearning.onPcmBytesDelivered(count)
                 }
                 DlnaDiagnosticLog.record("PCM HTTP stream client disconnected")
             } catch (error: Exception) {
