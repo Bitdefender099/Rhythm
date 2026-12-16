@@ -122,6 +122,7 @@ import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaRenderer
 import chromahub.rhythm.app.shared.data.model.PlaybackLocation
 import chromahub.rhythm.app.shared.data.model.AppSettings
+import chromahub.rhythm.app.shared.data.model.Song
 import chromahub.rhythm.app.util.HapticUtils
 import chromahub.rhythm.app.util.HapticType
 import chromahub.rhythm.app.features.local.presentation.viewmodel.MusicViewModel
@@ -157,6 +158,7 @@ fun PlaybackBottomSheet(
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val currentSong by musicViewModel.currentSong.collectAsState()
     
     // System volume state
     var systemVolume by remember { mutableFloatStateOf(0.5f) }
@@ -279,7 +281,7 @@ fun PlaybackBottomSheet(
                 )
             }
 
-            DlnaOutputCard(context = context)
+            DlnaOutputCard(context = context, currentSong = currentSong)
 
             Spacer(modifier = Modifier.height(20.dp))
 
@@ -1646,7 +1648,7 @@ private fun QualitySelectionBottomSheet(
 }
 
 @Composable
-private fun DlnaOutputCard(context: Context) {
+private fun DlnaOutputCard(context: Context, currentSong: Song?) {
     val scope = rememberCoroutineScope()
     var renderers by remember { mutableStateOf<List<DlnaRenderer>>(emptyList()) }
     var selectedRenderer by remember { mutableStateOf<DlnaRenderer?>(null) }
@@ -1764,8 +1766,11 @@ private fun DlnaOutputCard(context: Context) {
                                 try {
                                     val uri = withContext(Dispatchers.IO) { DlnaPcmStreamServer.start(context) }
                                     val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MUSIC_TRACK).apply {
-                                        putString(MediaMetadata.KEY_TITLE, "Rhythm Live Output")
-                                        putString(MediaMetadata.KEY_ARTIST, "Rhythm")
+                                        putString(MediaMetadata.KEY_TITLE, currentSong?.title ?: "Rhythm Live Output")
+                                        putString(MediaMetadata.KEY_ARTIST, currentSong?.artist ?: "Rhythm")
+                                        currentSong?.album?.takeIf(String::isNotBlank)?.let {
+                                            putString(MediaMetadata.KEY_ALBUM, it)
+                                        }
                                     }
                                     val media = MediaInfo.Builder(uri)
                                         .setContentType("audio/wav")
@@ -1830,7 +1835,15 @@ private fun DlnaOutputCard(context: Context) {
                                     status = "Connecting to ${renderer.friendlyName}…"
                                     try {
                                         val uri = withContext(Dispatchers.IO) { DlnaPcmStreamServer.start(context) }
-                                        DlnaClient.play(renderer, uri, "Rhythm Live Output", "audio/wav")
+                                        DlnaClient.play(
+                                            renderer = renderer,
+                                            mediaUrl = uri,
+                                            title = currentSong?.title ?: "Rhythm Live Output",
+                                            mimeType = "audio/wav",
+                                            artist = currentSong?.artist.orEmpty(),
+                                            album = currentSong?.album.orEmpty(),
+                                            trackNumber = currentSong?.trackNumber
+                                        )
                                         streaming = true
                                         status = "Playing on ${renderer.friendlyName}"
                                     } catch (error: Throwable) {
