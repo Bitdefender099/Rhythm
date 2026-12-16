@@ -25,34 +25,13 @@ data class DlnaCapabilityProfile(
     val observedHttpMethods: Set<String> = emptySet(),
     val updatedAtMs: Long = System.currentTimeMillis()
 ) {
-    /** First PCM representation this app can actually emit and the renderer advertises. */
+    /** Receiver fingerprint and deterministic transport choice, based only on advertised Sink. */
+    val rendererDecision: DlnaRendererPolicy.Decision
+        get() = DlnaRendererPolicy.decide(model, friendlyName, sinkProtocolInfo)
+
+    /** First implemented PCM representation selected by the receiver-aware policy. */
     val pcmProtocolInfo: String?
-        get() = sinkProtocolInfo.firstOrNull { entry ->
-            val fields = entry.split(':', limit = 4)
-            val protocol = fields.getOrNull(0).orEmpty()
-            val mimeField = fields.getOrNull(2).orEmpty()
-            val mime = mimeField.substringBefore(';').lowercase()
-            protocol.equals("http-get", ignoreCase = true) &&
-                mime in setOf("audio/wav", "audio/x-wav", "audio/vnd.wave")
-        } ?: sinkProtocolInfo.firstOrNull { entry ->
-            val fields = entry.split(':', limit = 4)
-            val protocol = fields.getOrNull(0).orEmpty()
-            val mimeField = fields.getOrNull(2).orEmpty()
-            val mime = mimeField.substringBefore(';').lowercase()
-            val info = fields.getOrNull(3).orEmpty()
-            val profileName = Regex("(?:^|;)\\s*DLNA\\.ORG_PN=([^;]+)", RegexOption.IGNORE_CASE)
-                .find(info)?.groupValues?.getOrNull(1)
-            // BubbleUPnP's DLNA LPCM compatibility default: 44.1 kHz, stereo
-            // when the renderer advertises PN=LPCM without explicit MIME parameters.
-            val rate = Regex("(?:^|;)\\s*rate=(\\d+)", RegexOption.IGNORE_CASE)
-                .find(mimeField)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                ?: if (profileName.equals("LPCM", ignoreCase = true)) 44_100 else null
-            val channels = Regex("(?:^|;)\\s*channels=(\\d+)", RegexOption.IGNORE_CASE)
-                .find(mimeField)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                ?: if (profileName.equals("LPCM", ignoreCase = true)) 2 else null
-            protocol.equals("http-get", ignoreCase = true) &&
-                mime == "audio/l16" && (rate == 44_100 || rate == 48_000) && channels == 2
-        }
+        get() = rendererDecision.protocolInfo
 
     val pcmContentType: String
         get() = pcmProtocolInfo?.split(':', limit = 4)?.getOrNull(2) ?: "audio/wav"
