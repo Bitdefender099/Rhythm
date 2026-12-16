@@ -38,32 +38,35 @@ data class DlnaCapabilityProfile(
 
     /** Resource metadata describes our live output, not the receiver capability record. */
     val pcmOutputProtocolInfo: String?
-        get() {
-            val selected = pcmProtocolInfo ?: return null
-            val fields = selected.split(':', limit = 4)
-            val network = fields.getOrNull(1).orEmpty().ifBlank { "*" }
-            val advertisedMime = fields.getOrNull(2).orEmpty().ifBlank { pcmContentType }
-            val sinkInfo = fields.getOrNull(3).orEmpty()
-            val profileName = Regex("(?:^|;)\\s*DLNA\\.ORG_PN=([^;]+)", RegexOption.IGNORE_CASE)
-                .find(sinkInfo)?.groupValues?.getOrNull(1)
-            val rate = Regex("(?:^|;)\\s*rate=(\\d+)", RegexOption.IGNORE_CASE)
-                .find(advertisedMime)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                ?: if (profileName.equals("LPCM", ignoreCase = true)) 44_100 else null
-            val channels = Regex("(?:^|;)\\s*channels=(\\d+)", RegexOption.IGNORE_CASE)
-                .find(advertisedMime)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                ?: if (profileName.equals("LPCM", ignoreCase = true)) 2 else null
-            val mime = if (
-                advertisedMime.substringBefore(';').equals("audio/l16", ignoreCase = true) &&
-                profileName.equals("LPCM", ignoreCase = true) && rate != null && channels != null
-            ) "audio/L16;rate=$rate;channels=$channels" else advertisedMime
-            val outputInfo = listOfNotNull(
-                profileName?.let { "DLNA.ORG_PN=$it" },
-                "DLNA.ORG_OP=00",
-                "DLNA.ORG_CI=1",
-                "DLNA.ORG_FLAGS=01700000000000000000000000000000"
-            ).joinToString(";")
-            return "http-get:$network:$mime:$outputInfo"
-        }
+        get() = pcmProtocolInfo?.let(::outputProtocolInfoFor)
+
+    /** Build the truthful resource protocolInfo for one already-advertised PCM sink entry. */
+    fun outputProtocolInfoFor(selected: String): String? {
+        if (selected !in sinkProtocolInfo) return null
+        val fields = selected.split(':', limit = 4)
+        val network = fields.getOrNull(1).orEmpty().ifBlank { "*" }
+        val advertisedMime = fields.getOrNull(2).orEmpty().ifBlank { "audio/wav" }
+        val sinkInfo = fields.getOrNull(3).orEmpty()
+        val profileName = Regex("(?:^|;)\\\\s*DLNA\\\\.ORG_PN=([^;]+)", RegexOption.IGNORE_CASE)
+            .find(sinkInfo)?.groupValues?.getOrNull(1)
+        val rate = Regex("(?:^|;)\\\\s*rate=(\\\\d+)", RegexOption.IGNORE_CASE)
+            .find(advertisedMime)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?: if (profileName.equals("LPCM", ignoreCase = true)) 44_100 else null
+        val channels = Regex("(?:^|;)\\\\s*channels=(\\\\d+)", RegexOption.IGNORE_CASE)
+            .find(advertisedMime)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?: if (profileName.equals("LPCM", ignoreCase = true)) 2 else null
+        val mime = if (
+            advertisedMime.substringBefore(';').equals("audio/l16", ignoreCase = true) &&
+            profileName.equals("LPCM", ignoreCase = true) && rate != null && channels != null
+        ) "audio/L16;rate=$rate;channels=$channels" else advertisedMime
+        val outputInfo = listOfNotNull(
+            profileName?.let { "DLNA.ORG_PN=$it" },
+            "DLNA.ORG_OP=00",
+            "DLNA.ORG_CI=1",
+            "DLNA.ORG_FLAGS=01700000000000000000000000000000"
+        ).joinToString(";")
+        return "http-get:$network:$mime:$outputInfo"
+    }
     val pcmWavProtocolInfo: String?
         get() = sinkProtocolInfo.firstOrNull { entry ->
             val fields = entry.split(':', limit = 4)
