@@ -35,6 +35,20 @@ class DlnaRendererPolicyTest {
     }
 
     @Test
+    fun candidatesPreserveVendorPreferenceAndOnlyIncludeImplementedPcm() {
+        val sink = listOf(
+            "http-get:*:audio/L16:DLNA.ORG_PN=LPCM",
+            "http-get:*:audio/wav:DLNA.ORG_FLAGS=9d700000000000000000000000000000",
+            "http-get:*:audio/mpeg:*"
+        )
+        val samsung = DlnaRendererPolicy.candidates("Samsung UA46D6400", "AllShare", sink)
+        assertTrue(samsung.first().contains("audio/L16"))
+        assertTrue(samsung.none { it.contains("audio/mpeg") })
+        val sony = DlnaRendererPolicy.candidates("Sony BDV", "Home Theatre", sink)
+        assertTrue(sony.first().contains("audio/wav"))
+    }
+
+    @Test
     fun himediaPrefersWavAndNeverInventsAnUnadvertisedEncoder() {
         val sink = listOf(
             "http-get:*:audio/mpeg:*",
