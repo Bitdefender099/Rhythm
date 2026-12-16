@@ -1768,9 +1768,6 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                                     val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MUSIC_TRACK).apply {
                                         putString(MediaMetadata.KEY_TITLE, currentSong?.title ?: "Rhythm Live Output")
                                         putString(MediaMetadata.KEY_ARTIST, currentSong?.artist ?: "Rhythm")
-                                        currentSong?.album?.takeIf(String::isNotBlank)?.let {
-                                            putString(MediaMetadata.KEY_ALBUM, it)
-                                        }
                                     }
                                     val media = MediaInfo.Builder(uri)
                                         .setContentType("audio/wav")
