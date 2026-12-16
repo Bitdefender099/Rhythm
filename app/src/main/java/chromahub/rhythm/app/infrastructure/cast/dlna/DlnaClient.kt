@@ -150,7 +150,7 @@ object DlnaClient {
                 profile?.let {
                     DlnaDiagnosticLog.record(
                         "DLNA capabilities: name=${it.friendlyName}; model=${it.model}; host=${it.address}; " +
-                            "Sink entries=${it.sinkProtocolInfo.size}; selected PCM=${it.pcmProtocolInfo ?: "none"}; WAV=${it.supportsPcmWav}; MP3=${it.supportsMp3}; AAC=${it.supportsAac}; " +
+                            "Sink entries=${it.sinkProtocolInfo.size}; family=${it.rendererDecision.family}; selected PCM=${it.pcmProtocolInfo ?: "none"}; policy=${it.rendererDecision.rationale}; WAV=${it.supportsPcmWav}; MP3=${it.supportsMp3}; AAC=${it.supportsAac}; " +
                             "metadataComplete=${it.metadataComplete}; selected=${it.preferredImplementedFormat}"
                     )
                 } ?: DlnaDiagnosticLog.record("DLNA capabilities unknown; conservative WAV/LPCM profile retained for ${renderer.friendlyName}")
