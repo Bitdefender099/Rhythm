@@ -91,6 +91,6 @@ internal object DlnaRendererPolicy {
         val channels = Regex("(?:^|;)\\s*channels=(\\d+)", RegexOption.IGNORE_CASE)
             .find(contentType)?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?: if (profile.equals("LPCM", true)) 2 else null
-        return rate in setOf(44_100, 48_000) && channels == 2
+        return rate != null && rate in setOf(44_100, 48_000) && channels == 2
     }
 }
