@@ -186,9 +186,13 @@ object DlnaClient {
             DlnaDiagnosticLog.record("DLNA negotiation rejected: renderer advertises no implemented PCM transport (WAV or supported L16); Sink=$advertised")
             error("This DLNA receiver does not advertise a supported PCM profile (WAV or supported L16).")
         }
-        val selectedProtocolInfo = profile?.pcmOutputProtocolInfo ?: "http-get:*:$mimeType:*"
-        val selectedMime = profile?.pcmContentType ?: mimeType
-        DlnaPcmStreamServer.configureRenderer(selectedProtocolInfo, profile?.model.orEmpty())
+        val advertisedCandidates = profile?.let { DlnaRendererPolicy.candidates(it.model, it.friendlyName, it.sinkProtocolInfo) }.orEmpty()
+        val learnedSinkChoice = DlnaAdaptiveLearning.chooseProtocol(renderer.udn, advertisedCandidates)
+        val selectedSinkProtocol = learnedSinkChoice ?: profile?.pcmProtocolInfo
+        val selectedProtocolInfo = selectedSinkProtocol?.let { profile?.outputProtocolInfoFor(it) }
+            ?: profile?.pcmOutputProtocolInfo ?: "http-get:*:$mimeType:*"
+        val selectedMime = selectedSinkProtocol?.split(':', limit = 4)?.getOrNull(2) ?: profile?.pcmContentType ?: mimeType
+        DlnaPcmStreamServer.configureRenderer(selectedProtocolInfo, profile?.model.orEmpty(), renderer.udn)
         // Use a matching resource suffix for legacy renderers that infer the decoder from the URI.
         val negotiatedUrl = mediaUrl.substringBeforeLast('/') +
             if (selectedMime.substringBefore(';').equals("audio/l16", ignoreCase = true)) "/live.l16" else "/live.wav"
@@ -205,19 +209,25 @@ object DlnaClient {
         DlnaDiagnosticLog.record(
             "DLNA negotiated SetAVTransportURI: renderer=${renderer.friendlyName}; service=${renderer.serviceType}; URI=$negotiatedUrl; MIME=$selectedMime; protocolInfo=$selectedProtocolInfo"
         )
-        requireNotNull(service.findAction("SetAVTransportURI")) {
-            "Renderer does not implement SetAVTransportURI"
-        }.invoke(
-            mapOf(
-                "InstanceID" to "0",
-                "CurrentURI" to negotiatedUrl,
-                "CurrentURIMetaData" to metadata
+        try {
+            requireNotNull(service.findAction("SetAVTransportURI")) {
+                "Renderer does not implement SetAVTransportURI"
+            }.invoke(
+                mapOf(
+                    "InstanceID" to "0",
+                    "CurrentURI" to negotiatedUrl,
+                    "CurrentURIMetaData" to metadata
+                )
             )
-        )
-        requireNotNull(service.findAction("Play")) {
-            "Renderer does not implement Play"
-        }.invoke(mapOf("InstanceID" to "0", "Speed" to "1"))
-        DlnaDiagnosticLog.record("mmupnp AVTransport Play accepted by ${renderer.friendlyName}")
+            requireNotNull(service.findAction("Play")) {
+                "Renderer does not implement Play"
+            }.invoke(mapOf("InstanceID" to "0", "Speed" to "1"))
+            DlnaAdaptiveLearning.onPlayCommandAccepted(renderer.udn, selectedSinkProtocol ?: selectedProtocolInfo)
+            DlnaDiagnosticLog.record("mmupnp AVTransport Play accepted by ${renderer.friendlyName}")
+        } catch (error: Exception) {
+            DlnaAdaptiveLearning.recordFailure(renderer.udn, selectedSinkProtocol ?: selectedProtocolInfo, "AVTransport command failed: ${error.message}")
+            throw error
+        }
     }
 
     suspend fun stop(renderer: DlnaRenderer) = withContext(Dispatchers.IO) {
