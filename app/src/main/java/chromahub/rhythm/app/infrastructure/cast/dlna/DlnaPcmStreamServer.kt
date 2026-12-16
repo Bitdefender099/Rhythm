@@ -371,49 +371,25 @@ object DlnaPcmStreamServer {
                     return
                 }
                 val rate = streamRate
-                // A live PCM resource has no known final length and does not support seeking.
-                // Do not tell a renderer that a HEAD response describes a 2 GiB seekable object:
-                // Sony BDV firmware may stop after HEAD when that metadata is inconsistent.
-                // Keep the exact bytes=0-/bytes=44- compatibility probes for legacy clients.
-                val liveLength = 2_147_483_647L
+                // This is an unbounded live stream: it has no stable entity length and cannot
+                // satisfy byte-range semantics. Ignore Range and return the complete stream as
+                // 200 OK; advertising a fabricated 2 GiB length or 206 Content-Range misleads
+                // renderers and can cause WAV readers to wait for bytes that will never exist.
                 val range = requestHeaders["range"]
                 val wantsContentFeatures = requestHeaders["getcontentfeatures.dlna.org"] == "1"
-                // BubbleUPnP's observed AudioCast path handles these two exact probes only.
-                // Do not imply arbitrary byte seeking for an unbounded live stream.
-                val rangeOffset = when {
-                    range == null -> null
-                    range.equals("bytes=0-", ignoreCase = true) -> 0L
-                    !outputIsL16 && range.equals("bytes=44-", ignoreCase = true) -> 44L
-                    else -> -1L
-                }
-                if (rangeOffset == -1L) {
-                    output.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$liveLength\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
-                    output.flush()
-                    DlnaDiagnosticLog.record("PCM HTTP range rejected; client=${connection.inetAddress.hostAddress}; range=$range")
-                    return
-                }
-                val responseLength = if (rangeOffset != null) liveLength - rangeOffset else null
-                val status = if (rangeOffset != null) "206 Partial Content" else "200 OK"
                 val contentFeatures = responseContentFeatures?.replace(
                     Regex("DLNA\\.ORG_OP=\\d{2}", RegexOption.IGNORE_CASE),
-                    if (rangeOffset != null) "DLNA.ORG_OP=01" else "DLNA.ORG_OP=00"
+                    "DLNA.ORG_OP=00"
                 )
                 val response = buildString {
-                    append("HTTP/1.1 $status\r\n")
-                    append("Content-Type: $responseContentType\r\n")
-                    // The live response is close-delimited unless the client requests one of
-                    // the two explicitly supported compatibility ranges.
-                    if (responseLength != null) {
-                        append("Content-Length: $responseLength\r\n")
-                        append("Accept-Ranges: bytes\r\n")
-                        append("Content-Range: bytes $rangeOffset-${liveLength - 1}/$liveLength\r\n")
-                    }
-                    append("transferMode.dlna.org: Streaming\r\n")
+                    append("HTTP/1.1 200 OK\\r\\n")
+                    append("Content-Type: $responseContentType\\r\\n")
+                    append("transferMode.dlna.org: Streaming\\r\\n")
                     if (wantsContentFeatures) {
-                        contentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
+                        contentFeatures?.let { append("contentFeatures.dlna.org: $it\\r\\n") }
                     }
-                    append("Cache-Control: no-cache\r\n")
-                    append("Connection: close\r\n\r\n")
+                    append("Cache-Control: no-cache\\r\\n")
+                    append("Connection: close\\r\\n\\r\\n")
                 }
                 if (method == "HEAD") {
                     output.write(response.toByteArray(Charsets.US_ASCII))
