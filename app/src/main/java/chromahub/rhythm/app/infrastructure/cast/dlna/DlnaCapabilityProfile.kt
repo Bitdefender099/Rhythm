@@ -26,7 +26,7 @@ data class DlnaCapabilityProfile(
     val updatedAtMs: Long = System.currentTimeMillis()
 ) {
     /** Receiver fingerprint and deterministic transport choice, based only on advertised Sink. */
-    val rendererDecision: DlnaRendererPolicy.Decision
+    internal val rendererDecision: DlnaRendererPolicy.Decision
         get() = DlnaRendererPolicy.decide(model, friendlyName, sinkProtocolInfo)
 
     /** First implemented PCM representation selected by the receiver-aware policy. */
