@@ -169,7 +169,10 @@ object DlnaClient {
         renderer: DlnaRenderer,
         mediaUrl: String,
         title: String,
-        mimeType: String = "audio/wav"
+        mimeType: String = "audio/wav",
+        artist: String = "",
+        album: String = "",
+        trackNumber: Int? = null
     ) = withContext(Dispatchers.IO) {
         require(mediaUrl.startsWith("http://") || mediaUrl.startsWith("https://")) {
             "Media URL must be HTTP(S)"
@@ -189,7 +192,16 @@ object DlnaClient {
         // Use a matching resource suffix for legacy renderers that infer the decoder from the URI.
         val negotiatedUrl = mediaUrl.substringBeforeLast('/') +
             if (selectedMime.substringBefore(';').equals("audio/l16", ignoreCase = true)) "/live.l16" else "/live.wav"
-        val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp.org/metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${xmlEscape(title)}</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="${xmlEscape(selectedProtocolInfo)}">${xmlEscape(negotiatedUrl)}</res></item></DIDL-Lite>"""
+        val artistMetadata = artist.takeIf(String::isNotBlank)?.let {
+            "<dc:creator>${xmlEscape(it)}</dc:creator><upnp:artist role=\"Performer\">${xmlEscape(it)}</upnp:artist>"
+        }.orEmpty()
+        val albumMetadata = album.takeIf(String::isNotBlank)?.let {
+            "<upnp:album>${xmlEscape(it)}</upnp:album>"
+        }.orEmpty()
+        val trackMetadata = trackNumber?.takeIf { it > 0 }?.let {
+            "<upnp:originalTrackNumber>$it</upnp:originalTrackNumber>"
+        }.orEmpty()
+        val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${xmlEscape(title)}</dc:title>$artistMetadata$albumMetadata$trackMetadata<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="${xmlEscape(selectedProtocolInfo)}">${xmlEscape(negotiatedUrl)}</res></item></DIDL-Lite>"""
         DlnaDiagnosticLog.record(
             "DLNA negotiated SetAVTransportURI: renderer=${renderer.friendlyName}; service=${renderer.serviceType}; URI=$negotiatedUrl; MIME=$selectedMime; protocolInfo=$selectedProtocolInfo"
         )
