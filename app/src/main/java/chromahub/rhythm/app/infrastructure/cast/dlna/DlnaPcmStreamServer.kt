@@ -49,7 +49,6 @@ object DlnaPcmStreamServer {
     @Volatile private var responseContentType = "audio/wav"
     @Volatile private var outputIsL16 = false
     @Volatile private var responseContentFeatures: String? = null
-    @Volatile private var activeRendererUdn: String? = null
     @Volatile private var streamRate = 48_000
     @Volatile private var negotiatedStreamRate: Int? = null
     @Volatile private var lastFormat = "unconfigured"
@@ -62,7 +61,6 @@ object DlnaPcmStreamServer {
 
     /** Configure the HTTP representation from the exact protocol selected during Sink negotiation. */
     fun configureRenderer(protocolInfo: String, rendererModel: String = "", rendererUdn: String = "") {
-        activeRendererUdn = rendererUdn.takeIf(String::isNotBlank)
         val fields = protocolInfo.split(':', limit = 4)
         val contentType = fields.getOrNull(2).orEmpty()
         val mime = contentType.substringBefore(';').lowercase()
