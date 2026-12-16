@@ -36,13 +36,19 @@ internal object DlnaAdaptiveLearning {
         val ranked = candidates.mapIndexed { index, protocol ->
             Triple(protocol, readStats(prefs, rendererUdn, protocol), index)
         }
-        val experienced = ranked.filter { it.second.attempts >= 2 }
-        if (experienced.isEmpty()) return null
-        return experienced.maxWithOrNull(
+        val proven = ranked.filter { it.second.attempts >= 2 && it.second.successes > it.second.failures }
+        if (proven.isNotEmpty()) return proven.maxWithOrNull(
             compareBy<Triple<String, Stats, Int>> { it.second.score }
                 .thenBy { it.second.successes }
                 .thenBy { -it.third }
         )?.first
+        val preferred = ranked.firstOrNull() ?: return null
+        if (preferred.second.attempts >= 2 && preferred.second.successes <= preferred.second.failures) {
+            // Explore the next advertised transport after repeated evidence against the default.
+            return ranked.firstOrNull { it.second.attempts == 0 }?.first
+                ?: ranked.maxWithOrNull(compareBy<Triple<String, Stats, Int>> { it.second.score }.thenBy { -it.third })?.first
+        }
+        return null
     }
 
     @Synchronized
@@ -57,10 +63,8 @@ internal object DlnaAdaptiveLearning {
                 if (generation.get() != token || bytesDelivered) return@synchronized
                 val renderer = pendingRenderer ?: return@synchronized
                 val selected = pendingProtocol ?: return@synchronized
-                if (!getOpened) {
-                    update(renderer, selected, false, "No HTTP GET received within ${NO_GET_TIMEOUT_MS}ms")
-                    DlnaDiagnosticLog.record("Adaptive DLNA learning: penalized transport; renderer=$renderer; reason=no HTTP GET")
-                }
+                update(renderer, selected, false, if (getOpened) "HTTP GET opened but no PCM bytes were delivered within ${NO_GET_TIMEOUT_MS}ms" else "No HTTP GET received within ${NO_GET_TIMEOUT_MS}ms")
+                DlnaDiagnosticLog.record("Adaptive DLNA learning: penalized transport; renderer=$renderer; reason=${if (getOpened) "no PCM bytes" else "no HTTP GET"}")
                 pendingRenderer = null
                 pendingProtocol = null
             }
