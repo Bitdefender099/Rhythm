@@ -395,7 +395,7 @@ object DlnaPcmStreamServer {
                     output.write(response.toByteArray(Charsets.US_ASCII))
                     output.flush()
                     DlnaDiagnosticLog.record(
-                        "PCM HTTP HEAD answered; client=${connection.inetAddress.hostAddress}; length=${responseLength ?: "unknown/live"}; range=${range ?: "none"}; Content-Type=$responseContentType; contentFeatures=${contentFeatures ?: "not sent"}"
+                        "PCM HTTP HEAD answered; client=${connection.inetAddress.hostAddress}; length=unknown/live; range=${range ?: "none"}; Content-Type=$responseContentType; contentFeatures=${contentFeatures ?: "not sent"}"
                     )
                     return
                 }
@@ -429,10 +429,10 @@ object DlnaPcmStreamServer {
                 activeFifoBridge = fifo
                 clientStreaming.set(true)
                 DlnaDiagnosticLog.record(
-                    "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=$status; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType; ringBuffer=${fifoBufferCapacityBytes}B; FIFO=ready"
+                    "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=200 OK; range=${range ?: "none"} (ignored for live stream); ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType; ringBuffer=${fifoBufferCapacityBytes}B; FIFO=ready"
                 )
                 output.write(response.toByteArray(Charsets.US_ASCII))
-                if (!outputIsL16 && rangeOffset != 44L) output.write(wavHeader(rate))
+                if (!outputIsL16) output.write(wavHeader(rate))
                 output.flush()
                 val copyBuffer = ByteArray(16 * 1024)
                 while (running.get() && active.get() && !connection.isClosed && activeStreamClient === connection) {
