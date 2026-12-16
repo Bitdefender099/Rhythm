@@ -60,7 +60,7 @@ object DlnaPcmStreamServer {
     val formatDescription: String get() = lastFormat
 
     /** Configure the HTTP representation from the exact protocol selected during Sink negotiation. */
-    fun configureRenderer(protocolInfo: String, rendererModel: String = "", rendererUdn: String = "") {
+    fun configureRenderer(protocolInfo: String, rendererModel: String = "") {
         val fields = protocolInfo.split(':', limit = 4)
         val contentType = fields.getOrNull(2).orEmpty()
         val mime = contentType.substringBefore(';').lowercase()
