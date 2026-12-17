@@ -7,128 +7,173 @@ package chromahub.rhythm.app.infrastructure.cast.dlna
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import org.json.JSONObject
-import java.util.concurrent.atomic.AtomicLong
+import java.security.MessageDigest
 
-/**
- * Persistent evidence-based DLNA transport learner.
- * A SOAP Play response alone is not success: the renderer must open HTTP GET and receive PCM.
- */
+/** Persistent adaptive profiles keyed by the exact renderer fingerprint and output tuple. */
 internal object DlnaAdaptiveLearning {
-    private const val PREFS = "rhythm_dlna_adaptive_learning"
-    private const val KEY_PREFIX = "renderer."
-    private const val NO_GET_TIMEOUT_MS = 20_000L
-    private val handler = Handler(Looper.getMainLooper())
-    private val generation = AtomicLong(0L)
+    const val CLOSE_DELIMITED = "http-close-delimited"
+    const val CHUNKED = "http-chunked"
+    private const val PREFS = "rhythm_dlna_adaptive_learning_v2"
+    private const val NO_GET_MS = 20_000L
+    private const val STALL_MS = 12_000L
+    private const val MIN_BYTES = 128 * 1024L
+    private const val MIN_DURATION_MS = 3_000L
 
-    @Volatile private var appContext: Context? = null
-    @Volatile private var pendingRenderer: String? = null
-    @Volatile private var pendingProtocol: String? = null
-    @Volatile private var getOpened = false
-    @Volatile private var bytesDelivered = false
+    data class Candidate(val protocolInfo: String, val sampleRate: Int, val transferMethod: String) {
+        val mime: String get() = protocolInfo.split(':', limit = 4).getOrNull(2).orEmpty().substringBefore(';').lowercase()
+        val format: String get() = if (mime == "audio/l16") "L16" else "WAV"
+        val id: String get() = sha256(protocolInfo + "|" + sampleRate + "|" + transferMethod)
+    }
+    private data class Stats(val attempts:Int, val successes:Int, val failures:Int, val stalls:Int, val disconnects:Int, val silent:Int) {
+        val score:Int get() = successes*6 - failures*3 - stalls*4 - disconnects*2 - silent*5
+    }
+    private data class Attempt(
+        val renderer:String, val model:String, val candidate:Candidate, val start:Long,
+        var get:Boolean=false, var bytes:Long=0, var state:String="UNKNOWN", var established:Boolean=false
+    )
+    private val handler=Handler(Looper.getMainLooper())
+    @Volatile private var appContext:Context?=null
+    private var active:Attempt?=null
+    private var timeout:Runnable?=null
 
-    fun initialize(context: Context) { appContext = context.applicationContext }
+    fun initialize(context:Context) { appContext=context.applicationContext }
 
-    @Synchronized
-    fun chooseProtocol(rendererUdn: String, candidates: List<String>): String? {
-        if (candidates.isEmpty()) return null
-        val prefs = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE) ?: return null
-        val ranked = candidates.mapIndexed { index, protocol ->
-            Triple(protocol, readStats(prefs, rendererUdn, protocol), index)
+    fun rendererIdentity(udn:String, model:String, friendly:String, deviceType:String, sink:List<String>):String {
+        val identity=listOf(model,friendly,deviceType).joinToString("|") {
+            it.trim().lowercase().replace(Regex("\\s+")," ")
         }
-        val proven = ranked.filter { it.second.attempts >= 2 && it.second.successes > it.second.failures }
-        if (proven.isNotEmpty()) return proven.maxWithOrNull(
-            compareBy<Triple<String, Stats, Int>> { it.second.score }
-                .thenBy { it.second.successes }
-                .thenBy { -it.third }
-        )?.first
-        val preferred = ranked.firstOrNull() ?: return null
-        if (preferred.second.attempts >= 2 && preferred.second.successes <= preferred.second.failures) {
-            // Explore the next advertised transport after repeated evidence against the default.
-            return ranked.firstOrNull { it.second.attempts == 0 }?.first
-                ?: ranked.maxWithOrNull(compareBy<Triple<String, Stats, Int>> { it.second.score }.thenBy { -it.third })?.first
-        }
-        return null
+        return sha256(udn+"|"+identity+"|"+sink.map{it.trim().lowercase()}.sorted().joinToString("|"))
     }
 
-    @Synchronized
-    fun onPlayCommandAccepted(rendererUdn: String, protocol: String) {
-        val token = generation.incrementAndGet()
-        pendingRenderer = rendererUdn
-        pendingProtocol = protocol
-        getOpened = false
-        bytesDelivered = false
-        handler.postDelayed({
-            synchronized(this) {
-                if (generation.get() != token || bytesDelivered) return@synchronized
-                val renderer = pendingRenderer ?: return@synchronized
-                val selected = pendingProtocol ?: return@synchronized
-                update(renderer, selected, false, if (getOpened) "HTTP GET opened but no PCM bytes were delivered within ${NO_GET_TIMEOUT_MS}ms" else "No HTTP GET received within ${NO_GET_TIMEOUT_MS}ms")
-                DlnaDiagnosticLog.record("Adaptive DLNA learning: penalized transport; renderer=$renderer; reason=${if (getOpened) "no PCM bytes" else "no HTTP GET"}")
-                pendingRenderer = null
-                pendingProtocol = null
+    @Synchronized fun chooseCandidate(renderer:String, candidates:List<Candidate>):Candidate? {
+        if(candidates.isEmpty()) return null
+        val prefs=appContext?.getSharedPreferences(PREFS,Context.MODE_PRIVATE) ?: return candidates.first()
+        val ranked=candidates.mapIndexed { i,c -> Triple(c,stats(prefs,renderer,c),i) }
+        val first=ranked.first()
+        val proven=ranked.filter { it.second.successes>0 &&
+            it.second.successes>it.second.failures+it.second.stalls+it.second.silent }
+        if(first.second.failures+first.second.stalls+first.second.silent>=2 && first.second.successes==0) {
+            val stable=proven.maxWithOrNull(compareBy<Triple<Candidate,Stats,Int>>{it.second.score}
+                .thenBy{it.second.successes}.thenBy{-it.third})
+            if(stable!=null) {
+                DlnaDiagnosticLog.record("Adaptive rollback to stable "+stable.first.format+"/"+stable.first.sampleRate+"Hz/"+stable.first.transferMethod)
+                return stable.first
             }
-        }, NO_GET_TIMEOUT_MS)
+            return ranked.firstOrNull{it.second.attempts==0}?.first ?: first.first
+        }
+        return proven.maxWithOrNull(compareBy<Triple<Candidate,Stats,Int>>{it.second.score}
+            .thenBy{it.second.successes}.thenBy{-it.third})?.first ?: first.first
     }
 
-    @Synchronized
-    fun onHttpGetOpened() {
-        if (pendingRenderer != null && pendingProtocol != null) {
-            getOpened = true
-            DlnaDiagnosticLog.record("Adaptive DLNA learning: HTTP GET opened; awaiting delivered PCM")
+    @Synchronized fun onPlayCommandAccepted(renderer:String,model:String,candidate:Candidate) {
+        cancelLocked()
+        val attempt=Attempt(renderer,model,candidate,SystemClock.elapsedRealtime())
+        active=attempt
+        schedule(NO_GET_MS) {
+            val a=active ?: return@schedule
+            if(a!==attempt)return@schedule
+            when {
+                !a.get -> finish("silent_failure","Play accepted but no HTTP GET")
+                a.bytes<MIN_BYTES -> finish("stall","GET opened but PCM stalled below minimum transfer")
+                a.state=="STOPPED" || a.state=="NO_MEDIA_PRESENT" || a.state=="PAUSED_PLAYBACK" ->
+                    finish("silent_failure","AVTransport state="+a.state)
+                else -> finish("stream_established","post-DSP PCM delivered; transport="+a.state)
+            }
+        }
+        DlnaDiagnosticLog.record("Adaptive attempt: "+model+"; "+candidate.format+"; "+candidate.sampleRate+"Hz; "+candidate.transferMethod)
+    }
+
+    @Synchronized fun onHttpGetOpened() {
+        val a=active ?: return
+        a.get=true
+        stallTimer(a)
+        DlnaDiagnosticLog.record("Adaptive evidence: HTTP GET opened")
+    }
+
+    @Synchronized fun onPcmBytesDelivered(count:Int) {
+        if(count<=0)return
+        val a=active ?: return
+        a.bytes+=count
+        if(!a.established && a.bytes>=MIN_BYTES &&
+            SystemClock.elapsedRealtime()-a.start>=MIN_DURATION_MS) {
+            a.established=true
+            if(a.state=="PLAYING" || a.state=="UNKNOWN")
+                finish("stream_established","post-DSP PCM bytes="+a.bytes+"; transport="+a.state)
+        } else stallTimer(a)
+    }
+
+    @Synchronized fun onTransportStateObserved(state:String) {
+        val a=active ?: return
+        a.state=state.trim().uppercase()
+        if(a.state in setOf("STOPPED","NO_MEDIA_PRESENT","PAUSED_PLAYBACK") && a.get && a.bytes>0)
+            finish("silent_failure","AVTransport state="+a.state+" during PCM stream")
+        else if(a.state=="PLAYING" && a.established)
+            finish("stream_established","AVTransport PLAYING with post-DSP PCM")
+    }
+
+    @Synchronized fun onHttpStreamClosed(reason:String) {
+        val a=active ?: return
+        if(!a.established) finish(if(a.get)"disconnect" else "silent_failure",reason)
+    }
+
+    @Synchronized fun recordFailure(renderer:String,model:String,candidate:Candidate,reason:String) {
+        if(active?.renderer==renderer && active?.candidate==candidate) finish("failure",reason)
+        else persist(renderer,model,candidate,"failure",reason)
+    }
+
+    @Synchronized fun cancelPending(reason:String) { cancelLocked() }
+
+    private fun stallTimer(attempt:Attempt) {
+        schedule(STALL_MS) {
+            val a=active ?: return@schedule
+            if(a!==attempt || a.established)return@schedule
+            finish("stall","no PCM progress within "+STALL_MS+"ms; bytes="+a.bytes)
         }
     }
-
-    @Synchronized
-    fun onPcmBytesDelivered(byteCount: Int) {
-        if (byteCount <= 0 || bytesDelivered) return
-        val renderer = pendingRenderer ?: return
-        val protocol = pendingProtocol ?: return
-        bytesDelivered = true
-        update(renderer, protocol, true, "HTTP GET opened and post-DSP PCM bytes delivered")
-        DlnaDiagnosticLog.record("Adaptive DLNA learning: rewarded transport; renderer=$renderer; bytes=$byteCount; protocol=$protocol")
-        pendingRenderer = null
-        pendingProtocol = null
-        generation.incrementAndGet()
+    private fun schedule(ms:Long,block:()->Unit) {
+        timeout?.let(handler::removeCallbacks)
+        val r=Runnable(block); timeout=r; handler.postDelayed(r,ms)
     }
-
-    @Synchronized
-    fun recordFailure(rendererUdn: String, protocol: String, reason: String) {
-        update(rendererUdn, protocol, false, reason)
-        if (pendingRenderer == rendererUdn && pendingProtocol == protocol) {
-            pendingRenderer = null
-            pendingProtocol = null
-            generation.incrementAndGet()
-        }
-        DlnaDiagnosticLog.record("Adaptive DLNA learning: penalized transport; renderer=$rendererUdn; reason=$reason")
+    private fun cancelLocked() {
+        active=null; timeout?.let(handler::removeCallbacks); timeout=null
     }
-
-    private data class Stats(val attempts: Int, val successes: Int, val failures: Int) {
-        val score: Int get() = successes * 3 - failures * 2
+    private fun finish(outcome:String,reason:String) {
+        val a=active ?: return
+        cancelLocked()
+        persist(a.renderer,a.model,a.candidate,outcome,reason)
+        DlnaDiagnosticLog.record("Adaptive outcome="+outcome+"; model="+a.model+
+            "; format="+a.candidate.format+"; rate="+a.candidate.sampleRate+
+            "; transfer="+a.candidate.transferMethod+"; bytes="+a.bytes+"; "+reason)
     }
-
-    private fun readStats(prefs: android.content.SharedPreferences, renderer: String, protocol: String): Stats {
-        val json = runCatching { JSONObject(prefs.getString(statsKey(renderer, protocol), "{}").orEmpty()) }
+    private fun persist(renderer:String,model:String,c:Candidate,outcome:String,reason:String) {
+        val prefs=appContext?.getSharedPreferences(PREFS,Context.MODE_PRIVATE) ?: return
+        val key="profile."+renderer+"."+c.id
+        val old=runCatching{JSONObject(prefs.getString(key,"{}").orEmpty())}.getOrDefault(JSONObject())
+        val success=outcome=="stream_established"
+        val value=JSONObject().put("rendererKey",renderer).put("modelKey",model)
+            .put("protocolInfo",c.protocolInfo).put("format",c.format)
+            .put("sampleRate",c.sampleRate).put("transferMethod",c.transferMethod)
+            .put("attempts",old.optInt("attempts")+1)
+            .put("successes",old.optInt("successes")+if(success)1 else 0)
+            .put("failures",old.optInt("failures")+if(outcome=="failure")1 else 0)
+            .put("stalls",old.optInt("stalls")+if(outcome=="stall")1 else 0)
+            .put("disconnects",old.optInt("disconnects")+if(outcome=="disconnect")1 else 0)
+            .put("silentFailures",old.optInt("silentFailures")+if(outcome=="silent_failure")1 else 0)
+            .put("lastOutcome",outcome).put("lastReason",reason.take(300))
+            .put("updatedAtMs",System.currentTimeMillis())
+        val modelIndex=JSONObject().put("modelKey",model).put("lastProfileKey",key)
+            .put("lastOutcome",outcome).put("updatedAtMs",System.currentTimeMillis())
+        prefs.edit().putString(key,value.toString())
+            .putString("model."+sha256(model),modelIndex.toString()).apply()
+    }
+    private fun stats(prefs:android.content.SharedPreferences,renderer:String,c:Candidate):Stats {
+        val j=runCatching{JSONObject(prefs.getString("profile."+renderer+"."+c.id,"{}").orEmpty())}
             .getOrDefault(JSONObject())
-        return Stats(json.optInt("attempts"), json.optInt("successes"), json.optInt("failures"))
+        return Stats(j.optInt("attempts"),j.optInt("successes"),j.optInt("failures"),
+            j.optInt("stalls"),j.optInt("disconnects"),j.optInt("silentFailures"))
     }
-
-    @Synchronized
-    private fun update(renderer: String, protocol: String, success: Boolean, reason: String) {
-        val prefs = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE) ?: return
-        val key = statsKey(renderer, protocol)
-        val stats = readStats(prefs, renderer, protocol)
-        val json = JSONObject()
-            .put("attempts", stats.attempts + 1)
-            .put("successes", stats.successes + if (success) 1 else 0)
-            .put("failures", stats.failures + if (success) 0 else 1)
-            .put("lastOutcome", if (success) "stream_started" else "failed")
-            .put("lastReason", reason.take(240))
-            .put("updatedAtMs", System.currentTimeMillis())
-        prefs.edit().putString(key, json.toString()).apply()
-    }
-
-    private fun statsKey(renderer: String, protocol: String): String =
-        KEY_PREFIX + renderer.hashCode().toUInt().toString(16) + "." +
-            protocol.hashCode().toUInt().toString(16)
+    private fun sha256(s:String):String=MessageDigest.getInstance("SHA-256")
+        .digest(s.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
 }
