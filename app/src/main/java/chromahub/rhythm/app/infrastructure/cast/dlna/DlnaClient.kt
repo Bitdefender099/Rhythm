@@ -7,8 +7,11 @@ package chromahub.rhythm.app.infrastructure.cast.dlna
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.mm2d.upnp.ControlPoint
 import net.mm2d.upnp.ControlPointFactory
@@ -187,14 +190,43 @@ object DlnaClient {
             DlnaDiagnosticLog.record("DLNA negotiation rejected: renderer advertises no implemented PCM transport (WAV or supported L16); Sink=$advertised")
             error("This DLNA receiver does not advertise a supported PCM profile (WAV or supported L16).")
         }
-        val advertisedCandidates = profile?.let { DlnaRendererPolicy.candidates(it.model, it.friendlyName, it.sinkProtocolInfo) }.orEmpty()
-        val learnedSinkChoice = DlnaAdaptiveLearning.chooseProtocol(renderer.udn, advertisedCandidates)
-        val selectedSinkProtocol = learnedSinkChoice ?: profile?.pcmProtocolInfo
-        val selectedProtocolInfo = selectedSinkProtocol?.let { profile?.outputProtocolInfoFor(it) }
+        val modelKey = profile?.model?.takeIf(String::isNotBlank)
+            ?: (renderer.friendlyName + " / " + renderer.serviceType)
+        val rendererKey = DlnaAdaptiveLearning.rendererIdentity(
+            renderer.udn, modelKey, renderer.friendlyName, renderer.serviceType,
+            profile?.sinkProtocolInfo.orEmpty()
+        )
+        val advertisedProtocols = profile?.let {
+            DlnaRendererPolicy.candidates(it.model, it.friendlyName, it.sinkProtocolInfo)
+        }.orEmpty()
+        val adaptiveCandidates = advertisedProtocols.flatMap { protocol ->
+            val mime = protocol.split(':', limit = 4).getOrNull(2).orEmpty().substringBefore(';').lowercase()
+            val content = protocol.split(':', limit = 4).getOrNull(2).orEmpty()
+            val info = protocol.split(':', limit = 4).getOrNull(3).orEmpty()
+            val explicitRate = Regex("(?:^|;)\\\\s*rate=(\\\\d+)", RegexOption.IGNORE_CASE)
+                .find(content)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val rates = if (mime == "audio/l16") {
+                listOf(explicitRate ?: if (info.contains("DLNA.ORG_PN=LPCM", true)) 44_100 else 48_000)
+            } else listOf(48_000, 44_100)
+            rates.flatMap { rate ->
+                listOf(DlnaAdaptiveLearning.CLOSE_DELIMITED, DlnaAdaptiveLearning.CHUNKED).map { method ->
+                    DlnaAdaptiveLearning.Candidate(protocol, rate, method)
+                }
+            }
+        }
+        val candidate = DlnaAdaptiveLearning.chooseCandidate(rendererKey, adaptiveCandidates)
+            ?: DlnaAdaptiveLearning.Candidate(
+                profile?.pcmProtocolInfo ?: "http-get:*:$mimeType:*", 48_000,
+                DlnaAdaptiveLearning.CLOSE_DELIMITED
+            )
+        val selectedSinkProtocol = candidate.protocolInfo
+        val selectedProtocolInfo = profile?.outputProtocolInfoFor(selectedSinkProtocol)
             ?: profile?.pcmOutputProtocolInfo ?: "http-get:*:$mimeType:*"
-        val selectedMime = selectedSinkProtocol?.split(':', limit = 4)?.getOrNull(2) ?: profile?.pcmContentType ?: mimeType
-        DlnaPcmStreamServer.configureRenderer(selectedProtocolInfo, profile?.model.orEmpty())
-        // Use a matching resource suffix for legacy renderers that infer the decoder from the URI.
+        val selectedMime = selectedSinkProtocol.split(':', limit = 4).getOrNull(2)
+            ?: profile?.pcmContentType ?: mimeType
+        DlnaPcmStreamServer.configureRenderer(
+            selectedProtocolInfo, modelKey, candidate.sampleRate, candidate.transferMethod
+        )
         val negotiatedUrl = mediaUrl.substringBeforeLast('/') +
             if (selectedMime.substringBefore(';').equals("audio/l16", ignoreCase = true)) "/live.l16" else "/live.wav"
         val artistMetadata = artist.takeIf(String::isNotBlank)?.let {
@@ -223,10 +255,29 @@ object DlnaClient {
             requireNotNull(service.findAction("Play")) {
                 "Renderer does not implement Play"
             }.invoke(mapOf("InstanceID" to "0", "Speed" to "1"))
-            DlnaAdaptiveLearning.onPlayCommandAccepted(renderer.udn, selectedSinkProtocol ?: selectedProtocolInfo)
+            DlnaAdaptiveLearning.onPlayCommandAccepted(rendererKey, modelKey, candidate)
             DlnaDiagnosticLog.record("mmupnp AVTransport Play accepted by ${renderer.friendlyName}")
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                val getTransportInfo = service.findAction("GetTransportInfo")
+                if (getTransportInfo == null) {
+                    DlnaDiagnosticLog.record("AVTransport GetTransportInfo unavailable; playback state remains unverified")
+                } else {
+                    repeat(6) {
+                        delay(1_500)
+                        val state = runCatching {
+                            getTransportInfo.invokeAsync(mapOf("InstanceID" to "0"))["CurrentTransportState"]
+                        }.getOrNull()
+                        if (!state.isNullOrBlank()) {
+                            DlnaAdaptiveLearning.onTransportStateObserved(state)
+                            DlnaDiagnosticLog.record("AVTransport observed state=$state for ${renderer.friendlyName}")
+                            if (state.equals("PLAYING", true) || state.equals("STOPPED", true) ||
+                                state.equals("NO_MEDIA_PRESENT", true)) return@launch
+                        }
+                    }
+                }
+            }
         } catch (error: Exception) {
-            DlnaAdaptiveLearning.recordFailure(renderer.udn, selectedSinkProtocol ?: selectedProtocolInfo, "AVTransport command failed: ${error.message}")
+            DlnaAdaptiveLearning.recordFailure(rendererKey, modelKey, candidate, "AVTransport command failed: ${error.message}")
             throw error
         }
     }
@@ -234,6 +285,7 @@ object DlnaClient {
     suspend fun stop(renderer: DlnaRenderer) = withContext(Dispatchers.IO) {
         val service = endpointByUdn[renderer.udn]
             ?: error("Renderer is no longer available; search for devices again")
+        DlnaAdaptiveLearning.cancelPending("AVTransport Stop requested by user")
         requireNotNull(service.findAction("Stop")) {
             "Renderer does not implement Stop"
         }.invoke(mapOf("InstanceID" to "0"))
