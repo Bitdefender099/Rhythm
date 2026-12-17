@@ -404,6 +404,7 @@ object DlnaPcmStreamServer {
                     append("HTTP/1.1 200 OK\r\n")
                     append("Content-Type: $responseContentType\r\n")
                     append("transferMode.dlna.org: Streaming\r\n")
+                    if (transferMethod == DlnaAdaptiveLearning.CHUNKED) append("Transfer-Encoding: chunked\\r\\n")
                     if (wantsContentFeatures) {
                         contentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
                     }
