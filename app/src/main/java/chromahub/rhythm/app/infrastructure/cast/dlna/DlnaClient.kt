@@ -242,7 +242,7 @@ object DlnaClient {
         }.orEmpty()
         val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${xmlEscape(title)}</dc:title>$artistMetadata$albumMetadata$trackMetadata<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="${xmlEscape(selectedProtocolInfo)}">${xmlEscape(negotiatedUrl)}</res></item></DIDL-Lite>"""
         DlnaDiagnosticLog.record(
-            "DLNA negotiated SetAVTransportURI: renderer=${renderer.friendlyName}; service=${renderer.serviceType}; URI=$negotiatedUrl; MIME=$selectedMime; protocolInfo=$selectedProtocolInfo"
+            "DLNA negotiated SetAVTransportURI: renderer=${renderer.friendlyName}; model=$modelKey; service=${renderer.serviceType}; URI=$negotiatedUrl; MIME=$selectedMime; sampleRate=${candidate.sampleRate}; transfer=${candidate.transferMethod}; profileId=${candidate.id}; protocolInfo=$selectedProtocolInfo"
         )
         try {
             requireNotNull(service.findAction("SetAVTransportURI")) {
