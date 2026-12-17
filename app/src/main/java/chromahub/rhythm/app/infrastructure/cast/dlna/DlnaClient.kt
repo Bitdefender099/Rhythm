@@ -256,10 +256,10 @@ object DlnaClient {
                     "CurrentURIMetaData" to metadata
                 )
             )
+            DlnaAdaptiveLearning.beginPlayAttempt(rendererKey, modelKey, candidate)
             requireNotNull(service.findAction("Play")) {
                 "Renderer does not implement Play"
             }.invoke(mapOf("InstanceID" to "0", "Speed" to "1"))
-            DlnaAdaptiveLearning.onPlayCommandAccepted(rendererKey, modelKey, candidate)
             DlnaDiagnosticLog.record("mmupnp AVTransport Play accepted by ${renderer.friendlyName}")
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 val getTransportInfo = service.findAction("GetTransportInfo")
