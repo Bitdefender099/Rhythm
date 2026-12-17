@@ -178,7 +178,8 @@ object DlnaClient {
         mimeType: String = "audio/wav",
         artist: String = "",
         album: String = "",
-        trackNumber: Int? = null
+        trackNumber: Int? = null,
+        allowAdaptiveFallback: Boolean = true
     ) = withContext(Dispatchers.IO) {
         require(mediaUrl.startsWith("http://") || mediaUrl.startsWith("https://")) {
             "Media URL must be HTTP(S)"
@@ -256,11 +257,39 @@ object DlnaClient {
                     "CurrentURIMetaData" to metadata
                 )
             )
-            DlnaAdaptiveLearning.beginPlayAttempt(rendererKey, modelKey, candidate)
+            val adaptiveOutcome = DlnaAdaptiveLearning.beginPlayAttempt(rendererKey, modelKey, candidate)
             requireNotNull(service.findAction("Play")) {
                 "Renderer does not implement Play"
             }.invoke(mapOf("InstanceID" to "0", "Speed" to "1"))
             DlnaDiagnosticLog.record("mmupnp AVTransport Play accepted by ${renderer.friendlyName}")
+            if (allowAdaptiveFallback) {
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    val outcome = adaptiveOutcome.await()
+                    if (outcome in setOf("silent_failure", "stall", "disconnect", "failure")) {
+                        val fallback = DlnaAdaptiveLearning.knownStableFallback(rendererKey, adaptiveCandidates, candidate)
+                        if (fallback != null) {
+                            DlnaDiagnosticLog.record("Automatic adaptive rollback: outcome=$outcome; retrying known-stable " +
+                                fallback.format + "/" + fallback.sampleRate + "Hz/" + fallback.transferMethod)
+                            try {
+                                play(
+                                    renderer = renderer,
+                                    mediaUrl = mediaUrl,
+                                    title = title,
+                                    mimeType = mimeType,
+                                    artist = artist,
+                                    album = album,
+                                    trackNumber = trackNumber,
+                                    allowAdaptiveFallback = false
+                                )
+                            } catch (fallbackError: Exception) {
+                                DlnaDiagnosticLog.record("Automatic adaptive fallback command failed", fallbackError)
+                            }
+                        } else {
+                            DlnaDiagnosticLog.record("Adaptive attempt failed without a previously verified fallback; next Play will explore another advertised candidate")
+                        }
+                    }
+                }
+            }
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 val getTransportInfo = service.findAction("GetTransportInfo")
                 if (getTransportInfo == null) {
