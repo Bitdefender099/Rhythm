@@ -311,6 +311,28 @@ object DlnaClient {
             }
         } catch (error: Exception) {
             DlnaAdaptiveLearning.recordFailure(rendererKey, modelKey, candidate, "AVTransport command failed: ${error.message}")
+            if (allowAdaptiveFallback && error !is kotlinx.coroutines.CancellationException) {
+                val fallback = DlnaAdaptiveLearning.knownStableFallback(rendererKey, adaptiveCandidates, candidate)
+                if (fallback != null) {
+                    DlnaDiagnosticLog.record("Automatic adaptive rollback after AVTransport command failure; retrying known-stable " +
+                        fallback.format + "/" + fallback.sampleRate + "Hz/" + fallback.transferMethod)
+                    try {
+                        return@withContext play(
+                            renderer = renderer,
+                            mediaUrl = mediaUrl,
+                            title = title,
+                            mimeType = mimeType,
+                            artist = artist,
+                            album = album,
+                            trackNumber = trackNumber,
+                            allowAdaptiveFallback = false
+                        )
+                    } catch (fallbackError: Exception) {
+                        DlnaDiagnosticLog.record("Automatic adaptive fallback command failed", fallbackError)
+                        throw fallbackError
+                    }
+                }
+            }
             throw error
         }
     }
