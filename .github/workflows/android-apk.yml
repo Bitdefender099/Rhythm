@@ -65,6 +65,20 @@ jobs:
           "$ZIPALIGN" -c -v 4 "$APK"
           "$APKSIGNER" verify --verbose --print-certs "$APK"
           "$AAPT" dump badging "$APK" | sed -n '1,5p'
+          unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/'
+          if unzip -Z1 "$APK" | grep -Eq '^lib/(armeabi-v7a|x86|x86_64)/'; then
+            echo "::error::Unexpected non-ARM64 native library found"
+            exit 1
+          fi
+          APK_BYTES="$(stat -c%s "$APK")"
+          APK_SHA256="$(sha256sum "$APK" | cut -d' ' -f1)"
+          {
+            echo "### Verified ARM64 APK"
+            echo "- File: $(basename "$APK")"
+            echo "- Size: $APK_BYTES bytes"
+            echo "- SHA-256: $APK_SHA256"
+            echo "- ABI: arm64-v8a only"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
