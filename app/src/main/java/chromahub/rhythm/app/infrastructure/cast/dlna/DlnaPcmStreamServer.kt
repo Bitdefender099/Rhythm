@@ -51,6 +51,7 @@ object DlnaPcmStreamServer {
     @Volatile private var responseContentFeatures: String? = null
     @Volatile private var streamRate = 48_000
     @Volatile private var negotiatedStreamRate: Int? = null
+    @Volatile private var transferMethod = DlnaAdaptiveLearning.CLOSE_DELIMITED
     @Volatile private var lastFormat = "unconfigured"
     private val droppedChunks = AtomicLong(0L)
     @Volatile private var lastUnsupportedEncoding = C.ENCODING_INVALID
@@ -60,7 +61,7 @@ object DlnaPcmStreamServer {
     val formatDescription: String get() = lastFormat
 
     /** Configure the HTTP representation from the exact protocol selected during Sink negotiation. */
-    fun configureRenderer(protocolInfo: String, rendererModel: String = "") {
+    fun configureRenderer(protocolInfo: String, rendererModel: String = "", requestedRate: Int? = null, method: String = DlnaAdaptiveLearning.CLOSE_DELIMITED) {
         val fields = protocolInfo.split(':', limit = 4)
         val contentType = fields.getOrNull(2).orEmpty()
         val mime = contentType.substringBefore(';').lowercase()
@@ -74,7 +75,7 @@ object DlnaPcmStreamServer {
             val advertisedChannels = Regex("(?:^|;)\\s*channels=(\\d+)", RegexOption.IGNORE_CASE)
                 .find(contentType)?.groupValues?.getOrNull(1)?.toIntOrNull()
             val implicitLpcm = profileName.equals("LPCM", ignoreCase = true)
-            val rate = advertisedRate ?: if (implicitLpcm) 44_100 else null
+            val rate = advertisedRate ?: requestedRate ?: if (implicitLpcm) 44_100 else null
             val channels = advertisedChannels ?: if (implicitLpcm) 2 else null
             require(rate == 44_100 || rate == 48_000) {
                 "Unsupported advertised audio/L16 sample rate: $contentType"
@@ -87,10 +88,13 @@ object DlnaPcmStreamServer {
                 "audio/L16;rate=$rate;channels=$channels"
             } else contentType
         } else {
-            negotiatedStreamRate = 48_000
+            negotiatedStreamRate = requestedRate ?: 48_000
+            require(negotiatedStreamRate in setOf(44_100, 48_000)) { "Unsupported requested WAV sample rate: $negotiatedStreamRate" }
             responseContentType = contentType
         }
         streamRate = negotiatedStreamRate ?: 48_000
+        transferMethod = method
+        require(method == DlnaAdaptiveLearning.CLOSE_DELIMITED || method == DlnaAdaptiveLearning.CHUNKED) { "Unsupported DLNA HTTP transfer method: $method" }
         val uappRenderer = rendererModel.contains("USB Audio Player", ignoreCase = true) ||
             rendererModel.contains("UAPP", ignoreCase = true)
         fifoBufferCapacityBytes = if (uappRenderer) {
@@ -132,6 +136,7 @@ object DlnaPcmStreamServer {
         outputIsL16 = false
         streamRate = 48_000
         negotiatedStreamRate = null
+        transferMethod = DlnaAdaptiveLearning.CLOSE_DELIMITED
         responseContentFeatures = null
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
         appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
@@ -325,6 +330,18 @@ object DlnaPcmStreamServer {
         return "http://$address:${server?.localPort ?: 0}/rhythm/live.wav"
     }
 
+    /** Write one HTTP entity fragment using the selected framing method. */
+    private fun writeHttpBody(output: BufferedOutputStream, bytes: ByteArray, offset: Int = 0, length: Int = bytes.size) {
+        if (length <= 0) return
+        if (transferMethod == DlnaAdaptiveLearning.CHUNKED) {
+            output.write((length.toString(16) + "\\r\\n").toByteArray(Charsets.US_ASCII))
+            output.write(bytes, offset, length)
+            output.write("\\r\\n".toByteArray(Charsets.US_ASCII))
+        } else {
+            output.write(bytes, offset, length)
+        }
+    }
+
     private fun serve(socket: ServerSocket) {
         while (running.get()) {
             val client = try { socket.accept() } catch (_: Exception) { break }
@@ -338,6 +355,7 @@ object DlnaPcmStreamServer {
     private fun handleClient(client: Socket) {
         client.use { connection ->
             var ownsStream = false
+            var streamCloseReason = "HTTP client disconnected before stream completion"
             var ownedPipe: DlnaFifoBridge? = null
             try {
                 connection.soTimeout = 15_000
@@ -434,7 +452,7 @@ object DlnaPcmStreamServer {
                     "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=200 OK; range=${range ?: "none"} (ignored for live stream); ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType; ringBuffer=${fifoBufferCapacityBytes}B; FIFO=ready"
                 )
                 output.write(response.toByteArray(Charsets.US_ASCII))
-                if (!outputIsL16) output.write(wavHeader(rate))
+                if (!outputIsL16) writeHttpBody(output, wavHeader(rate))
                 output.flush()
                 val copyBuffer = ByteArray(16 * 1024)
                 while (running.get() && active.get() && !connection.isClosed && activeStreamClient === connection) {
@@ -444,12 +462,18 @@ object DlnaPcmStreamServer {
                         Thread.sleep(5)
                         continue
                     }
-                    output.write(copyBuffer, 0, count)
+                    writeHttpBody(output, copyBuffer, 0, count)
                     output.flush()
                     DlnaAdaptiveLearning.onPcmBytesDelivered(count)
                 }
+                if (transferMethod == DlnaAdaptiveLearning.CHUNKED) {
+                    output.write("0\\r\\n\\r\\n".toByteArray(Charsets.US_ASCII))
+                    output.flush()
+                }
+                streamCloseReason = "HTTP stream ended normally"
                 DlnaDiagnosticLog.record("PCM HTTP stream client disconnected")
             } catch (error: Exception) {
+                streamCloseReason = "HTTP stream exception: " + error.message
                 DlnaDiagnosticLog.record("PCM HTTP streaming error", error)
             } finally {
                 if (ownsStream) {
@@ -461,7 +485,10 @@ object DlnaPcmStreamServer {
                             true
                         } else false
                     }
-                    if (shouldClosePipe) ownedPipe?.abort("HTTP client disconnected")
+                    if (shouldClosePipe) {
+                        ownedPipe?.abort("HTTP client disconnected")
+                        DlnaAdaptiveLearning.onHttpStreamClosed(streamCloseReason)
+                    }
                 }
             }
         }
