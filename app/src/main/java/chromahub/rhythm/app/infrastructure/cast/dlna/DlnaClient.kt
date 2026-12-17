@@ -28,7 +28,8 @@ data class DlnaRenderer(
     val controlUrl: URL,
     val connectionManagerUrl: URL? = null,
     val serviceType: String,
-    val capabilityProfile: DlnaCapabilityProfile? = null
+    val capabilityProfile: DlnaCapabilityProfile? = null,
+    val deviceType: String = ""
 )
 
 /**
@@ -148,7 +149,8 @@ object DlnaClient {
                     controlUrl = URL(base, service.controlUrl),
                     connectionManagerUrl = managerUrl,
                     serviceType = service.serviceType,
-                    capabilityProfile = profile
+                    capabilityProfile = profile,
+                    deviceType = device.deviceType
                 )
                 endpointByUdn[renderer.udn] = service
                 profile?.let {
@@ -193,8 +195,8 @@ object DlnaClient {
         val modelKey = profile?.model?.takeIf(String::isNotBlank)
             ?: (renderer.friendlyName + " / " + renderer.serviceType)
         val rendererKey = DlnaRendererPolicy.rendererFingerprint(
-            renderer.udn, modelKey, renderer.friendlyName, renderer.serviceType,
-            profile?.sinkProtocolInfo.orEmpty()
+            renderer.udn, modelKey, renderer.friendlyName,
+            renderer.deviceType.ifBlank { renderer.serviceType }, profile?.sinkProtocolInfo.orEmpty()
         )
         val advertisedProtocols = profile?.let {
             DlnaRendererPolicy.candidates(it.model, it.friendlyName, it.sinkProtocolInfo)
@@ -242,7 +244,7 @@ object DlnaClient {
         }.orEmpty()
         val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${xmlEscape(title)}</dc:title>$artistMetadata$albumMetadata$trackMetadata<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="${xmlEscape(selectedProtocolInfo)}">${xmlEscape(negotiatedUrl)}</res></item></DIDL-Lite>"""
         DlnaDiagnosticLog.record(
-            "DLNA negotiated SetAVTransportURI: renderer=${renderer.friendlyName}; model=$modelKey; service=${renderer.serviceType}; URI=$negotiatedUrl; MIME=$selectedMime; sampleRate=${candidate.sampleRate}; transfer=${candidate.transferMethod}; profileId=${candidate.id}; protocolInfo=$selectedProtocolInfo"
+            "DLNA negotiated SetAVTransportURI: renderer=${renderer.friendlyName}; model=$modelKey; deviceType=${renderer.deviceType}; service=${renderer.serviceType}; URI=$negotiatedUrl; MIME=$selectedMime; sampleRate=${candidate.sampleRate}; transfer=${candidate.transferMethod}; profileId=${candidate.id}; protocolInfo=$selectedProtocolInfo"
         )
         try {
             requireNotNull(service.findAction("SetAVTransportURI")) {
