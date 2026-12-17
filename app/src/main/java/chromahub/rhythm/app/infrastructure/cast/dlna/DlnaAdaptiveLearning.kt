@@ -139,7 +139,7 @@ internal object DlnaAdaptiveLearning {
     private fun cancelLocked() {
         active=null; timeout?.let(handler::removeCallbacks); timeout=null
     }
-    private fun finish(outcome:String,reason:String) {
+    @Synchronized private fun finish(outcome:String,reason:String) {
         val a=active ?: return
         cancelLocked()
         persist(a.renderer,a.model,a.candidate,outcome,reason)
