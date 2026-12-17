@@ -64,6 +64,7 @@ object DlnaPcmStreamServer {
     @Volatile private var appliedResamplerGeneration = 0L
     @Volatile private var resamplerFormatKey: String? = null
     @Volatile private var lastQueueWarningAtMs = 0L
+    @Volatile private var lastLoggedDroppedChunks = 0L
     @Volatile private var lastSlowWriteWarningAtMs = 0L
     @Volatile private var lastUnsupportedEncoding = C.ENCODING_INVALID
     @Volatile private var resamplePosition = 0.0
@@ -183,6 +184,7 @@ object DlnaPcmStreamServer {
         resamplerFormatKey = null
         slowWriteEvents.set(0L)
         lastQueueWarningAtMs = 0L
+        lastLoggedDroppedChunks = 0L
         lastSlowWriteWarningAtMs = 0L
         resamplePosition = 0.0
         hasPreviousFrame = false
@@ -247,31 +249,13 @@ object DlnaPcmStreamServer {
             if (now - oldest.enqueuedAtMs <= MAX_RAW_QUEUE_AGE_MS) break
             rawQueue.poll()
             resamplerGeneration.incrementAndGet()
-            val dropped = droppedChunks.incrementAndGet()
-            if (dropped == 1L || dropped % 25L == 0L) {
-                val previous = lastQueueWarningAtMs
-                if (now - previous >= QUEUE_WARNING_INTERVAL_MS) {
-                    lastQueueWarningAtMs = now
-                    DlnaDiagnosticLog.record(
-                        "DLNA live-latency guard discarded stale post-DSP PCM; droppedChunks=$dropped; " +
-                            "oldestAgeMs=${now - oldest.enqueuedAtMs}; queue=${rawQueue.size}/$QUEUE_DEPTH"
-                    )
-                }
-            }
+            droppedChunks.incrementAndGet()
         }
         if (!rawQueue.offer(chunk)) {
             rawQueue.poll()
             resamplerGeneration.incrementAndGet()
-            val dropped = droppedChunks.incrementAndGet()
-            if (dropped == 1L || dropped % 25L == 0L) {
-                DlnaDiagnosticLog.record(
-                    "DLNA PCM handoff queue full; oldest chunk discarded to preserve live latency; " +
-                        "droppedChunks=$dropped; queue=${rawQueue.size}/$QUEUE_DEPTH"
-                )
-            }
-            if (!rawQueue.offer(chunk)) {
-                DlnaDiagnosticLog.record("DLNA PCM handoff rejected newest chunk after queue contention")
-            }
+            droppedChunks.incrementAndGet()
+            if (!rawQueue.offer(chunk)) droppedChunks.incrementAndGet()
         }
     }
 
@@ -280,6 +264,17 @@ object DlnaPcmStreamServer {
             try {
                 val chunk = rawQueue.poll(250, TimeUnit.MILLISECONDS) ?: continue
                 val queueAgeMs = SystemClock.elapsedRealtime() - chunk.enqueuedAtMs
+                val droppedNow = droppedChunks.get()
+                val nowForDrops = SystemClock.elapsedRealtime()
+                if (droppedNow != lastLoggedDroppedChunks &&
+                    nowForDrops - lastQueueWarningAtMs >= QUEUE_WARNING_INTERVAL_MS) {
+                    lastQueueWarningAtMs = nowForDrops
+                    lastLoggedDroppedChunks = droppedNow
+                    DlnaDiagnosticLog.record(
+                        "DLNA live-latency guard dropped stale/full PCM chunks=$droppedNow; " +
+                            "currentQueue=${rawQueue.size}/$QUEUE_DEPTH; newestChunkAgeMs=$queueAgeMs"
+                    )
+                }
                 if (queueAgeMs >= QUEUE_WARNING_AGE_MS) {
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastQueueWarningAtMs >= QUEUE_WARNING_INTERVAL_MS) {
