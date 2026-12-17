@@ -35,7 +35,7 @@ internal object DlnaAdaptiveLearning {
     )
     private val handler=Handler(Looper.getMainLooper())
     @Volatile private var appContext:Context?=null
-    private var active:Attempt?=null
+    @Volatile private var active:Attempt?=null
     private var timeout:Runnable?=null
 
     fun initialize(context:Context) { appContext=context.applicationContext }
@@ -65,7 +65,7 @@ internal object DlnaAdaptiveLearning {
             .thenBy{it.second.successes}.thenBy{-it.third})?.first ?: first.first
     }
 
-    @Synchronized fun onPlayCommandAccepted(renderer:String,model:String,candidate:Candidate) {
+    @Synchronized fun beginPlayAttempt(renderer:String,model:String,candidate:Candidate) {
         val previous = active
         cancelLocked()
         if (previous != null) {
