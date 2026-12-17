@@ -33,7 +33,7 @@ internal class DlnaFifoBridge(
     private val silenceTimeoutMs: Long = DEFAULT_SILENCE_TIMEOUT_MS
 ) : Closeable {
     companion object {
-        const val DEFAULT_CAPACITY_BYTES = 1024 * 1024
+        const val DEFAULT_CAPACITY_BYTES = 128 * 1024
         const val UAPP_CAPACITY_BYTES = 4 * 1024 * 1024
         const val DEFAULT_SILENCE_TIMEOUT_MS = 30L * 60L * 1000L
         private const val FIFO_MODE = 0x180 // 0600
