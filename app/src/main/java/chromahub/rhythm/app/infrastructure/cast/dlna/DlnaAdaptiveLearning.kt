@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import org.json.JSONObject
+import kotlinx.coroutines.CompletableDeferred
 import java.security.MessageDigest
 
 /** Persistent adaptive profiles keyed by the exact renderer fingerprint and output tuple. */
@@ -31,7 +32,8 @@ internal object DlnaAdaptiveLearning {
     }
     private data class Attempt(
         val renderer:String, val model:String, val candidate:Candidate, val start:Long,
-        var get:Boolean=false, var bytes:Long=0, var state:String="UNKNOWN", var established:Boolean=false
+        var get:Boolean=false, var bytes:Long=0, var state:String="UNKNOWN", var established:Boolean=false,
+        val completion:CompletableDeferred<String> = CompletableDeferred()
     )
     private val handler=Handler(Looper.getMainLooper())
     @Volatile private var appContext:Context?=null
@@ -65,11 +67,12 @@ internal object DlnaAdaptiveLearning {
             .thenBy{it.second.successes}.thenBy{-it.third})?.first ?: first.first
     }
 
-    @Synchronized fun beginPlayAttempt(renderer:String,model:String,candidate:Candidate) {
+    @Synchronized fun beginPlayAttempt(renderer:String,model:String,candidate:Candidate):CompletableDeferred<String> {
         val previous = active
         cancelLocked()
         if (previous != null) {
             persist(previous.renderer, previous.model, previous.candidate, "disconnect", "superseded by a new renderer Play request")
+            previous.completion.complete("disconnect")
         }
         val attempt=Attempt(renderer,model,candidate,SystemClock.elapsedRealtime())
         active=attempt
@@ -84,6 +87,7 @@ internal object DlnaAdaptiveLearning {
             }
         }
         DlnaDiagnosticLog.record("Adaptive attempt: "+model+"; "+candidate.format+"; "+candidate.sampleRate+"Hz; "+candidate.transferMethod)
+        return attempt.completion
     }
 
     @Synchronized fun onHttpGetOpened() {
@@ -129,8 +133,22 @@ internal object DlnaAdaptiveLearning {
     }
 
     @Synchronized fun cancelPending(reason:String) {
-        if (active != null) DlnaDiagnosticLog.record("Adaptive attempt cancelled: " + reason)
+        val attempt = active
+        if (attempt != null) DlnaDiagnosticLog.record("Adaptive attempt cancelled: " + reason)
         cancelLocked()
+        attempt?.completion?.complete("cancelled")
+    }
+
+    /** Return only a previously successful candidate, never an untested fallback. */
+    @Synchronized fun knownStableFallback(
+        renderer:String, candidates:List<Candidate>, excluding:Candidate
+    ):Candidate? {
+        val prefs=appContext?.getSharedPreferences(PREFS,Context.MODE_PRIVATE) ?: return null
+        return candidates.asSequence().filter { it != excluding }
+            .map { it to stats(prefs,renderer,it) }
+            .filter { (_,s) -> s.successes>0 &&
+                s.successes>s.failures+s.stalls+s.disconnects+s.silent }
+            .maxByOrNull { (_,s) -> s.score }?.first
     }
 
     private fun stallTimer(attempt:Attempt) {
@@ -151,6 +169,7 @@ internal object DlnaAdaptiveLearning {
         val a=active ?: return
         cancelLocked()
         persist(a.renderer,a.model,a.candidate,outcome,reason)
+        a.completion.complete(outcome)
         DlnaDiagnosticLog.record("Adaptive outcome="+outcome+"; model="+a.model+
             "; format="+a.candidate.format+"; rate="+a.candidate.sampleRate+
             "; transfer="+a.candidate.transferMethod+"; bytes="+a.bytes+"; "+reason)
