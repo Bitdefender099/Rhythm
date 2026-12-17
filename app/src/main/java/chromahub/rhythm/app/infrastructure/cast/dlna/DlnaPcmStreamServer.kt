@@ -334,9 +334,9 @@ object DlnaPcmStreamServer {
     private fun writeHttpBody(output: BufferedOutputStream, bytes: ByteArray, offset: Int = 0, length: Int = bytes.size) {
         if (length <= 0) return
         if (transferMethod == DlnaAdaptiveLearning.CHUNKED) {
-            output.write((length.toString(16) + "\\r\\n").toByteArray(Charsets.US_ASCII))
+            output.write((length.toString(16) + "\r\n").toByteArray(Charsets.US_ASCII))
             output.write(bytes, offset, length)
-            output.write("\\r\\n".toByteArray(Charsets.US_ASCII))
+            output.write("\r\n".toByteArray(Charsets.US_ASCII))
         } else {
             output.write(bytes, offset, length)
         }
@@ -404,7 +404,7 @@ object DlnaPcmStreamServer {
                     append("HTTP/1.1 200 OK\r\n")
                     append("Content-Type: $responseContentType\r\n")
                     append("transferMode.dlna.org: Streaming\r\n")
-                    if (transferMethod == DlnaAdaptiveLearning.CHUNKED) append("Transfer-Encoding: chunked\\r\\n")
+                    if (transferMethod == DlnaAdaptiveLearning.CHUNKED) append("Transfer-Encoding: chunked\r\n")
                     if (wantsContentFeatures) {
                         contentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
                     }
@@ -468,7 +468,7 @@ object DlnaPcmStreamServer {
                     DlnaAdaptiveLearning.onPcmBytesDelivered(count)
                 }
                 if (transferMethod == DlnaAdaptiveLearning.CHUNKED) {
-                    output.write("0\\r\\n\\r\\n".toByteArray(Charsets.US_ASCII))
+                    output.write("0\r\n\r\n".toByteArray(Charsets.US_ASCII))
                     output.flush()
                 }
                 streamCloseReason = "HTTP stream ended normally"
