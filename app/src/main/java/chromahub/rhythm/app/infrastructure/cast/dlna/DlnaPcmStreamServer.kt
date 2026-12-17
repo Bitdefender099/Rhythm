@@ -6,6 +6,7 @@ package chromahub.rhythm.app.infrastructure.cast.dlna
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import chromahub.rhythm.app.infrastructure.audio.dsp.RhythmAudioSinkCoordinator
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -33,11 +34,15 @@ object DlnaPcmStreamServer {
     private const val TAG = "Rhythm-DLNA-PCM"
     private const val PORT = 0
     private const val QUEUE_DEPTH = 64
+    private const val MAX_RAW_QUEUE_AGE_MS = 300L
+    private const val QUEUE_WARNING_AGE_MS = 120L
+    private const val QUEUE_WARNING_INTERVAL_MS = 5_000L
+    private const val SLOW_SOCKET_WRITE_MS = 100L
     private val active = AtomicBoolean(false)
     private val running = AtomicBoolean(false)
     private val clientStreaming = AtomicBoolean(false)
     private val firstPcmChunkLogged = AtomicBoolean(false)
-    private data class RawPcmChunk(val bytes: ByteArray, val format: Format)
+    private data class RawPcmChunk(val bytes: ByteArray, val format: Format, val enqueuedAtMs: Long)
     @Volatile private var activeFifoBridge: DlnaFifoBridge? = null
     @Volatile private var fifoBufferCapacityBytes = DlnaFifoBridge.DEFAULT_CAPACITY_BYTES
     private val rawQueue = ArrayBlockingQueue<RawPcmChunk>(QUEUE_DEPTH)
@@ -54,8 +59,14 @@ object DlnaPcmStreamServer {
     @Volatile private var transferMethod = DlnaAdaptiveLearning.CLOSE_DELIMITED
     @Volatile private var lastFormat = "unconfigured"
     private val droppedChunks = AtomicLong(0L)
+    private val slowWriteEvents = AtomicLong(0L)
+    @Volatile private var lastQueueWarningAtMs = 0L
+    @Volatile private var lastSlowWriteWarningAtMs = 0L
     @Volatile private var lastUnsupportedEncoding = C.ENCODING_INVALID
     @Volatile private var resamplePosition = 0.0
+    @Volatile private var previousLeftSample = 0f
+    @Volatile private var previousRightSample = 0f
+    @Volatile private var hasPreviousFrame = false
 
     val isActive: Boolean get() = active.get()
     val formatDescription: String get() = lastFormat
@@ -164,6 +175,11 @@ object DlnaPcmStreamServer {
         activeFifoBridge = null
         rawQueue.clear()
         droppedChunks.set(0L)
+        slowWriteEvents.set(0L)
+        lastQueueWarningAtMs = 0L
+        lastSlowWriteWarningAtMs = 0L
+        resamplePosition = 0.0
+        hasPreviousFrame = false
         firstPcmChunkLogged.set(false)
         lastUnsupportedEncoding = C.ENCODING_INVALID
         pcmWorkerThread = Thread({ processRawPcmQueue() }, "Rhythm-DLNA-PCM-worker").apply {
@@ -201,6 +217,8 @@ object DlnaPcmStreamServer {
 
     fun onSinkConfigured(format: Format) {
         streamRate = negotiatedStreamRate ?: 48_000
+        resamplePosition = 0.0
+        hasPreviousFrame = false
         lastFormat = "${format.sampleRate}Hz/${format.channelCount}ch/encoding=${format.pcmEncoding} -> ${streamRate}Hz/2ch/16bit network PCM"
         resamplePosition = 0.0
         DlnaDiagnosticLog.record("Post-DSP PCM tap configured: $lastFormat")
@@ -215,14 +233,39 @@ object DlnaPcmStreamServer {
         val source = buffer.duplicate()
         val bytes = ByteArray(source.remaining())
         source.get(bytes)
-        val chunk = RawPcmChunk(bytes, format)
+        val now = SystemClock.elapsedRealtime()
+        val chunk = RawPcmChunk(bytes, format, now)
+
+        // This is a live stream, not a file transfer. Never let stale PCM accumulate into
+        // multi-second latency when a renderer/socket consumes more slowly than playback.
+        while (true) {
+            val oldest = rawQueue.peek() ?: break
+            if (now - oldest.enqueuedAtMs <= MAX_RAW_QUEUE_AGE_MS) break
+            rawQueue.poll()
+            val dropped = droppedChunks.incrementAndGet()
+            if (dropped == 1L || dropped % 25L == 0L) {
+                val previous = lastQueueWarningAtMs
+                if (now - previous >= QUEUE_WARNING_INTERVAL_MS) {
+                    lastQueueWarningAtMs = now
+                    DlnaDiagnosticLog.record(
+                        "DLNA live-latency guard discarded stale post-DSP PCM; droppedChunks=$dropped; " +
+                            "oldestAgeMs=${now - oldest.enqueuedAtMs}; queue=${rawQueue.size}/$QUEUE_DEPTH"
+                    )
+                }
+            }
+        }
         if (!rawQueue.offer(chunk)) {
             rawQueue.poll()
             val dropped = droppedChunks.incrementAndGet()
-            if (dropped == 1L || dropped % 100L == 0L) {
-                DlnaDiagnosticLog.record("Raw post-DSP PCM queue overrun; droppedChunks=$dropped")
+            if (dropped == 1L || dropped % 25L == 0L) {
+                DlnaDiagnosticLog.record(
+                    "DLNA PCM handoff queue full; oldest chunk discarded to preserve live latency; " +
+                        "droppedChunks=$dropped; queue=${rawQueue.size}/$QUEUE_DEPTH"
+                )
             }
-            rawQueue.offer(chunk)
+            if (!rawQueue.offer(chunk)) {
+                DlnaDiagnosticLog.record("DLNA PCM handoff rejected newest chunk after queue contention")
+            }
         }
     }
 
@@ -230,6 +273,17 @@ object DlnaPcmStreamServer {
         while (running.get() && !Thread.currentThread().isInterrupted) {
             try {
                 val chunk = rawQueue.poll(250, TimeUnit.MILLISECONDS) ?: continue
+                val queueAgeMs = SystemClock.elapsedRealtime() - chunk.enqueuedAtMs
+                if (queueAgeMs >= QUEUE_WARNING_AGE_MS) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastQueueWarningAtMs >= QUEUE_WARNING_INTERVAL_MS) {
+                        lastQueueWarningAtMs = now
+                        DlnaDiagnosticLog.record(
+                            "DLNA PCM conversion worker lag: oldestChunkAgeMs=$queueAgeMs; " +
+                                "queue=${rawQueue.size}/$QUEUE_DEPTH; droppedChunks=${droppedChunks.get()}"
+                        )
+                    }
+                }
                 convertAndQueue(ByteBuffer.wrap(chunk.bytes).order(ByteOrder.LITTLE_ENDIAN), chunk.format)
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
@@ -268,21 +322,38 @@ object DlnaPcmStreamServer {
         val ratio = format.sampleRate.toDouble() / streamRate.toDouble()
         val out = ByteBuffer.allocate(((frameCount / ratio + 2) * 4).toInt()).order(ByteOrder.LITTLE_ENDIAN)
         var position = resamplePosition
-        while (position < frameCount) {
-            val base = floor(position).toInt().coerceIn(0, frameCount - 1)
-            val next = (base + 1).coerceAtMost(frameCount - 1)
-            val fraction = (position - base).toFloat()
-            val leftA = sample(src, base, 0, channels, bytesPerSample, encoding)
-            val rightA = sample(src, base, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
-            val leftB = sample(src, next, 0, channels, bytesPerSample, encoding)
-            val rightB = sample(src, next, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
-            val left = leftA + (leftB - leftA) * fraction
-            val right = rightA + (rightB - rightA) * fraction
-            out.putShort(toPcm16(left))
-            out.putShort(toPcm16(right))
+        // Keep one source frame of look-ahead across buffer boundaries. Clamping the last
+        // interpolation point to the final frame of each chunk creates a discontinuity at
+        // every Media3 buffer boundary whenever the resampling phase is fractional.
+        while (position < frameCount - 1 || (position < 0.0 && hasPreviousFrame)) {
+            val leftA: Float
+            val rightA: Float
+            val leftB: Float
+            val rightB: Float
+            val fraction: Float
+            if (position < 0.0 && hasPreviousFrame) {
+                leftA = previousLeftSample
+                rightA = previousRightSample
+                leftB = sample(src, 0, 0, channels, bytesPerSample, encoding)
+                rightB = sample(src, 0, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
+                fraction = (position + 1.0).toFloat().coerceIn(0f, 1f)
+            } else {
+                val base = floor(position).toInt().coerceIn(0, frameCount - 2)
+                val next = base + 1
+                fraction = (position - base).toFloat()
+                leftA = sample(src, base, 0, channels, bytesPerSample, encoding)
+                rightA = sample(src, base, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
+                leftB = sample(src, next, 0, channels, bytesPerSample, encoding)
+                rightB = sample(src, next, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
+            }
+            out.putShort(toPcm16(leftA + (leftB - leftA) * fraction))
+            out.putShort(toPcm16(rightA + (rightB - rightA) * fraction))
             position += ratio
         }
         resamplePosition = position - frameCount
+        previousLeftSample = sample(src, frameCount - 1, 0, channels, bytesPerSample, encoding)
+        previousRightSample = sample(src, frameCount - 1, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
+        hasPreviousFrame = true
         out.flip()
         if (out.hasRemaining()) {
             val bytes = ByteArray(out.remaining())
@@ -483,8 +554,22 @@ object DlnaPcmStreamServer {
                         Thread.sleep(5)
                         continue
                     }
+                    val writeStartedAt = SystemClock.elapsedRealtime()
                     writeHttpBody(output, copyBuffer, 0, count)
                     output.flush()
+                    val writeDurationMs = SystemClock.elapsedRealtime() - writeStartedAt
+                    if (writeDurationMs >= SLOW_SOCKET_WRITE_MS) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastSlowWriteWarningAtMs >= QUEUE_WARNING_INTERVAL_MS) {
+                            lastSlowWriteWarningAtMs = now
+                            val events = slowWriteEvents.incrementAndGet()
+                            DlnaDiagnosticLog.record(
+                                "DLNA receiver/socket back-pressure: writeMs=$writeDurationMs; bytes=$count; " +
+                                    "events=$events; rawQueue=${rawQueue.size}/$QUEUE_DEPTH; " +
+                                    "droppedChunks=${droppedChunks.get()}; rendererReadRateMayBeBelowRealtime=true"
+                            )
+                        }
+                    }
                     DlnaAdaptiveLearning.onPcmBytesDelivered(count)
                 }
                 if (transferMethod == DlnaAdaptiveLearning.CHUNKED) {
