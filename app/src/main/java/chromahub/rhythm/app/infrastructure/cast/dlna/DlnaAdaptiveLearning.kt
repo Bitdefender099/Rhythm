@@ -72,7 +72,7 @@ internal object DlnaAdaptiveLearning {
         cancelLocked()
         if (previous != null) {
             persist(previous.renderer, previous.model, previous.candidate, "disconnect", "superseded by a new renderer Play request")
-            previous.completion.complete("disconnect")
+            previous.completion.complete("superseded")
         }
         val attempt=Attempt(renderer,model,candidate,SystemClock.elapsedRealtime())
         active=attempt
