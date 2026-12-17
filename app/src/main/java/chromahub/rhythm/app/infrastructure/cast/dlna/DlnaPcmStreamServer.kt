@@ -61,7 +61,19 @@ object DlnaPcmStreamServer {
     val formatDescription: String get() = lastFormat
 
     /** Configure the HTTP representation from the exact protocol selected during Sink negotiation. */
+    @Synchronized
     fun configureRenderer(protocolInfo: String, rendererModel: String = "", requestedRate: Int? = null, method: String = DlnaAdaptiveLearning.CLOSE_DELIMITED) {
+        // A fallback may reconfigure the representation while an older GET is still open.
+        // Close that session before changing shared framing/PCM state so one HTTP response
+        // can never switch from close-delimited to chunked (or change sample rate) mid-body.
+        activeStreamClient?.let { previous ->
+            activeStreamClient = null
+            clientStreaming.set(false)
+            activeFifoBridge?.abort("adaptive DLNA output profile changed")
+            activeFifoBridge = null
+            runCatching { previous.close() }
+            DlnaDiagnosticLog.record("Closed previous HTTP stream before applying a new adaptive output profile")
+        }
         val fields = protocolInfo.split(':', limit = 4)
         val contentType = fields.getOrNull(2).orEmpty()
         val mime = contentType.substringBefore(';').lowercase()
