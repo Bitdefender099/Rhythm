@@ -89,7 +89,7 @@ object DlnaPcmStreamServer {
             } else contentType
         } else {
             negotiatedStreamRate = requestedRate ?: 48_000
-            require(negotiatedStreamRate in setOf(44_100, 48_000)) { "Unsupported requested WAV sample rate: $negotiatedStreamRate" }
+            require(negotiatedStreamRate == 44_100 || negotiatedStreamRate == 48_000) { "Unsupported requested WAV sample rate: $negotiatedStreamRate" }
             responseContentType = contentType
         }
         streamRate = negotiatedStreamRate ?: 48_000
