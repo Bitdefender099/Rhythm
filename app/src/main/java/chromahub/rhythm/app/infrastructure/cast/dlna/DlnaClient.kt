@@ -180,7 +180,7 @@ object DlnaClient {
         album: String = "",
         trackNumber: Int? = null,
         allowAdaptiveFallback: Boolean = true
-    ) = withContext(Dispatchers.IO) {
+    ): Unit = withContext(Dispatchers.IO) {
         require(mediaUrl.startsWith("http://") || mediaUrl.startsWith("https://")) {
             "Media URL must be HTTP(S)"
         }
