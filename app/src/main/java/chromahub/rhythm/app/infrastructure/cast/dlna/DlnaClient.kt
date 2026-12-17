@@ -192,7 +192,7 @@ object DlnaClient {
         }
         val modelKey = profile?.model?.takeIf(String::isNotBlank)
             ?: (renderer.friendlyName + " / " + renderer.serviceType)
-        val rendererKey = DlnaAdaptiveLearning.rendererIdentity(
+        val rendererKey = DlnaRendererPolicy.rendererFingerprint(
             renderer.udn, modelKey, renderer.friendlyName, renderer.serviceType,
             profile?.sinkProtocolInfo.orEmpty()
         )
@@ -207,7 +207,9 @@ object DlnaClient {
                 .find(content)?.groupValues?.getOrNull(1)?.toIntOrNull()
             val rates = if (mime == "audio/l16") {
                 listOf(explicitRate ?: if (info.contains("DLNA.ORG_PN=LPCM", true)) 44_100 else 48_000)
-            } else explicitRate?.let(::listOf) ?: listOf(48_000, 44_100)
+            } else if (explicitRate != null) {
+                if (explicitRate == 44_100 || explicitRate == 48_000) listOf(explicitRate) else emptyList()
+            } else listOf(48_000, 44_100)
             rates.flatMap { rate ->
                 listOf(DlnaAdaptiveLearning.CLOSE_DELIMITED, DlnaAdaptiveLearning.CHUNKED).map { method ->
                     DlnaAdaptiveLearning.Candidate(protocol, rate, method)
