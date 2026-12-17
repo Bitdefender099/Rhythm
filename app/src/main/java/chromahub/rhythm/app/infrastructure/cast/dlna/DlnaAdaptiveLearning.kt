@@ -39,11 +39,18 @@ internal object DlnaAdaptiveLearning {
     @Volatile private var appContext:Context?=null
     @Volatile private var active:Attempt?=null
     private var timeout:Runnable?=null
+    private val forcedFallbacks = mutableMapOf<String, Candidate>()
 
     fun initialize(context:Context) { appContext=context.applicationContext }
 
     @Synchronized fun chooseCandidate(renderer:String, candidates:List<Candidate>):Candidate? {
         if(candidates.isEmpty()) return null
+        forcedFallbacks.remove(renderer)?.let { forced ->
+            if (forced in candidates) {
+                DlnaDiagnosticLog.record("Applying previously selected safe fallback: " + forced.format + "/" + forced.sampleRate + "Hz/" + forced.transferMethod)
+                return forced
+            }
+        }
         val prefs=appContext?.getSharedPreferences(PREFS,Context.MODE_PRIVATE) ?: return candidates.first()
         val ranked=candidates.mapIndexed { i,c -> Triple(c,stats(prefs,renderer,c),i) }
         val first=ranked.first()
@@ -144,11 +151,13 @@ internal object DlnaAdaptiveLearning {
         renderer:String, candidates:List<Candidate>, excluding:Candidate
     ):Candidate? {
         val prefs=appContext?.getSharedPreferences(PREFS,Context.MODE_PRIVATE) ?: return null
-        return candidates.asSequence().filter { it != excluding }
+        val stable = candidates.asSequence().filter { it != excluding }
             .map { it to stats(prefs,renderer,it) }
             .filter { (_,s) -> s.successes>0 &&
                 s.successes>s.failures+s.stalls+s.disconnects+s.silent }
             .maxByOrNull { (_,s) -> s.score }?.first
+        if (stable != null) forcedFallbacks[renderer] = stable
+        return stable
     }
 
     private fun stallTimer(attempt:Attempt) {
