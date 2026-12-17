@@ -61,4 +61,23 @@ class DlnaRendererPolicyTest {
         val unsupported = DlnaRendererPolicy.decide("Hisilicon", "HiMedia", listOf("http-get:*:audio/mpeg:*"))
         assertEquals(null, unsupported.protocolInfo)
     }
+    @Test
+    fun rendererFingerprintSeparatesExactModelsAndDeviceIdentities() {
+        val sink = listOf("http-get:*:audio/wav:*")
+        val first = DlnaRendererPolicy.rendererFingerprint(
+            "uuid:samsung-1", "Samsung Electronics / UA46D6400", "Samsung TV",
+            "urn:schemas-upnp-org:device:MediaRenderer:1", sink
+        )
+        val otherModel = DlnaRendererPolicy.rendererFingerprint(
+            "uuid:samsung-2", "Samsung Electronics / UA46D6940UM", "Samsung TV",
+            "urn:schemas-upnp-org:device:MediaRenderer:1", sink
+        )
+        val sameModelOtherUnit = DlnaRendererPolicy.rendererFingerprint(
+            "uuid:samsung-3", "Samsung Electronics / UA46D6400", "Samsung TV",
+            "urn:schemas-upnp-org:device:MediaRenderer:1", sink
+        )
+        assertTrue(first != otherModel)
+        assertTrue(first != sameModelOtherUnit)
+    }
+
 }
