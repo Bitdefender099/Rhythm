@@ -4,6 +4,8 @@
  */
 package chromahub.rhythm.app.infrastructure.cast.dlna
 
+import java.security.MessageDigest
+
 /**
  * Receiver-aware transport negotiation. This is intentionally a small, deterministic policy
  * engine: it only selects formats the renderer actually advertises and Rhythm can emit.
@@ -11,6 +13,22 @@ package chromahub.rhythm.app.infrastructure.cast.dlna
  */
 internal object DlnaRendererPolicy {
     enum class Family { SONY_BDV, SAMSUNG_LEGACY, HIMEDIA, GENERIC }
+
+    /** Stable per-device fingerprint; exact model number and full Sink capabilities are significant. */
+    fun rendererFingerprint(
+        udn: String,
+        manufacturerAndModel: String,
+        friendlyName: String,
+        deviceType: String,
+        sinkProtocolInfo: List<String>
+    ): String {
+        val identity = listOf(manufacturerAndModel, friendlyName, deviceType)
+            .joinToString("|") { it.trim().lowercase().replace(Regex("\\s+"), " ") }
+        val sink = sinkProtocolInfo.map { it.trim().lowercase() }.sorted().joinToString("|")
+        val raw = udn + "|" + identity + "|" + sink
+        return MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
 
     data class Decision(
         val family: Family,
