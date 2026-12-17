@@ -115,11 +115,14 @@ object DlnaPcmStreamServer {
         responseContentFeatures = when {
             info.trim() == "*" -> "DLNA.ORG_OP=00;DLNA.ORG_CI=1"
             parameters.isNotEmpty() -> {
-                val normalized = parameters.joinToString(";")
-                    .replace(Regex("DLNA\\.ORG_OP=\\d{2}", RegexOption.IGNORE_CASE), "DLNA.ORG_OP=00")
-                if (Regex("DLNA\\.ORG_CI=\\d", RegexOption.IGNORE_CASE).containsMatchIn(normalized)) {
+                var normalized = parameters.joinToString(";")
+                normalized = if (Regex("DLNA\\.ORG_OP=\\d{2}", RegexOption.IGNORE_CASE).containsMatchIn(normalized)) {
+                    normalized.replace(Regex("DLNA\\.ORG_OP=\\d{2}", RegexOption.IGNORE_CASE), "DLNA.ORG_OP=00")
+                } else normalized + ";DLNA.ORG_OP=00"
+                normalized = if (Regex("DLNA\\.ORG_CI=\\d", RegexOption.IGNORE_CASE).containsMatchIn(normalized)) {
                     normalized.replace(Regex("DLNA\\.ORG_CI=\\d", RegexOption.IGNORE_CASE), "DLNA.ORG_CI=1")
                 } else normalized + ";DLNA.ORG_CI=1"
+                normalized
             }
             else -> null
         }
