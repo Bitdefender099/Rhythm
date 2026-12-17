@@ -113,9 +113,14 @@ object DlnaPcmStreamServer {
         // Match JettyUtils: wildcard AdditionalInfo gets the minimal OP/CI response, and the
         // header is still emitted only when the renderer explicitly asks for it.
         responseContentFeatures = when {
-            info.trim() == "*" -> "DLNA.ORG_OP=00;DLNA.ORG_CI=0"
-            parameters.isNotEmpty() -> parameters.joinToString(";")
-                .replace(Regex("DLNA\\.ORG_OP=\\d{2}", RegexOption.IGNORE_CASE), "DLNA.ORG_OP=00")
+            info.trim() == "*" -> "DLNA.ORG_OP=00;DLNA.ORG_CI=1"
+            parameters.isNotEmpty() -> {
+                val normalized = parameters.joinToString(";")
+                    .replace(Regex("DLNA\\.ORG_OP=\\d{2}", RegexOption.IGNORE_CASE), "DLNA.ORG_OP=00")
+                if (Regex("DLNA\\.ORG_CI=\\d", RegexOption.IGNORE_CASE).containsMatchIn(normalized)) {
+                    normalized.replace(Regex("DLNA\\.ORG_CI=\\d", RegexOption.IGNORE_CASE), "DLNA.ORG_CI=1")
+                } else normalized + ";DLNA.ORG_CI=1"
+            }
             else -> null
         }
         DlnaDiagnosticLog.record("DLNA HTTP representation configured: Content-Type=$responseContentType; rawL16=$outputIsL16; rate=$streamRate; contentFeatures=${responseContentFeatures ?: "not advertised"}; protocolInfo=$protocolInfo")
