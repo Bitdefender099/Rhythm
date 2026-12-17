@@ -33,13 +33,13 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
       - name: Configure persistent release signing
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request'
         env:
           SIGNING_BUNDLE_BASE64: ${{ secrets.SIGNING_BUNDLE_BASE64 }}
         run: |
           if [ -z "$SIGNING_BUNDLE_BASE64" ]; then
-            echo "::error::Missing SIGNING_BUNDLE_BASE64 repository secret. Add the generated signing bundle in Settings > Secrets and variables > Actions."
-            exit 1
+            echo "::notice::No release signing bundle configured; Gradle will use its CI debug signing fallback."
+            exit 0
           fi
           mkdir -p .config
           printf '%s' "$SIGNING_BUNDLE_BASE64" | base64 --decode > /tmp/rhythm-signing-bundle.zip
