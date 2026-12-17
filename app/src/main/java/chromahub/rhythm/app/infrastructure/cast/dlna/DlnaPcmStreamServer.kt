@@ -60,6 +60,9 @@ object DlnaPcmStreamServer {
     @Volatile private var lastFormat = "unconfigured"
     private val droppedChunks = AtomicLong(0L)
     private val slowWriteEvents = AtomicLong(0L)
+    private val resamplerGeneration = AtomicLong(0L)
+    @Volatile private var appliedResamplerGeneration = 0L
+    @Volatile private var resamplerFormatKey: String? = null
     @Volatile private var lastQueueWarningAtMs = 0L
     @Volatile private var lastSlowWriteWarningAtMs = 0L
     @Volatile private var lastUnsupportedEncoding = C.ENCODING_INVALID
@@ -175,6 +178,9 @@ object DlnaPcmStreamServer {
         activeFifoBridge = null
         rawQueue.clear()
         droppedChunks.set(0L)
+        resamplerGeneration.incrementAndGet()
+        appliedResamplerGeneration = resamplerGeneration.get()
+        resamplerFormatKey = null
         slowWriteEvents.set(0L)
         lastQueueWarningAtMs = 0L
         lastSlowWriteWarningAtMs = 0L
@@ -217,10 +223,8 @@ object DlnaPcmStreamServer {
 
     fun onSinkConfigured(format: Format) {
         streamRate = negotiatedStreamRate ?: 48_000
-        resamplePosition = 0.0
-        hasPreviousFrame = false
+        resamplerGeneration.incrementAndGet()
         lastFormat = "${format.sampleRate}Hz/${format.channelCount}ch/encoding=${format.pcmEncoding} -> ${streamRate}Hz/2ch/16bit network PCM"
-        resamplePosition = 0.0
         DlnaDiagnosticLog.record("Post-DSP PCM tap configured: $lastFormat")
     }
 
@@ -242,6 +246,7 @@ object DlnaPcmStreamServer {
             val oldest = rawQueue.peek() ?: break
             if (now - oldest.enqueuedAtMs <= MAX_RAW_QUEUE_AGE_MS) break
             rawQueue.poll()
+            resamplerGeneration.incrementAndGet()
             val dropped = droppedChunks.incrementAndGet()
             if (dropped == 1L || dropped % 25L == 0L) {
                 val previous = lastQueueWarningAtMs
@@ -256,6 +261,7 @@ object DlnaPcmStreamServer {
         }
         if (!rawQueue.offer(chunk)) {
             rawQueue.poll()
+            resamplerGeneration.incrementAndGet()
             val dropped = droppedChunks.incrementAndGet()
             if (dropped == 1L || dropped % 25L == 0L) {
                 DlnaDiagnosticLog.record(
@@ -283,6 +289,18 @@ object DlnaPcmStreamServer {
                                 "queue=${rawQueue.size}/$QUEUE_DEPTH; droppedChunks=${droppedChunks.get()}"
                         )
                     }
+                }
+                val formatKey = "${chunk.format.sampleRate}/${chunk.format.channelCount}/${chunk.format.pcmEncoding}/${streamRate}"
+                val generation = resamplerGeneration.get()
+                if (generation != appliedResamplerGeneration || formatKey != resamplerFormatKey) {
+                    resamplePosition = 0.0
+                    hasPreviousFrame = false
+                    resamplerFormatKey = formatKey
+                    appliedResamplerGeneration = generation
+                    DlnaDiagnosticLog.record(
+                        "DLNA resampler continuity reset: generation=$generation; format=$formatKey; " +
+                            "droppedChunks=${droppedChunks.get()}"
+                    )
                 }
                 convertAndQueue(ByteBuffer.wrap(chunk.bytes).order(ByteOrder.LITTLE_ENDIAN), chunk.format)
             } catch (_: InterruptedException) {
@@ -526,7 +544,10 @@ object DlnaPcmStreamServer {
                 }
                 ownsStream = true
                 rawQueue.clear()
+                resamplerGeneration.incrementAndGet()
                 resamplePosition = 0.0
+                hasPreviousFrame = false
+                resamplerFormatKey = null
                 val cacheDirectory = requireNotNull(appContext?.cacheDir) {
                     "Application cache directory unavailable for DLNA FIFO"
                 }
