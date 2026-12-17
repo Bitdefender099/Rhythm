@@ -47,7 +47,9 @@ internal object DlnaAdaptiveLearning {
         val first=ranked.first()
         val proven=ranked.filter { it.second.successes>0 &&
             it.second.successes>it.second.failures+it.second.stalls+it.second.disconnects+it.second.silent }
-        if(first.second.failures+first.second.stalls+first.second.silent>=2 && first.second.successes==0) {
+        val firstIsUnreliable = first.second.attempts >= 2 &&
+            first.second.successes <= first.second.failures + first.second.stalls + first.second.disconnects + first.second.silent
+        if (firstIsUnreliable) {
             val stable=proven.maxWithOrNull(compareBy<Triple<Candidate,Stats,Int>>{it.second.score}
                 .thenBy{it.second.successes}.thenBy{-it.third})
             if(stable!=null) {
