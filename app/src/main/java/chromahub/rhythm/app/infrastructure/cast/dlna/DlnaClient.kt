@@ -203,7 +203,7 @@ object DlnaClient {
             val mime = protocol.split(':', limit = 4).getOrNull(2).orEmpty().substringBefore(';').lowercase()
             val content = protocol.split(':', limit = 4).getOrNull(2).orEmpty()
             val info = protocol.split(':', limit = 4).getOrNull(3).orEmpty()
-            val explicitRate = Regex("(?:^|;)\\\\s*rate=(\\\\d+)", RegexOption.IGNORE_CASE)
+            val explicitRate = Regex("(?:^|;)\\s*rate=(\\d+)", RegexOption.IGNORE_CASE)
                 .find(content)?.groupValues?.getOrNull(1)?.toIntOrNull()
             val rates = if (mime == "audio/l16") {
                 listOf(explicitRate ?: if (info.contains("DLNA.ORG_PN=LPCM", true)) 44_100 else 48_000)
