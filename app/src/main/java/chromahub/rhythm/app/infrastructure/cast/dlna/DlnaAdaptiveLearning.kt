@@ -40,13 +40,6 @@ internal object DlnaAdaptiveLearning {
 
     fun initialize(context:Context) { appContext=context.applicationContext }
 
-    fun rendererIdentity(udn:String, model:String, friendly:String, deviceType:String, sink:List<String>):String {
-        val identity=listOf(model,friendly,deviceType).joinToString("|") {
-            it.trim().lowercase().replace(Regex("\\s+")," ")
-        }
-        return sha256(udn+"|"+identity+"|"+sink.map{it.trim().lowercase()}.sorted().joinToString("|"))
-    }
-
     @Synchronized fun chooseCandidate(renderer:String, candidates:List<Candidate>):Candidate? {
         if(candidates.isEmpty()) return null
         val prefs=appContext?.getSharedPreferences(PREFS,Context.MODE_PRIVATE) ?: return candidates.first()
@@ -71,7 +64,11 @@ internal object DlnaAdaptiveLearning {
     }
 
     @Synchronized fun onPlayCommandAccepted(renderer:String,model:String,candidate:Candidate) {
+        val previous = active
         cancelLocked()
+        if (previous != null) {
+            persist(previous.renderer, previous.model, previous.candidate, "disconnect", "superseded by a new renderer Play request")
+        }
         val attempt=Attempt(renderer,model,candidate,SystemClock.elapsedRealtime())
         active=attempt
         schedule(NO_GET_MS) {
@@ -80,9 +77,8 @@ internal object DlnaAdaptiveLearning {
             when {
                 !a.get -> finish("silent_failure","Play accepted but no HTTP GET")
                 a.bytes<MIN_BYTES -> finish("stall","GET opened but PCM stalled below minimum transfer")
-                a.state=="STOPPED" || a.state=="NO_MEDIA_PRESENT" || a.state=="PAUSED_PLAYBACK" ->
-                    finish("silent_failure","AVTransport state="+a.state)
-                else -> finish("stream_established","post-DSP PCM delivered; transport="+a.state)
+                a.state=="PLAYING" || a.state=="UNKNOWN" -> finish("stream_established","post-DSP PCM delivered; transport="+a.state)
+                else -> finish("silent_failure","PCM arrived but AVTransport state="+a.state)
             }
         }
         DlnaDiagnosticLog.record("Adaptive attempt: "+model+"; "+candidate.format+"; "+candidate.sampleRate+"Hz; "+candidate.transferMethod)
@@ -118,7 +114,11 @@ internal object DlnaAdaptiveLearning {
 
     @Synchronized fun onHttpStreamClosed(reason:String) {
         val a=active ?: return
-        if(!a.established) finish(if(a.get)"disconnect" else "silent_failure",reason)
+        when {
+            !a.established -> finish(if(a.get)"disconnect" else "silent_failure",reason)
+            a.state=="PLAYING" || a.state=="UNKNOWN" -> finish("stream_established","stream closed after sufficient post-DSP PCM: "+reason)
+            else -> finish("silent_failure","stream closed without PLAYING state; state="+a.state+"; "+reason)
+        }
     }
 
     @Synchronized fun recordFailure(renderer:String,model:String,candidate:Candidate,reason:String) {
@@ -126,7 +126,10 @@ internal object DlnaAdaptiveLearning {
         else persist(renderer,model,candidate,"failure",reason)
     }
 
-    @Synchronized fun cancelPending(reason:String) { cancelLocked() }
+    @Synchronized fun cancelPending(reason:String) {
+        if (active != null) DlnaDiagnosticLog.record("Adaptive attempt cancelled: " + reason)
+        cancelLocked()
+    }
 
     private fun stallTimer(attempt:Attempt) {
         schedule(STALL_MS) {
