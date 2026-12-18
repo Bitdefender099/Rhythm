@@ -120,8 +120,8 @@ internal object DlnaAdaptiveLearning {
         } else stallTimer(a)
     }
 
-    @Synchronized fun onTransportStateObserved(state:String) {
-        val a=active ?: return
+    @Synchronized fun onTransportStateObserved(state:String): Boolean {
+        val a=active ?: return false
         a.state=state.trim().uppercase()
         if (a.state in setOf("STOPPED", "NO_MEDIA_PRESENT") && !a.get &&
             SystemClock.elapsedRealtime() - a.start >= STOPPED_WITHOUT_GET_GRACE_MS) {
@@ -134,6 +134,7 @@ internal object DlnaAdaptiveLearning {
         } else if(a.state=="PLAYING" && a.established) {
             finish("stream_established","AVTransport PLAYING with post-DSP PCM")
         }
+        return active === a
     }
 
     @Synchronized fun onHttpStreamClosed(reason:String) {
