@@ -315,8 +315,10 @@ object DlnaClient {
                         if (!state.isNullOrBlank()) {
                             DlnaAdaptiveLearning.onTransportStateObserved(state)
                             DlnaDiagnosticLog.record("AVTransport observed state=$state for ${renderer.friendlyName}")
-                            if (state.equals("PLAYING", true) || state.equals("STOPPED", true) ||
-                                state.equals("NO_MEDIA_PRESENT", true)) return@launch
+                            // Keep polling after STOPPED/NO_MEDIA_PRESENT: Sony BDV can
+                            // briefly report STOPPED during URI probing. AdaptiveLearning
+                            // classifies it only after the no-GET grace window.
+                            if (state.equals("PLAYING", true)) return@launch
                         }
                     }
                 }
