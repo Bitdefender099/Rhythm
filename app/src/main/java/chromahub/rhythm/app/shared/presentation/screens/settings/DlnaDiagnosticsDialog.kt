@@ -151,7 +151,7 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
                                 Text(device.location.host, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                                 device.capabilityProfile?.let { profile ->
                                     Text(
-                                        "WAV/LPCM=${profile.supportsPcmWav ?: "نامشخص"} · MP3=${profile.supportsMp3 ?: "نامشخص"} · AAC=${profile.supportsAac ?: "نامشخص"}",
+                                        "PCM انتخاب‌شده: ${profile.preferredImplementedFormat}",
                                         style = androidx.compose.material3.MaterialTheme.typography.labelSmall
                                     )
                                 }
@@ -159,7 +159,7 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
                         }
                     }
                 }
-                Text("استریم WAV زنده از صدای پردازش‌شدهٔ Rhythm است؛ برای دریافت صدا، یک آهنگ را در برنامه پخش کنید.")
+                Text("استریم PCM زنده از خروجی پردازش‌شدهٔ Rhythm (پس از EQ و DSP) است؛ برای دریافت صدا، پخش موسیقی را در برنامه ادامه دهید. قالب خروجی بر اساس قابلیت اعلام‌شدهٔ گیرنده انتخاب می‌شود.")
             }
         },
         confirmButton = {
