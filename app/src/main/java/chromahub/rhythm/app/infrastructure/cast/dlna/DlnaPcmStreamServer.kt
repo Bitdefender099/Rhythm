@@ -87,6 +87,7 @@ object DlnaPcmStreamServer {
             activeFifoBridge?.abort("adaptive DLNA output profile changed")
             activeFifoBridge = null
             runCatching { previous.close() }
+            RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
             DlnaDiagnosticLog.record("Closed previous HTTP stream before applying a new adaptive output profile")
         }
         val fields = protocolInfo.split(':', limit = 4)
