@@ -18,6 +18,10 @@ internal object DlnaAdaptiveLearning {
     const val CHUNKED = "http-chunked"
     private const val PREFS = "rhythm_dlna_adaptive_learning_v2"
     private const val NO_GET_MS = 20_000L
+    // Sony BDV can report STOPPED before the no-GET timeout expires. Treat a
+    // stable STOPPED state after two AVTransport polls as a failed probe so
+    // adaptive negotiation advances without waiting for a manual Stop.
+    private const val STOPPED_WITHOUT_GET_GRACE_MS = 2_500L
     private const val STALL_MS = 12_000L
     private const val MIN_BYTES = 128 * 1024L
     private const val MIN_DURATION_MS = 3_000L
@@ -119,10 +123,17 @@ internal object DlnaAdaptiveLearning {
     @Synchronized fun onTransportStateObserved(state:String) {
         val a=active ?: return
         a.state=state.trim().uppercase()
-        if(a.state in setOf("STOPPED","NO_MEDIA_PRESENT","PAUSED_PLAYBACK") && a.get && a.bytes>0)
+        if (a.state in setOf("STOPPED", "NO_MEDIA_PRESENT") && !a.get &&
+            SystemClock.elapsedRealtime() - a.start >= STOPPED_WITHOUT_GET_GRACE_MS) {
+            finish(
+                "silent_failure",
+                "AVTransport state=" + a.state + " before HTTP GET; renderer rejected or abandoned the resource"
+            )
+        } else if(a.state in setOf("STOPPED","NO_MEDIA_PRESENT","PAUSED_PLAYBACK") && a.get && a.bytes>0) {
             finish("silent_failure","AVTransport state="+a.state+" during PCM stream")
-        else if(a.state=="PLAYING" && a.established)
+        } else if(a.state=="PLAYING" && a.established) {
             finish("stream_established","AVTransport PLAYING with post-DSP PCM")
+        }
     }
 
     @Synchronized fun onHttpStreamClosed(reason:String) {
