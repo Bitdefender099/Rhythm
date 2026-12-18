@@ -81,9 +81,6 @@ class RhythmAudioSinkCoordinator(
     @Volatile private var requestedVolume: Float = 1f
     @Volatile private var networkMuted: Boolean = false
 
-    /** Format of the PCM buffers handed to AudioSink after Media3's processor chain. */
-    @Volatile private var dlnaCaptureFormat: Format? = null
-
     @Volatile
     var telemetry: AudioPipelineTelemetry = AudioPipelineTelemetry()
         private set
@@ -109,8 +106,6 @@ class RhythmAudioSinkCoordinator(
         usingFallback = false
         try {
             primarySink.configure(audioSinkConfig)
-            dlnaCaptureFormat = inputFormat
-            DlnaPcmStreamServer.onSinkConfigured(inputFormat)
             publishTelemetry(inputFormat, fallback = false)
         } catch (e: AudioSink.ConfigurationException) {
             val fb = fallbackSink
@@ -118,8 +113,6 @@ class RhythmAudioSinkCoordinator(
                 Log.w(TAG, "Primary AudioSink rejected format (${inputFormat.sampleRate}Hz enc=${inputFormat.pcmEncoding}), falling back safely", e)
                 usingFallback = true
                 fb.configure(audioSinkConfig)
-                dlnaCaptureFormat = inputFormat
-                DlnaPcmStreamServer.onSinkConfigured(inputFormat)
                 publishTelemetry(inputFormat, fallback = true)
             } else {
                 throw e
@@ -178,31 +171,8 @@ class RhythmAudioSinkCoordinator(
 
     override fun handleDiscontinuity() = delegate().handleDiscontinuity()
 
-    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-        val sink = delegate()
-        val startPosition = buffer.position()
-        val handled = sink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
-        // AudioSink may partially consume a buffer and return false. Capture only the exact
-        // byte range whose position advanced into the selected sink; never duplicate data on
-        // retry and never tap the source before the Media3 DSP/Sonic processor chain.
-        val consumedBytes = (buffer.position() - startPosition).coerceAtLeast(0)
-        val format = dlnaCaptureFormat
-        if (consumedBytes > 0 && format != null &&
-            format.pcmEncoding in setOf(
-                C.ENCODING_PCM_8BIT,
-                C.ENCODING_PCM_16BIT,
-                C.ENCODING_PCM_24BIT,
-                C.ENCODING_PCM_32BIT,
-                C.ENCODING_PCM_FLOAT
-            )
-        ) {
-            val captured = buffer.duplicate()
-            captured.position(startPosition)
-            captured.limit(startPosition + consumedBytes)
-            DlnaPcmStreamServer.capturePostDsp(captured.slice(), format)
-        }
-        return handled
-    }
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean =
+        delegate().handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
 
     override fun playToEndOfStream() = delegate().playToEndOfStream()
 
@@ -302,7 +272,6 @@ class RhythmAudioSinkCoordinator(
     override fun reset() {
         primarySink.reset()
         fallbackSink?.reset()
-        dlnaCaptureFormat = null
         usingFallback = false
     }
 
