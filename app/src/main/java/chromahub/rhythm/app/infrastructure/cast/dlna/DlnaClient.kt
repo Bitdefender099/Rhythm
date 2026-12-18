@@ -179,7 +179,8 @@ object DlnaClient {
         artist: String = "",
         album: String = "",
         trackNumber: Int? = null,
-        allowAdaptiveFallback: Boolean = true
+        allowAdaptiveFallback: Boolean = true,
+        adaptiveRetryCount: Int = 0
     ): Unit = withContext(Dispatchers.IO) {
         require(mediaUrl.startsWith("http://") || mediaUrl.startsWith("https://")) {
             "Media URL must be HTTP(S)"
@@ -266,10 +267,18 @@ object DlnaClient {
                 CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                     val outcome = adaptiveOutcome.await()
                     if (outcome in setOf("silent_failure", "stall", "disconnect", "failure")) {
+                        val retryLimit = minOf(3, (adaptiveCandidates.size - 1).coerceAtLeast(0))
                         val fallback = DlnaAdaptiveLearning.knownStableFallback(rendererKey, adaptiveCandidates, candidate)
-                        if (fallback != null) {
-                            DlnaDiagnosticLog.record("Automatic adaptive rollback: outcome=$outcome; retrying known-stable " +
-                                fallback.format + "/" + fallback.sampleRate + "Hz/" + fallback.transferMethod)
+                        if (adaptiveRetryCount < retryLimit) {
+                            DlnaDiagnosticLog.record(
+                                if (fallback != null) {
+                                    "Automatic adaptive rollback: outcome=" + outcome + "; retrying known-stable " +
+                                        fallback.format + "/" + fallback.sampleRate + "Hz/" + fallback.transferMethod
+                                } else {
+                                    "Automatic adaptive exploration: outcome=" + outcome + "; advancing to next untested advertised candidate (" +
+                                        (adaptiveRetryCount + 1) + "/" + retryLimit + ")"
+                                }
+                            )
                             try {
                                 play(
                                     renderer = renderer,
@@ -279,13 +288,16 @@ object DlnaClient {
                                     artist = artist,
                                     album = album,
                                     trackNumber = trackNumber,
-                                    allowAdaptiveFallback = false
+                                    allowAdaptiveFallback = true,
+                                    adaptiveRetryCount = adaptiveRetryCount + 1
                                 )
                             } catch (fallbackError: Exception) {
-                                DlnaDiagnosticLog.record("Automatic adaptive fallback command failed", fallbackError)
+                                DlnaDiagnosticLog.record("Automatic adaptive retry command failed", fallbackError)
                             }
                         } else {
-                            DlnaDiagnosticLog.record("Adaptive attempt failed without a previously verified fallback; next Play will explore another advertised candidate")
+                            DlnaDiagnosticLog.record(
+                                "Adaptive retries exhausted: outcome=" + outcome + "; tried up to " + (adaptiveRetryCount + 1) + " advertised candidates"
+                            )
                         }
                     }
                 }
@@ -311,26 +323,36 @@ object DlnaClient {
             }
         } catch (error: Exception) {
             DlnaAdaptiveLearning.recordFailure(rendererKey, modelKey, candidate, "AVTransport command failed: ${error.message}")
-            if (allowAdaptiveFallback && error !is kotlinx.coroutines.CancellationException) {
+            val retryLimit = minOf(3, (adaptiveCandidates.size - 1).coerceAtLeast(0))
+            if (allowAdaptiveFallback &&
+                error !is kotlinx.coroutines.CancellationException &&
+                adaptiveRetryCount < retryLimit
+            ) {
                 val fallback = DlnaAdaptiveLearning.knownStableFallback(rendererKey, adaptiveCandidates, candidate)
-                if (fallback != null) {
-                    DlnaDiagnosticLog.record("Automatic adaptive rollback after AVTransport command failure; retrying known-stable " +
-                        fallback.format + "/" + fallback.sampleRate + "Hz/" + fallback.transferMethod)
-                    try {
-                        return@withContext play(
-                            renderer = renderer,
-                            mediaUrl = mediaUrl,
-                            title = title,
-                            mimeType = mimeType,
-                            artist = artist,
-                            album = album,
-                            trackNumber = trackNumber,
-                            allowAdaptiveFallback = false
-                        )
-                    } catch (fallbackError: Exception) {
-                        DlnaDiagnosticLog.record("Automatic adaptive fallback command failed", fallbackError)
-                        throw fallbackError
+                DlnaDiagnosticLog.record(
+                    if (fallback != null) {
+                        "Automatic adaptive rollback after AVTransport command failure; retrying known-stable " +
+                            fallback.format + "/" + fallback.sampleRate + "Hz/" + fallback.transferMethod
+                    } else {
+                        "Automatic adaptive exploration after AVTransport command failure; advancing to next untested advertised candidate (" +
+                            (adaptiveRetryCount + 1) + "/" + retryLimit + ")"
                     }
+                )
+                try {
+                    return@withContext play(
+                        renderer = renderer,
+                        mediaUrl = mediaUrl,
+                        title = title,
+                        mimeType = mimeType,
+                        artist = artist,
+                        album = album,
+                        trackNumber = trackNumber,
+                        allowAdaptiveFallback = true,
+                        adaptiveRetryCount = adaptiveRetryCount + 1
+                    )
+                } catch (fallbackError: Exception) {
+                    DlnaDiagnosticLog.record("Automatic adaptive retry command failed", fallbackError)
+                    throw fallbackError
                 }
             }
             throw error
