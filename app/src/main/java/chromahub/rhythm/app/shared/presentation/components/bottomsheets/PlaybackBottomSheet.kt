@@ -1842,7 +1842,7 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                                             trackNumber = currentSong?.trackNumber
                                         )
                                         streaming = true
-                                        status = "Playing on ${renderer.friendlyName}"
+                                        status = "Play command sent to ${renderer.friendlyName}; waiting for audio stream…"
                                     } catch (error: Throwable) {
                                         withContext(Dispatchers.IO) { DlnaPcmStreamServer.stop() }
                                         status = error.message ?: "Could not start playback"
