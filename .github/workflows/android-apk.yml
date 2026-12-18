@@ -38,8 +38,8 @@ jobs:
           SIGNING_BUNDLE_BASE64: ${{ secrets.SIGNING_BUNDLE_BASE64 }}
         run: |
           if [ -z "$SIGNING_BUNDLE_BASE64" ]; then
-            echo "::notice::No release signing bundle configured; Gradle will use its CI debug signing fallback."
-            exit 0
+            echo "::error::SIGNING_BUNDLE_BASE64 is required for a distributable release APK."
+            exit 1
           fi
           mkdir -p .config
           printf '%s' "$SIGNING_BUNDLE_BASE64" | base64 --decode > /tmp/rhythm-signing-bundle.zip
@@ -63,7 +63,12 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
           "$ZIPALIGN" -c -v 4 "$APK"
-          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          SIGNER_INFO="$("$APKSIGNER" verify --verbose --print-certs "$APK" 2>&1)"
+          printf '%s\\n' "$SIGNER_INFO"
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] && grep -q 'certificate DN:.*CN=Android Debug' <<< "$SIGNER_INFO"; then
+            echo "::error::Refusing to publish an APK signed with the Android debug certificate."
+            exit 1
+          fi
           "$AAPT" dump badging "$APK" | sed -n '1,5p'
           unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/'
           if unzip -Z1 "$APK" | grep -Eq '^lib/(armeabi-v7a|x86|x86_64)/'; then
@@ -80,6 +85,7 @@ jobs:
             echo "- ABI: arm64-v8a only"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload APK artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: Rhythm-GitHub-Release-APK
