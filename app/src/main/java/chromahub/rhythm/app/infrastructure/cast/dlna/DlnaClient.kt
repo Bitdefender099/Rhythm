@@ -313,12 +313,13 @@ object DlnaClient {
                             getTransportInfo.invokeAsync(mapOf("InstanceID" to "0"))["CurrentTransportState"]
                         }.getOrNull()
                         if (!state.isNullOrBlank()) {
-                            DlnaAdaptiveLearning.onTransportStateObserved(state)
+                            val stillMonitoring = DlnaAdaptiveLearning.onTransportStateObserved(state)
                             DlnaDiagnosticLog.record("AVTransport observed state=$state for ${renderer.friendlyName}")
                             // Keep polling after STOPPED/NO_MEDIA_PRESENT: Sony BDV can
                             // briefly report STOPPED during URI probing. AdaptiveLearning
-                            // classifies it only after the no-GET grace window.
-                            if (state.equals("PLAYING", true)) return@launch
+                            // classifies it only after the no-GET grace window. Stop this
+                            // poller as soon as the attempt is completed or replaced.
+                            if (!stillMonitoring || state.equals("PLAYING", true)) return@launch
                         }
                     }
                 }
