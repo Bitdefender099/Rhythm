@@ -56,7 +56,7 @@ internal object DlnaAdaptiveLearning {
         val first=ranked.first()
         val proven=ranked.filter { it.second.successes>0 &&
             it.second.successes>it.second.failures+it.second.stalls+it.second.disconnects+it.second.silent }
-        val firstIsUnreliable = first.second.attempts >= 2 &&
+        val firstIsUnreliable = first.second.attempts >= 1 &&
             first.second.successes <= first.second.failures + first.second.stalls + first.second.disconnects + first.second.silent
         if (firstIsUnreliable) {
             val stable=proven.maxWithOrNull(compareBy<Triple<Candidate,Stats,Int>>{it.second.score}
@@ -141,7 +141,18 @@ internal object DlnaAdaptiveLearning {
 
     @Synchronized fun cancelPending(reason:String) {
         val attempt = active
-        if (attempt != null) DlnaDiagnosticLog.record("Adaptive attempt cancelled: " + reason)
+        if (attempt != null) {
+            // Persist failed probes so the next selection can explore another advertised tuple.
+            val outcome = when {
+                attempt.established -> "stream_established"
+                !attempt.get -> "silent_failure"
+                attempt.bytes < MIN_BYTES -> "stall"
+                else -> "disconnect"
+            }
+            persist(attempt.renderer, attempt.model, attempt.candidate, outcome,
+                reason + "; bytes=" + attempt.bytes + "; get=" + attempt.get)
+            DlnaDiagnosticLog.record("Adaptive attempt cancelled: " + reason + "; recorded=" + outcome)
+        }
         cancelLocked()
         attempt?.completion?.complete("cancelled")
     }
