@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /**
  * Live, bounded PCM bridge from Media3's post-processor AudioSink to a DLNA HTTP resource.
@@ -418,8 +419,7 @@ object DlnaPcmStreamServer {
         }
     }
 
-    private fun toPcm16(value: Float): Short =
-        (value.coerceIn(-1f, 1f) * if (value < 0f) 32768f else 32767f).toInt().toShort()
+    private fun toPcm16(value: Float): Short = DlnaPcm16Quantizer.quantize(value)
 
     private fun streamUrl(context: Context): String {
         val address = runCatching {
@@ -539,10 +539,10 @@ object DlnaPcmStreamServer {
                 }
                 ownsStream = true
                 rawQueue.clear()
+                // The PCM worker exclusively owns interpolation state. Bump the generation
+                // here and let that worker reset its phase/frame history before the next chunk;
+                // touching those fields from this HTTP thread would race conversion.
                 resamplerGeneration.incrementAndGet()
-                resamplePosition = 0.0
-                hasPreviousFrame = false
-                resamplerFormatKey = null
                 val cacheDirectory = requireNotNull(appContext?.cacheDir) {
                     "Application cache directory unavailable for DLNA FIFO"
                 }
