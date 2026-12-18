@@ -173,7 +173,6 @@ object DlnaPcmStreamServer {
         negotiatedStreamRate = null
         transferMethod = DlnaAdaptiveLearning.CLOSE_DELIMITED
         responseContentFeatures = null
-        RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
         appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
         activeFifoBridge?.abort("DLNA server lifecycle reset")
         activeFifoBridge = null
@@ -555,6 +554,8 @@ object DlnaPcmStreamServer {
                 activeFifoBridge = fifo
                 DlnaAdaptiveLearning.onHttpGetOpened()
                 clientStreaming.set(true)
+                // Mute only after the renderer opens a real GET, not during discovery or HEAD.
+                RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
                 DlnaDiagnosticLog.record(
                     "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=200 OK; range=${range ?: "none"} (ignored for live stream); ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType; ringBuffer=${fifoBufferCapacityBytes}B; FIFO=ready"
                 )
@@ -608,6 +609,7 @@ object DlnaPcmStreamServer {
                     }
                     if (shouldClosePipe) {
                         ownedPipe?.abort("HTTP client disconnected")
+                        RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
                         DlnaAdaptiveLearning.onHttpStreamClosed(streamCloseReason)
                     }
                 }
