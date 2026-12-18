@@ -87,7 +87,7 @@ class RhythmAudioSinkCoordinator(
 
     init {
         activeSinks.add(this)
-        if (DlnaPcmStreamServer.isActive) applyNetworkMute(true)
+        if (dlnaOutputEnabled.get()) applyNetworkMute(true)
     }
 
     private fun applyNetworkMute(enabled: Boolean) {
@@ -259,10 +259,9 @@ class RhythmAudioSinkCoordinator(
 
     override fun setVolume(volume: Float) {
         requestedVolume = volume
-        val applied = if (DlnaPcmStreamServer.isActive) 0f else volume
+        val applied = if (networkMuted) 0f else volume
         primarySink.setVolume(applied)
         fallbackSink?.setVolume(applied)
-        networkMuted = DlnaPcmStreamServer.isActive
     }
 
     override fun flush() {
