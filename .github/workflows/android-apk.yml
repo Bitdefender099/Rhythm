@@ -93,7 +93,9 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish downloadable prerelease
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: >
+          github.event_name != 'pull_request' &&
+          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/adaptive-dlna-capability-negotiation')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
