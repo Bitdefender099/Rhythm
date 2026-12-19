@@ -47,6 +47,7 @@ object DlnaPcmStreamServer {
     @Volatile private var fifoBufferCapacityBytes = DlnaFifoBridge.DEFAULT_CAPACITY_BYTES
     private val rawQueue = ArrayBlockingQueue<RawPcmChunk>(QUEUE_DEPTH)
     @Volatile private var appContext: Context? = null
+    @Volatile private var boundedWavResource: DlnaBoundedWavResource? = null
     @Volatile private var server: ServerSocket? = null
     @Volatile private var serverThread: Thread? = null
     @Volatile private var pcmWorkerThread: Thread? = null
@@ -72,6 +73,22 @@ object DlnaPcmStreamServer {
     @Volatile private var previousRightSample = 0f
     @Volatile private var hasPreviousFrame = false
 
+    /** Publish only a fully materialized post-DSP PCM track; null keeps the live fallback. */
+    @Synchronized
+    fun publishBoundedWav(finalizedPcm16Stereo: ByteArray, sampleRate: Int): Boolean {
+        val resource = DlnaBoundedWavResource.create(finalizedPcm16Stereo, sampleRate)
+        boundedWavResource = resource
+        DlnaDiagnosticLog.record(
+            if (resource != null) "Finite post-DSP WAV published: bytes=${resource.contentLength}; rate=$sampleRate"
+            else "Finite post-DSP WAV rejected by size/format guard; retaining live stream"
+        )
+        return resource != null
+    }
+
+    @Synchronized
+    fun clearBoundedWav() { boundedWavResource = null }
+
+    val hasBoundedWavResource: Boolean get() = boundedWavResource != null
     val isActive: Boolean get() = active.get()
     val formatDescription: String get() = lastFormat
 
@@ -490,6 +507,42 @@ object DlnaPcmStreamServer {
                 if (method != "GET" && method != "HEAD") {
                     output.write("HTTP/1.1 405 Method Not Allowed\r\nAllow: GET, HEAD\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
                     output.flush()
+                    return
+                }
+                val bounded = if (!outputIsL16) boundedWavResource else null
+                if (bounded != null) {
+                    val requestedRange = requestHeaders["range"]
+                    val parsedRange = requestedRange?.let {
+                        DlnaBoundedWavResource.parseRange(it, bounded.contentLength)
+                    }
+                    val rangeInvalid = requestedRange != null && parsedRange == null
+                    val start = parsedRange?.start ?: 0L
+                    val endExclusive = parsedRange?.endExclusive ?: bounded.contentLength
+                    val partial = parsedRange != null
+                    val status = when {
+                        rangeInvalid -> "416 Range Not Satisfiable"
+                        partial -> "206 Partial Content"
+                        else -> "200 OK"
+                    }
+                    val headers = buildString {
+                        append("HTTP/1.1 $status\r\n")
+                        append("Content-Type: audio/wav\r\n")
+                        append("Content-Length: ${if (rangeInvalid) 0 else endExclusive - start}\r\n")
+                        append("Accept-Ranges: bytes\r\n")
+                        if (rangeInvalid) append("Content-Range: bytes */${bounded.contentLength}\r\n")
+                        else if (partial) append("Content-Range: bytes $start-${endExclusive - 1}/${bounded.contentLength}\r\n")
+                        append("transferMode.dlna.org: Streaming\r\n")
+                        if (requestHeaders["getcontentfeatures.dlna.org"] == "1") {
+                            responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
+                        }
+                        append("Connection: close\r\n\r\n")
+                    }
+                    output.write(headers.toByteArray(Charsets.US_ASCII))
+                    if (method == "GET" && !rangeInvalid) output.write(bounded.read(start, endExclusive))
+                    output.flush()
+                    DlnaDiagnosticLog.record(
+                        "Finite WAV HTTP $method answered: status=$status; length=${if (rangeInvalid) 0 else endExclusive-start}; total=${bounded.contentLength}"
+                    )
                     return
                 }
                 val rate = streamRate
