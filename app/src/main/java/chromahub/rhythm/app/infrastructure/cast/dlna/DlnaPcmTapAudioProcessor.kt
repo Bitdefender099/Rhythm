@@ -14,7 +14,9 @@ import java.nio.ByteOrder
  * When DLNA is active it makes a bounded, non-blocking copy for the network worker;
  * normal local playback receives the original buffer unchanged.
  */
-class DlnaPcmTapAudioProcessor : AudioProcessor {
+class DlnaPcmTapAudioProcessor(
+    private val captureBoundedWav: Boolean = false
+) : AudioProcessor {
     private var inputFormat: AudioProcessor.AudioFormat = AudioProcessor.AudioFormat.NOT_SET
     private var pcmFormat: Format? = null
     private var outputBuffer: ByteBuffer = AudioProcessor.EMPTY_BUFFER
@@ -36,10 +38,9 @@ class DlnaPcmTapAudioProcessor : AudioProcessor {
     override fun queueInput(inputBuffer: ByteBuffer) {
         val format = pcmFormat
         if (DlnaPcmStreamServer.isActive && format != null && inputBuffer.hasRemaining()) {
-            DlnaPcmStreamServer.capturePostDsp(
-                inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN),
-                format
-            )
+            val postDsp = inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+            if (captureBoundedWav) DlnaBoundedPcmCapture.appendPostDsp(postDsp.duplicate(), format)
+            DlnaPcmStreamServer.capturePostDsp(postDsp, format)
         }
         // Forward a zero-copy slice and consume the input view as required by Media3's
         // AudioProcessor contract. The downstream processor advances the shared storage view.

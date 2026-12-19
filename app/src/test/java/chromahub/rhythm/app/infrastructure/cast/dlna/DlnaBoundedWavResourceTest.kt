@@ -4,10 +4,14 @@
  */
 package chromahub.rhythm.app.infrastructure.cast.dlna
 
+import androidx.media3.common.C
+import androidx.media3.common.Format
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -49,5 +53,58 @@ class DlnaBoundedWavResourceTest {
         assertNull(DlnaBoundedWavResource.create(ByteArray(5), 48_000))
         assertNull(DlnaBoundedWavResource.create(ByteArray(8), 48_000, maxPcmBytes = 4))
         assertNull(DlnaBoundedWavResource.create(ByteArray(8), 96_000))
+    }
+
+    private fun pcmFormat(rate: Int = 48_000) = Format.Builder()
+        .setSampleRate(rate).setChannelCount(2).setPcmEncoding(C.ENCODING_PCM_16BIT).build()
+
+    @Test fun emptyOrIncompleteCaptureKeepsLiveFallbackWithoutPublishing() {
+        var published = 0
+        var fallback = 0
+        val capture = DlnaBoundedPcmCollector(
+            publish = { _, _ -> published++; true },
+            fallback = { fallback++ }
+        )
+        capture.begin()
+        assertFalse(capture.complete())
+        capture.begin()
+        assertTrue(capture.append(ByteBuffer.wrap(byteArrayOf(1, 2, 3, 4)), pcmFormat()))
+        capture.cancel()
+        assertFalse(capture.complete())
+        assertEquals(0, published)
+        assertTrue(fallback >= 2)
+    }
+
+    @Test fun completedBoundedCapturePublishesOnlyCompletePcm() {
+        var published: ByteArray? = null
+        var publishedRate = 0
+        var fallback = 0
+        val capture = DlnaBoundedPcmCollector(
+            maxBytes = 8,
+            publish = { bytes, rate -> published = bytes; publishedRate = rate; true },
+            fallback = { fallback++ }
+        )
+        capture.begin()
+        assertTrue(capture.append(ByteBuffer.wrap(byteArrayOf(1, 2, 3, 4)), pcmFormat()))
+        assertTrue(capture.append(ByteBuffer.wrap(byteArrayOf(5, 6, 7, 8)), pcmFormat()))
+        assertTrue(capture.complete())
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8), published)
+        assertEquals(48_000, publishedRate)
+        assertEquals(1, fallback)
+    }
+
+    @Test fun overflowOrFormatChangeFallsBackWithoutPublishing() {
+        var published = 0
+        var fallback = 0
+        val capture = DlnaBoundedPcmCollector(
+            maxBytes = 4,
+            publish = { _, _ -> published++; true },
+            fallback = { fallback++ }
+        )
+        capture.begin()
+        assertFalse(capture.append(ByteBuffer.wrap(ByteArray(8)), pcmFormat()))
+        assertFalse(capture.complete())
+        assertEquals(0, published)
+        assertTrue(fallback >= 2)
     }
 }

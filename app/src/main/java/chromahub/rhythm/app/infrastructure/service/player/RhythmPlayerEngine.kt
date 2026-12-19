@@ -38,6 +38,8 @@ import chromahub.rhythm.app.infrastructure.audio.RhythmMonoAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.StreamHealthTracker
 import chromahub.rhythm.app.infrastructure.audio.dsp.AudioPipelineTelemetry
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmTapAudioProcessor
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaBoundedPcmCapture
 import chromahub.rhythm.app.infrastructure.audio.dsp.RhythmAudioSinkCoordinator
 import chromahub.rhythm.app.infrastructure.audio.dsp.SampleRateCapAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.dsp.SurroundDownmixAudioProcessor
@@ -242,6 +244,20 @@ class RhythmPlayerEngine(
 
     // Listener attached to the active master player (playerA) for audio focus management
     private val masterPlayerListener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (DlnaPcmStreamServer.isActive && mediaItem != null) {
+                DlnaBoundedPcmCapture.beginTrack()
+            } else {
+                DlnaBoundedPcmCapture.cancelTrack()
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) {
+                DlnaBoundedPcmCapture.completeTrack()
+            }
+        }
+
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             _playWhenReadyFlow.value = playWhenReady
             if (::playerA.isInitialized) {
@@ -409,8 +425,8 @@ class RhythmPlayerEngine(
         applyReplayGainSettingsOnProcessor(aReplayGain, appSettings.replayGain.value)
         applyReplayGainSettingsOnProcessor(bReplayGain, appSettings.replayGain.value)
 
-        playerA = buildPlayer(handleAudioFocus = false, bassProcessor = aBass, spatialProcessor = aSpatial, monoProcessor = aMono, replayGainProcessor = aReplayGain, viperProcessor = aViper, parametricEqProcessor = aPeq, downmixProcessor = aDownmix, sampleRateCapProcessor = aRateCap, deckEqProcessor = aDeckEq, hapticsTapProcessor = aHapticsTap)
-        playerB = buildPlayer(handleAudioFocus = false, bassProcessor = bBass, spatialProcessor = bSpatial, monoProcessor = bMono, replayGainProcessor = bReplayGain, viperProcessor = bViper, parametricEqProcessor = bPeq, downmixProcessor = bDownmix, sampleRateCapProcessor = bRateCap, deckEqProcessor = bDeckEq, hapticsTapProcessor = bHapticsTap)
+        playerA = buildPlayer(handleAudioFocus = false, bassProcessor = aBass, spatialProcessor = aSpatial, monoProcessor = aMono, replayGainProcessor = aReplayGain, viperProcessor = aViper, parametricEqProcessor = aPeq, downmixProcessor = aDownmix, sampleRateCapProcessor = aRateCap, deckEqProcessor = aDeckEq, hapticsTapProcessor = aHapticsTap, captureBoundedWav = true)
+        playerB = buildPlayer(handleAudioFocus = false, bassProcessor = bBass, spatialProcessor = bSpatial, monoProcessor = bMono, replayGainProcessor = bReplayGain, viperProcessor = bViper, parametricEqProcessor = bPeq, downmixProcessor = bDownmix, sampleRateCapProcessor = bRateCap, deckEqProcessor = bDeckEq, hapticsTapProcessor = bHapticsTap, captureBoundedWav = false)
 
         val initVolume = if (appSettings.useSystemVolume.value) 1.0f else appSettings.appVolume.value
         userVolume = initVolume
@@ -530,7 +546,8 @@ class RhythmPlayerEngine(
         downmixProcessor: SurroundDownmixAudioProcessor? = null,
         sampleRateCapProcessor: SampleRateCapAudioProcessor? = null,
         deckEqProcessor: DeckEqAudioProcessor? = null,
-        hapticsTapProcessor: MusicHapticsTapProcessor? = null
+        hapticsTapProcessor: MusicHapticsTapProcessor? = null,
+        captureBoundedWav: Boolean = false
     ): ExoPlayer {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 30_000, 1_500, 2_500)
@@ -581,7 +598,7 @@ class RhythmPlayerEngine(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): androidx.media3.exoplayer.audio.AudioSink? {
-                val dlnaPcmTapProcessor = DlnaPcmTapAudioProcessor()
+                val dlnaPcmTapProcessor = DlnaPcmTapAudioProcessor(captureBoundedWav)
                 val processors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
                 if (downmixProcessor != null) {
                     processors.add(downmixProcessor)
