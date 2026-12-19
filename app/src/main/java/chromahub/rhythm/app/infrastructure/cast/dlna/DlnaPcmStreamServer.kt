@@ -511,6 +511,9 @@ object DlnaPcmStreamServer {
                     if (wantsContentFeatures) {
                         contentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
                     }
+                    // The live entity has no finite byte length or random-access support.
+                    // Explicitly tell renderers not to issue byte-range requests for this resource.
+                    append("Accept-Ranges: none\r\n")
                     append("Cache-Control: no-cache\r\n")
                     append("Connection: close\r\n\r\n")
                 }
@@ -621,7 +624,9 @@ object DlnaPcmStreamServer {
     private fun wavHeader(rate: Int): ByteArray {
         val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
         header.put("RIFF".toByteArray(Charsets.US_ASCII))
-        header.putInt(Int.MAX_VALUE - 8)
+        // 0xFFFFFFFF is the conventional unknown-size marker for a streaming RIFF/WAV body.
+        // Do not advertise a fabricated ~2 GiB file length for this unbounded live stream.
+        header.putInt(-1)
         header.put("WAVE".toByteArray(Charsets.US_ASCII))
         header.put("fmt ".toByteArray(Charsets.US_ASCII))
         header.putInt(16)
@@ -632,7 +637,7 @@ object DlnaPcmStreamServer {
         header.putShort(4)
         header.putShort(16)
         header.put("data".toByteArray(Charsets.US_ASCII))
-        header.putInt(Int.MAX_VALUE - 44)
+        header.putInt(-1)
         return header.array()
     }
 }
