@@ -4,22 +4,27 @@
  */
 package chromahub.rhythm.app.infrastructure.cast.dlna
 
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.audio.BaseAudioProcessor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Transparent tee placed at the very end of Media3's AudioProcessorChain.
- * It copies the final post-DSP/post-Sonic PCM into the DLNA bridge while
- * passing the exact same PCM bytes downstream to the normal AudioSink.
+ * Zero-copy tee at the end of Media3's processor chain, after Rhythm DSP and Sonic.
+ * When DLNA is active it makes a bounded, non-blocking copy for the network worker;
+ * normal local playback receives the original buffer unchanged.
  */
-class DlnaPcmTapAudioProcessor : BaseAudioProcessor() {
-    @Volatile
+class DlnaPcmTapAudioProcessor(
+    private val captureBoundedWav: Boolean = false
+) : AudioProcessor {
+    private var inputFormat: AudioProcessor.AudioFormat = AudioProcessor.AudioFormat.NOT_SET
     private var pcmFormat: Format? = null
+    private var outputBuffer: ByteBuffer = AudioProcessor.EMPTY_BUFFER
+    private var inputEnded = false
 
-    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+    override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        inputFormat = inputAudioFormat
         pcmFormat = Format.Builder()
             .setSampleRate(inputAudioFormat.sampleRate)
             .setChannelCount(inputAudioFormat.channelCount)
@@ -29,23 +34,46 @@ class DlnaPcmTapAudioProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
+    override fun isActive(): Boolean = inputFormat != AudioProcessor.AudioFormat.NOT_SET
+
     override fun queueInput(inputBuffer: ByteBuffer) {
         val format = pcmFormat
         if (DlnaPcmStreamServer.isActive && format != null && inputBuffer.hasRemaining()) {
-            DlnaPcmStreamServer.capture(
-                inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN),
-                format
-            )
+            val postDsp = inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+            if (captureBoundedWav) DlnaBoundedPcmCapture.appendPostDsp(postDsp.duplicate(), format)
+            DlnaPcmStreamServer.capturePostDsp(postDsp, format)
         }
-
-        val output = replaceOutputBuffer(inputBuffer.remaining())
-        output.put(inputBuffer)
-        output.flip()
+        // Forward a zero-copy slice and consume the input view as required by Media3's
+        // AudioProcessor contract. The downstream processor advances the shared storage view.
+        val output = inputBuffer.slice().order(inputBuffer.order())
+        inputBuffer.position(inputBuffer.limit())
+        outputBuffer = output
     }
 
-    override fun onFlush() = Unit
+    override fun getOutput(): ByteBuffer {
+        val output = outputBuffer
+        outputBuffer = AudioProcessor.EMPTY_BUFFER
+        return output
+    }
 
-    override fun onReset() {
+    override fun queueEndOfStream() {
+        inputEnded = true
+    }
+
+    override fun isEnded(): Boolean = inputEnded && !outputBuffer.hasRemaining()
+
+    override fun flush() {
+        outputBuffer = AudioProcessor.EMPTY_BUFFER
+        inputEnded = false
+    }
+
+    override fun flush(streamMetadata: AudioProcessor.StreamMetadata) {
+        flush()
+    }
+
+    override fun reset() {
+        flush()
+        inputFormat = AudioProcessor.AudioFormat.NOT_SET
         pcmFormat = null
     }
 }

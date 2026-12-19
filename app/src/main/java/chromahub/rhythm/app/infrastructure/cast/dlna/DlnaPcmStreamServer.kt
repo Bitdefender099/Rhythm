@@ -6,6 +6,7 @@ package chromahub.rhythm.app.infrastructure.cast.dlna
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import chromahub.rhythm.app.infrastructure.audio.dsp.RhythmAudioSinkCoordinator
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -20,55 +21,201 @@ import java.nio.ByteOrder
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.floor
 
 /**
- * Live, bounded PCM bridge from Media3's post-processor AudioSink to a DLNA HTTP WAV resource.
+ * Live, bounded PCM bridge from Media3's post-processor AudioSink to a DLNA HTTP resource.
  * Audio is tapped after the complete Rhythm processor chain (including Sonic), not re-read from
- * the source file. The LAN server emits 16-bit stereo little-endian WAV at <=48 kHz.
+ * the source file. The LAN server emits 16-bit stereo WAV or big-endian audio/L16 at <=48 kHz.
  */
 object DlnaPcmStreamServer {
     const val ACTION_OUTPUT_CHANGED = "chromahub.rhythm.app.action.DLNA_OUTPUT_CHANGED"
     private const val TAG = "Rhythm-DLNA-PCM"
     private const val PORT = 0
     private const val QUEUE_DEPTH = 64
+    private const val MAX_RAW_QUEUE_AGE_MS = 300L
+    private const val QUEUE_WARNING_AGE_MS = 120L
+    private const val QUEUE_WARNING_INTERVAL_MS = 5_000L
+    private const val SLOW_SOCKET_WRITE_MS = 100L
     private val active = AtomicBoolean(false)
     private val running = AtomicBoolean(false)
     private val clientStreaming = AtomicBoolean(false)
     private val firstPcmChunkLogged = AtomicBoolean(false)
-    private val queue = ArrayBlockingQueue<ByteArray>(QUEUE_DEPTH)
+    private data class RawPcmChunk(val bytes: ByteArray, val format: Format, val enqueuedAtMs: Long)
+    @Volatile private var activeFifoBridge: DlnaFifoBridge? = null
+    @Volatile private var fifoBufferCapacityBytes = DlnaFifoBridge.DEFAULT_CAPACITY_BYTES
+    private val rawQueue = ArrayBlockingQueue<RawPcmChunk>(QUEUE_DEPTH)
     @Volatile private var appContext: Context? = null
+    @Volatile private var boundedWavResource: DlnaBoundedWavResource? = null
     @Volatile private var server: ServerSocket? = null
     @Volatile private var serverThread: Thread? = null
+    @Volatile private var pcmWorkerThread: Thread? = null
+    @Volatile private var activeStreamClient: Socket? = null
+    @Volatile private var responseContentType = "audio/wav"
+    @Volatile private var outputIsL16 = false
+    @Volatile private var responseContentFeatures: String? = null
     @Volatile private var streamRate = 48_000
+    @Volatile private var negotiatedStreamRate: Int? = null
+    @Volatile private var transferMethod = DlnaAdaptiveLearning.CLOSE_DELIMITED
     @Volatile private var lastFormat = "unconfigured"
-    @Volatile private var droppedChunks = 0L
+    private val droppedChunks = AtomicLong(0L)
+    private val slowWriteEvents = AtomicLong(0L)
+    private val resamplerGeneration = AtomicLong(0L)
+    @Volatile private var appliedResamplerGeneration = 0L
+    @Volatile private var resamplerFormatKey: String? = null
+    @Volatile private var lastQueueWarningAtMs = 0L
+    @Volatile private var lastLoggedDroppedChunks = 0L
+    @Volatile private var lastSlowWriteWarningAtMs = 0L
     @Volatile private var lastUnsupportedEncoding = C.ENCODING_INVALID
-    private var resamplePosition = 0.0
+    @Volatile private var resamplePosition = 0.0
+    @Volatile private var previousLeftSample = 0f
+    @Volatile private var previousRightSample = 0f
+    @Volatile private var hasPreviousFrame = false
 
+    /** Publish only a fully materialized post-DSP PCM track; null keeps the live fallback. */
+    @Synchronized
+    fun publishBoundedWav(finalizedPcm16Stereo: ByteArray, sampleRate: Int): Boolean {
+        val resource = DlnaBoundedWavResource.create(finalizedPcm16Stereo, sampleRate)
+        boundedWavResource = resource
+        DlnaDiagnosticLog.record(
+            if (resource != null) "Finite post-DSP WAV published: bytes=${resource.contentLength}; rate=$sampleRate"
+            else "Finite post-DSP WAV rejected by size/format guard; retaining live stream"
+        )
+        return resource != null
+    }
+
+    @Synchronized
+    fun clearBoundedWav() { boundedWavResource = null }
+
+    val hasBoundedWavResource: Boolean get() = boundedWavResource != null
     val isActive: Boolean get() = active.get()
     val formatDescription: String get() = lastFormat
+
+    /** Configure the HTTP representation from the exact protocol selected during Sink negotiation. */
+    @Synchronized
+    fun configureRenderer(protocolInfo: String, rendererModel: String = "", requestedRate: Int? = null, method: String = DlnaAdaptiveLearning.CLOSE_DELIMITED) {
+        // A fallback may reconfigure the representation while an older GET is still open.
+        // Close that session before changing shared framing/PCM state so one HTTP response
+        // can never switch from close-delimited to chunked (or change sample rate) mid-body.
+        activeStreamClient?.let { previous ->
+            activeStreamClient = null
+            clientStreaming.set(false)
+            activeFifoBridge?.abort("adaptive DLNA output profile changed")
+            activeFifoBridge = null
+            runCatching { previous.close() }
+            RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
+            DlnaDiagnosticLog.record("Closed previous HTTP stream before applying a new adaptive output profile")
+        }
+        val fields = protocolInfo.split(':', limit = 4)
+        val contentType = fields.getOrNull(2).orEmpty()
+        val mime = contentType.substringBefore(';').lowercase()
+        val info = fields.getOrNull(3).orEmpty()
+        outputIsL16 = mime == "audio/l16"
+        if (outputIsL16) {
+            val profileName = Regex("(?:^|;)\\s*DLNA\\.ORG_PN=([^;]+)", RegexOption.IGNORE_CASE)
+                .find(info)?.groupValues?.getOrNull(1)
+            val advertisedRate = Regex("(?:^|;)\\s*rate=(\\d+)", RegexOption.IGNORE_CASE)
+                .find(contentType)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val advertisedChannels = Regex("(?:^|;)\\s*channels=(\\d+)", RegexOption.IGNORE_CASE)
+                .find(contentType)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val implicitLpcm = profileName.equals("LPCM", ignoreCase = true)
+            val rate = advertisedRate ?: requestedRate ?: if (implicitLpcm) 44_100 else null
+            val channels = advertisedChannels ?: if (implicitLpcm) 2 else null
+            require(rate == 44_100 || rate == 48_000) {
+                "Unsupported advertised audio/L16 sample rate: $contentType"
+            }
+            require(channels == 2) {
+                "Unsupported advertised audio/L16 channel layout: $contentType"
+            }
+            negotiatedStreamRate = rate
+            responseContentType = if (advertisedRate == null || advertisedChannels == null) {
+                "audio/L16;rate=$rate;channels=$channels"
+            } else contentType
+        } else {
+            negotiatedStreamRate = requestedRate ?: 48_000
+            require(negotiatedStreamRate == 44_100 || negotiatedStreamRate == 48_000) { "Unsupported requested WAV sample rate: $negotiatedStreamRate" }
+            responseContentType = contentType
+        }
+        streamRate = negotiatedStreamRate ?: 48_000
+        transferMethod = method
+        require(method == DlnaAdaptiveLearning.CLOSE_DELIMITED || method == DlnaAdaptiveLearning.CHUNKED) { "Unsupported DLNA HTTP transfer method: $method" }
+        val uappRenderer = rendererModel.contains("USB Audio Player", ignoreCase = true) ||
+            rendererModel.contains("UAPP", ignoreCase = true)
+        fifoBufferCapacityBytes = if (uappRenderer) {
+            DlnaFifoBridge.UAPP_CAPACITY_BYTES
+        } else {
+            DlnaFifoBridge.DEFAULT_CAPACITY_BYTES
+        }
+        if (uappRenderer) {
+            DlnaDiagnosticLog.record(
+                "BubbleUPnP compatibility policy: USB Audio Player PRO renderer detected; " +
+                    fifoBufferCapacityBytes / 1024 + " KiB FIFO buffer selected. BubbleUPnP Auto " +
+                    "prefers FLAC for this renderer, but this live post-DSP path currently emits PCM only."
+            )
+        }
+        val parameters = info.split(';').filter { it.startsWith("DLNA.ORG_", ignoreCase = true) }
+        // Match JettyUtils: wildcard AdditionalInfo gets the minimal OP/CI response, and the
+        // header is still emitted only when the renderer explicitly asks for it.
+        responseContentFeatures = when {
+            info.trim() == "*" -> "DLNA.ORG_OP=00;DLNA.ORG_CI=1"
+            parameters.isNotEmpty() -> {
+                var normalized = parameters.joinToString(";")
+                normalized = if (Regex("DLNA\\.ORG_OP=\\d{2}", RegexOption.IGNORE_CASE).containsMatchIn(normalized)) {
+                    normalized.replace(Regex("DLNA\\.ORG_OP=\\d{2}", RegexOption.IGNORE_CASE), "DLNA.ORG_OP=00")
+                } else normalized + ";DLNA.ORG_OP=00"
+                normalized = if (Regex("DLNA\\.ORG_CI=\\d", RegexOption.IGNORE_CASE).containsMatchIn(normalized)) {
+                    normalized.replace(Regex("DLNA\\.ORG_CI=\\d", RegexOption.IGNORE_CASE), "DLNA.ORG_CI=1")
+                } else normalized + ";DLNA.ORG_CI=1"
+                normalized
+            }
+            else -> null
+        }
+        DlnaDiagnosticLog.record("DLNA HTTP representation configured: Content-Type=$responseContentType; rawL16=$outputIsL16; rate=$streamRate; contentFeatures=${responseContentFeatures ?: "not advertised"}; protocolInfo=$protocolInfo")
+    }
 
     @Synchronized
     fun start(context: Context): String {
         if (running.get()) return streamUrl(context)
         appContext = context.applicationContext
+        DlnaAdaptiveLearning.initialize(context)
         val socket = ServerSocket(PORT, 1, InetAddress.getByName("0.0.0.0"))
         server = socket
         running.set(true)
         active.set(true)
         clientStreaming.set(false)
-        RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
+        activeStreamClient = null
+        responseContentType = "audio/wav"
+        outputIsL16 = false
+        streamRate = 48_000
+        negotiatedStreamRate = null
+        transferMethod = DlnaAdaptiveLearning.CLOSE_DELIMITED
+        responseContentFeatures = null
         appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
-        queue.clear()
-        droppedChunks = 0L
+        activeFifoBridge?.abort("DLNA server lifecycle reset")
+        activeFifoBridge = null
+        rawQueue.clear()
+        droppedChunks.set(0L)
+        resamplerGeneration.incrementAndGet()
+        appliedResamplerGeneration = resamplerGeneration.get()
+        resamplerFormatKey = null
+        slowWriteEvents.set(0L)
+        lastQueueWarningAtMs = 0L
+        lastLoggedDroppedChunks = 0L
+        lastSlowWriteWarningAtMs = 0L
+        resamplePosition = 0.0
+        hasPreviousFrame = false
         firstPcmChunkLogged.set(false)
         lastUnsupportedEncoding = C.ENCODING_INVALID
+        pcmWorkerThread = Thread({ processRawPcmQueue() }, "Rhythm-DLNA-PCM-worker").apply {
+            isDaemon = true
+            start()
+        }
         serverThread = Thread({ serve(socket) }, "Rhythm-DLNA-HTTP").apply {
             isDaemon = true
             start()
         }
-        DlnaDiagnosticLog.record("PCM stream server started on port ${socket.localPort}; format=16-bit stereo WAV; queue=$QUEUE_DEPTH")
+        DlnaDiagnosticLog.record("PCM stream server started on port ${socket.localPort}; output=adaptive 16-bit stereo PCM; rawQueue=$QUEUE_DEPTH")
         return streamUrl(context)
     }
 
@@ -77,26 +224,108 @@ object DlnaPcmStreamServer {
         if (!running.getAndSet(false)) return
         active.set(false)
         clientStreaming.set(false)
+        runCatching { activeStreamClient?.close() }
+        activeStreamClient = null
+        pcmWorkerThread?.interrupt()
+        pcmWorkerThread = null
+        rawQueue.clear()
+        activeFifoBridge?.close()
+        activeFifoBridge = null
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
         appContext?.let { context ->
             context.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
         }
         runCatching { server?.close() }
         server = null
-        queue.clear()
-        DlnaDiagnosticLog.record("PCM stream server stopped; droppedChunks=$droppedChunks")
+        DlnaDiagnosticLog.record("PCM stream server stopped; droppedChunks=${droppedChunks.get()}")
     }
 
     fun onSinkConfigured(format: Format) {
-        streamRate = 48_000
-        lastFormat = "${format.sampleRate}Hz/${format.channelCount}ch/encoding=${format.pcmEncoding} -> ${streamRate}Hz/2ch/16bit WAV"
-        resamplePosition = 0.0
+        streamRate = negotiatedStreamRate ?: 48_000
+        resamplerGeneration.incrementAndGet()
+        lastFormat = "${format.sampleRate}Hz/${format.channelCount}ch/encoding=${format.pcmEncoding} -> ${streamRate}Hz/2ch/16bit network PCM"
         DlnaDiagnosticLog.record("Post-DSP PCM tap configured: $lastFormat")
     }
 
-    /** Called only for bytes actually accepted by AudioSink; never blocks the audio render thread. */
-    fun capture(buffer: ByteBuffer, format: Format) {
+    /**
+     * Copy final post-DSP PCM into a bounded handoff queue. This method runs on Media3's
+     * audio-processing thread, so it performs no resampling, sample conversion, or socket I/O.
+     */
+    fun capturePostDsp(buffer: ByteBuffer, format: Format) {
         if (!active.get() || !clientStreaming.get() || !buffer.hasRemaining()) return
+        val source = buffer.duplicate()
+        val bytes = ByteArray(source.remaining())
+        source.get(bytes)
+        val now = SystemClock.elapsedRealtime()
+        val chunk = RawPcmChunk(bytes, format, now)
+
+        // This is a live stream, not a file transfer. Never let stale PCM accumulate into
+        // multi-second latency when a renderer/socket consumes more slowly than playback.
+        while (true) {
+            val oldest = rawQueue.peek() ?: break
+            if (now - oldest.enqueuedAtMs <= MAX_RAW_QUEUE_AGE_MS) break
+            rawQueue.poll()
+            resamplerGeneration.incrementAndGet()
+            droppedChunks.incrementAndGet()
+        }
+        if (!rawQueue.offer(chunk)) {
+            rawQueue.poll()
+            resamplerGeneration.incrementAndGet()
+            droppedChunks.incrementAndGet()
+            if (!rawQueue.offer(chunk)) droppedChunks.incrementAndGet()
+        }
+    }
+
+    private fun processRawPcmQueue() {
+        while (running.get() && !Thread.currentThread().isInterrupted) {
+            try {
+                val chunk = rawQueue.poll(250, TimeUnit.MILLISECONDS) ?: continue
+                val queueAgeMs = SystemClock.elapsedRealtime() - chunk.enqueuedAtMs
+                val droppedNow = droppedChunks.get()
+                val nowForDrops = SystemClock.elapsedRealtime()
+                if (droppedNow != lastLoggedDroppedChunks &&
+                    nowForDrops - lastQueueWarningAtMs >= QUEUE_WARNING_INTERVAL_MS) {
+                    lastQueueWarningAtMs = nowForDrops
+                    lastLoggedDroppedChunks = droppedNow
+                    DlnaDiagnosticLog.record(
+                        "DLNA live-latency guard dropped stale/full PCM chunks=$droppedNow; " +
+                            "currentQueue=${rawQueue.size}/$QUEUE_DEPTH; newestChunkAgeMs=$queueAgeMs"
+                    )
+                }
+                if (queueAgeMs >= QUEUE_WARNING_AGE_MS) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastQueueWarningAtMs >= QUEUE_WARNING_INTERVAL_MS) {
+                        lastQueueWarningAtMs = now
+                        DlnaDiagnosticLog.record(
+                            "DLNA PCM conversion worker lag: oldestChunkAgeMs=$queueAgeMs; " +
+                                "queue=${rawQueue.size}/$QUEUE_DEPTH; droppedChunks=${droppedChunks.get()}"
+                        )
+                    }
+                }
+                val formatKey = "${chunk.format.sampleRate}/${chunk.format.channelCount}/${chunk.format.pcmEncoding}/${streamRate}"
+                val generation = resamplerGeneration.get()
+                if (generation != appliedResamplerGeneration || formatKey != resamplerFormatKey) {
+                    resamplePosition = 0.0
+                    hasPreviousFrame = false
+                    resamplerFormatKey = formatKey
+                    appliedResamplerGeneration = generation
+                    DlnaDiagnosticLog.record(
+                        "DLNA resampler continuity reset: generation=$generation; format=$formatKey; " +
+                            "droppedChunks=${droppedChunks.get()}"
+                    )
+                }
+                convertAndQueue(ByteBuffer.wrap(chunk.bytes).order(ByteOrder.LITTLE_ENDIAN), chunk.format)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            } catch (error: Exception) {
+                DlnaDiagnosticLog.record("Post-DSP PCM conversion error", error)
+            }
+        }
+    }
+
+    /** Runs on the dedicated PCM worker, never on Media3's audio render thread. */
+    private fun convertAndQueue(buffer: ByteBuffer, format: Format) {
         val channels = format.channelCount
         val encoding = format.pcmEncoding
         if (channels <= 0 || format.sampleRate <= 0 || encoding == C.ENCODING_INVALID) {
@@ -123,35 +352,60 @@ object DlnaPcmStreamServer {
         val ratio = format.sampleRate.toDouble() / streamRate.toDouble()
         val out = ByteBuffer.allocate(((frameCount / ratio + 2) * 4).toInt()).order(ByteOrder.LITTLE_ENDIAN)
         var position = resamplePosition
-        while (position < frameCount) {
-            val base = floor(position).toInt().coerceIn(0, frameCount - 1)
-            val next = (base + 1).coerceAtMost(frameCount - 1)
-            val fraction = (position - base).toFloat()
-            val leftA = sample(src, base, 0, channels, bytesPerSample, encoding)
-            val rightA = sample(src, base, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
-            val leftB = sample(src, next, 0, channels, bytesPerSample, encoding)
-            val rightB = sample(src, next, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
-            val left = leftA + (leftB - leftA) * fraction
-            val right = rightA + (rightB - rightA) * fraction
-            out.putShort(toPcm16(left))
-            out.putShort(toPcm16(right))
+        // Keep one source frame of look-ahead across buffer boundaries. Clamping the last
+        // interpolation point to the final frame of each chunk creates a discontinuity at
+        // every Media3 buffer boundary whenever the resampling phase is fractional.
+        while (position < frameCount - 1 || (position < 0.0 && hasPreviousFrame)) {
+            val leftA: Float
+            val rightA: Float
+            val leftB: Float
+            val rightB: Float
+            val fraction: Float
+            if (position < 0.0 && hasPreviousFrame) {
+                leftA = previousLeftSample
+                rightA = previousRightSample
+                leftB = sample(src, 0, 0, channels, bytesPerSample, encoding)
+                rightB = sample(src, 0, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
+                fraction = (position + 1.0).toFloat().coerceIn(0f, 1f)
+            } else {
+                val base = floor(position).toInt().coerceIn(0, frameCount - 2)
+                val next = base + 1
+                fraction = (position - base).toFloat()
+                leftA = sample(src, base, 0, channels, bytesPerSample, encoding)
+                rightA = sample(src, base, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
+                leftB = sample(src, next, 0, channels, bytesPerSample, encoding)
+                rightB = sample(src, next, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
+            }
+            out.putShort(toPcm16(leftA + (leftB - leftA) * fraction))
+            out.putShort(toPcm16(rightA + (rightB - rightA) * fraction))
             position += ratio
         }
         resamplePosition = position - frameCount
+        previousLeftSample = sample(src, frameCount - 1, 0, channels, bytesPerSample, encoding)
+        previousRightSample = sample(src, frameCount - 1, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
+        hasPreviousFrame = true
         out.flip()
         if (out.hasRemaining()) {
             val bytes = ByteArray(out.remaining())
             out.get(bytes)
-            if (firstPcmChunkLogged.compareAndSet(false, true)) {
-                DlnaDiagnosticLog.record("First post-DSP PCM block captured: ${bytes.size} bytes; source=${format.sampleRate}Hz/${channels}ch/encoding=$encoding; output=48000Hz/2ch/16bit")
-            }
-            if (!queue.offer(bytes)) {
-                queue.poll()
-                droppedChunks++
-                if (droppedChunks == 1L || droppedChunks % 100L == 0L) {
-                    DlnaDiagnosticLog.record("PCM queue overrun; droppedChunks=$droppedChunks")
+            if (outputIsL16) {
+                // DLNA audio/L16 is signed 16-bit big-endian PCM; the internal queue is little-endian.
+                for (index in bytes.indices step 2) {
+                    val low = bytes[index]
+                    bytes[index] = bytes[index + 1]
+                    bytes[index + 1] = low
                 }
-                queue.offer(bytes)
+            }
+            if (firstPcmChunkLogged.compareAndSet(false, true)) {
+                DlnaDiagnosticLog.record("First post-DSP PCM block captured: ${bytes.size} bytes; source=${format.sampleRate}Hz/${channels}ch/encoding=$encoding; output=${streamRate}Hz/2ch/16bit")
+            }
+            val fifo = activeFifoBridge
+            if (clientStreaming.get() && fifo != null) {
+                try {
+                    fifo.writePcm(bytes)
+                } catch (error: Exception) {
+                    DlnaDiagnosticLog.record("PCM ring-buffer/FIFO write failed", error)
+                }
             }
         }
     }
@@ -181,8 +435,7 @@ object DlnaPcmStreamServer {
         }
     }
 
-    private fun toPcm16(value: Float): Short =
-        (value.coerceIn(-1f, 1f) * if (value < 0f) 32768f else 32767f).toInt().toShort()
+    private fun toPcm16(value: Float): Short = DlnaPcm16Quantizer.quantize(value)
 
     private fun streamUrl(context: Context): String {
         val address = runCatching {
@@ -195,6 +448,18 @@ object DlnaPcmStreamServer {
                 listOf(0, 8, 16, 24).joinToString(".") { ((ip shr it) and 0xff).toString() }
             } ?: "127.0.0.1"
         return "http://$address:${server?.localPort ?: 0}/rhythm/live.wav"
+    }
+
+    /** Write one HTTP entity fragment using the selected framing method. */
+    private fun writeHttpBody(output: BufferedOutputStream, bytes: ByteArray, offset: Int = 0, length: Int = bytes.size) {
+        if (length <= 0) return
+        if (transferMethod == DlnaAdaptiveLearning.CHUNKED) {
+            output.write((length.toString(16) + "\r\n").toByteArray(Charsets.US_ASCII))
+            output.write(bytes, offset, length)
+            output.write("\r\n".toByteArray(Charsets.US_ASCII))
+        } else {
+            output.write(bytes, offset, length)
+        }
     }
 
     private fun serve(socket: ServerSocket) {
@@ -210,6 +475,8 @@ object DlnaPcmStreamServer {
     private fun handleClient(client: Socket) {
         client.use { connection ->
             var ownsStream = false
+            var streamCloseReason = "HTTP client disconnected before stream completion"
+            var ownedPipe: DlnaFifoBridge? = null
             try {
                 connection.soTimeout = 15_000
                 val input = BufferedInputStream(connection.getInputStream())
@@ -231,7 +498,8 @@ object DlnaPcmStreamServer {
                 }.toMap()
                 DlnaDiagnosticLog.record("PCM HTTP client connected: ${connection.inetAddress.hostAddress}; request=$requestLine; headers=${lines.drop(1).joinToString(" | ")}")
                 val output = BufferedOutputStream(connection.getOutputStream())
-                if (path != "/rhythm/live.wav") {
+                val expectedPath = if (outputIsL16) "/rhythm/live.l16" else "/rhythm/live.wav"
+                if (path != expectedPath) {
                     output.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
                     output.flush()
                     return
@@ -241,63 +509,177 @@ object DlnaPcmStreamServer {
                     output.flush()
                     return
                 }
+                val bounded = if (!outputIsL16) boundedWavResource else null
+                if (bounded != null) {
+                    val requestedRange = requestHeaders["range"]
+                    val parsedRange = requestedRange?.let {
+                        DlnaBoundedWavResource.parseRange(it, bounded.contentLength)
+                    }
+                    val rangeInvalid = requestedRange != null && parsedRange == null
+                    val start = parsedRange?.start ?: 0L
+                    val endExclusive = parsedRange?.endExclusive ?: bounded.contentLength
+                    val partial = parsedRange != null
+                    val status = when {
+                        rangeInvalid -> "416 Range Not Satisfiable"
+                        partial -> "206 Partial Content"
+                        else -> "200 OK"
+                    }
+                    val headers = buildString {
+                        append("HTTP/1.1 $status\r\n")
+                        append("Content-Type: audio/wav\r\n")
+                        append("Content-Length: ${if (rangeInvalid) 0 else endExclusive - start}\r\n")
+                        append("Accept-Ranges: bytes\r\n")
+                        if (rangeInvalid) append("Content-Range: bytes */${bounded.contentLength}\r\n")
+                        else if (partial) append("Content-Range: bytes $start-${endExclusive - 1}/${bounded.contentLength}\r\n")
+                        append("transferMode.dlna.org: Streaming\r\n")
+                        if (requestHeaders["getcontentfeatures.dlna.org"] == "1") {
+                            responseContentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
+                        }
+                        append("Connection: close\r\n\r\n")
+                    }
+                    output.write(headers.toByteArray(Charsets.US_ASCII))
+                    if (method == "GET" && !rangeInvalid) output.write(bounded.read(start, endExclusive))
+                    output.flush()
+                    DlnaDiagnosticLog.record(
+                        "Finite WAV HTTP $method answered: status=$status; length=${if (rangeInvalid) 0 else endExclusive-start}; total=${bounded.contentLength}"
+                    )
+                    return
+                }
                 val rate = streamRate
-                val liveLength = 2_147_483_647L
+                // This is an unbounded live stream: it has no stable entity length and cannot
+                // satisfy byte-range semantics. Ignore Range and return the complete stream as
+                // 200 OK; advertising a fabricated 2 GiB length or 206 Content-Range misleads
+                // renderers and can cause WAV readers to wait for bytes that will never exist.
                 val range = requestHeaders["range"]
-                val rangedFromZero = range?.startsWith("bytes=0-", ignoreCase = true) == true
-                val status = if (method == "GET" && rangedFromZero) "206 Partial Content" else "200 OK"
+                val wantsContentFeatures = requestHeaders["getcontentfeatures.dlna.org"] == "1"
+                val contentFeatures = responseContentFeatures?.replace(
+                    Regex("DLNA\\.ORG_OP=\\d{2}", RegexOption.IGNORE_CASE),
+                    "DLNA.ORG_OP=00"
+                )
                 val response = buildString {
-                    append("HTTP/1.1 $status\r\n")
-                    append("Content-Type: audio/wav\r\n")
-                    append("Content-Length: $liveLength\r\n")
-                    append("Accept-Ranges: bytes\r\n")
-                    if (method == "GET" && rangedFromZero) append("Content-Range: bytes 0-${liveLength - 1}/$liveLength\r\n")
+                    append("HTTP/1.1 200 OK\r\n")
+                    append("Content-Type: $responseContentType\r\n")
                     append("transferMode.dlna.org: Streaming\r\n")
-                    append("contentFeatures.dlna.org: DLNA.ORG_PN=LPCM;DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000\r\n")
-                    append("Cache-Control: no-store\r\n")
+                    if (transferMethod == DlnaAdaptiveLearning.CHUNKED) append("Transfer-Encoding: chunked\r\n")
+                    if (wantsContentFeatures) {
+                        contentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
+                    }
+                    // The live entity has no finite byte length or random-access support.
+                    // Explicitly tell renderers not to issue byte-range requests for this resource.
+                    append("Accept-Ranges: none\r\n")
+                    append("Cache-Control: no-cache\r\n")
                     append("Connection: close\r\n\r\n")
                 }
                 if (method == "HEAD") {
                     output.write(response.toByteArray(Charsets.US_ASCII))
                     output.flush()
-                    DlnaDiagnosticLog.record("PCM HTTP HEAD answered; client=${connection.inetAddress.hostAddress}; liveLength=$liveLength")
+                    DlnaDiagnosticLog.record(
+                        "PCM HTTP HEAD answered; client=${connection.inetAddress.hostAddress}; length=unknown/live; range=${range ?: "none"}; Content-Type=$responseContentType; contentFeatures=${contentFeatures ?: "not sent"}"
+                    )
                     return
                 }
-                if (!clientStreaming.compareAndSet(false, true)) {
-                    output.write("HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
-                    output.flush()
-                    DlnaDiagnosticLog.record("PCM HTTP duplicate GET rejected; active stream retained; client=${connection.inetAddress.hostAddress}")
-                    return
+                val previousState = synchronized(this) {
+                    val oldClient = activeStreamClient
+                    val oldPipe = activeFifoBridge
+                    activeStreamClient = connection
+                    activeFifoBridge = null
+                    clientStreaming.set(false)
+                    oldClient to oldPipe
+                }
+                val previous = previousState.first
+                previousState.second?.abort("replaced by a newer HTTP GET session")
+                if (previous != null && previous !== connection) {
+                    runCatching { previous.close() }
+                    DlnaDiagnosticLog.record("PCM HTTP stream takeover: replaced older GET session")
                 }
                 ownsStream = true
-                queue.clear()
-                DlnaDiagnosticLog.record("PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; range=${range ?: "none"}; ua=${requestHeaders["user-agent"] ?: "unknown"}")
+                rawQueue.clear()
+                // The PCM worker exclusively owns interpolation state. Bump the generation
+                // here and let that worker reset its phase/frame history before the next chunk;
+                // touching those fields from this HTTP thread would race conversion.
+                resamplerGeneration.incrementAndGet()
+                val cacheDirectory = requireNotNull(appContext?.cacheDir) {
+                    "Application cache directory unavailable for DLNA FIFO"
+                }
+                val fifo = DlnaFifoBridge(
+                    cacheDirectory = cacheDirectory,
+                    onError = { event, error -> DlnaDiagnosticLog.record(event, error) },
+                    capacityBytes = fifoBufferCapacityBytes
+                )
+                ownedPipe = fifo
+                val fifoInput = fifo.openReader()
+                activeFifoBridge = fifo
+                DlnaAdaptiveLearning.onHttpGetOpened()
+                clientStreaming.set(true)
+                // Mute only after the renderer opens a real GET, not during discovery or HEAD.
+                RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
+                DlnaDiagnosticLog.record(
+                    "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=200 OK; range=${range ?: "none"} (ignored for live stream); ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType; ringBuffer=${fifoBufferCapacityBytes}B; FIFO=ready"
+                )
                 output.write(response.toByteArray(Charsets.US_ASCII))
-                output.write(wavHeader(rate))
+                if (!outputIsL16) writeHttpBody(output, wavHeader(rate))
                 output.flush()
-                while (running.get() && active.get() && !connection.isClosed) {
-                    val pcm = queue.poll(2, TimeUnit.SECONDS) ?: continue
-                    output.write(pcm)
+                val copyBuffer = ByteArray(16 * 1024)
+                while (running.get() && active.get() && !connection.isClosed && activeStreamClient === connection) {
+                    val count = fifoInput.read(copyBuffer)
+                    if (count < 0) break
+                    if (count == 0) {
+                        Thread.sleep(5)
+                        continue
+                    }
+                    val writeStartedAt = SystemClock.elapsedRealtime()
+                    writeHttpBody(output, copyBuffer, 0, count)
+                    output.flush()
+                    val writeDurationMs = SystemClock.elapsedRealtime() - writeStartedAt
+                    if (writeDurationMs >= SLOW_SOCKET_WRITE_MS) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastSlowWriteWarningAtMs >= QUEUE_WARNING_INTERVAL_MS) {
+                            lastSlowWriteWarningAtMs = now
+                            val events = slowWriteEvents.incrementAndGet()
+                            DlnaDiagnosticLog.record(
+                                "DLNA receiver/socket back-pressure: writeMs=$writeDurationMs; bytes=$count; " +
+                                    "events=$events; rawQueue=${rawQueue.size}/$QUEUE_DEPTH; " +
+                                    "droppedChunks=${droppedChunks.get()}; rendererReadRateMayBeBelowRealtime=true"
+                            )
+                        }
+                    }
+                    DlnaAdaptiveLearning.onPcmBytesDelivered(count)
+                }
+                if (transferMethod == DlnaAdaptiveLearning.CHUNKED) {
+                    output.write("0\r\n\r\n".toByteArray(Charsets.US_ASCII))
                     output.flush()
                 }
+                streamCloseReason = "HTTP stream ended normally"
                 DlnaDiagnosticLog.record("PCM HTTP stream client disconnected")
             } catch (error: Exception) {
+                streamCloseReason = "HTTP stream exception: " + error.message
                 DlnaDiagnosticLog.record("PCM HTTP streaming error", error)
             } finally {
-                if (ownsStream) clientStreaming.set(false)
+                if (ownsStream) {
+                    val shouldClosePipe = synchronized(this) {
+                        if (activeStreamClient === client) {
+                            activeStreamClient = null
+                            clientStreaming.set(false)
+                            if (activeFifoBridge === ownedPipe) activeFifoBridge = null
+                            true
+                        } else false
+                    }
+                    if (shouldClosePipe) {
+                        ownedPipe?.abort("HTTP client disconnected")
+                        RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
+                        DlnaAdaptiveLearning.onHttpStreamClosed(streamCloseReason)
+                    }
+                }
             }
         }
-    }
-
-    private fun chunk(bytes: ByteArray): ByteArray {
-        val prefix = "${bytes.size.toString(16)}\r\n".toByteArray(Charsets.US_ASCII)
-        return prefix + bytes + byteArrayOf(13, 10)
     }
 
     private fun wavHeader(rate: Int): ByteArray {
         val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
         header.put("RIFF".toByteArray(Charsets.US_ASCII))
-        header.putInt(Int.MAX_VALUE - 8)
+        // 0xFFFFFFFF is the conventional unknown-size marker for a streaming RIFF/WAV body.
+        // Do not advertise a fabricated ~2 GiB file length for this unbounded live stream.
+        header.putInt(-1)
         header.put("WAVE".toByteArray(Charsets.US_ASCII))
         header.put("fmt ".toByteArray(Charsets.US_ASCII))
         header.putInt(16)
@@ -308,7 +690,7 @@ object DlnaPcmStreamServer {
         header.putShort(4)
         header.putShort(16)
         header.put("data".toByteArray(Charsets.US_ASCII))
-        header.putInt(Int.MAX_VALUE - 44)
+        header.putInt(-1)
         return header.array()
     }
 }
