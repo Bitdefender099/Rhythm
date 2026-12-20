@@ -1011,7 +1011,7 @@ fun EqualizerScreen(
 
         val frequencyBandsContent: @Composable () -> Unit = {
             val baseSettings = activePeqSettings
-                ?: chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(List(10) { 0f })
+                ?: chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(bandLevels, sourceName = "Migrated legacy preset")
             val currentGains = remember(parametricEqJson) {
                 DoubleArray(64) { index -> baseSettings.filters.getOrNull(index)?.gainDb ?: 0.0 }
             }
