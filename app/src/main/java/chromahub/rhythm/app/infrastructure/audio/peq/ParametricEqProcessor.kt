@@ -44,7 +44,10 @@ class ParametricEqProcessor {
     fun setEnabled(enable: Boolean) {
         if (enabled != enable) { enabled = enable; if (!enable) resetState() else dirty = true }
     }
-    fun isBypassed(): Boolean = !enabled || (settings.isFlat && transitionFrames <= 0)
+    fun isBypassed(): Boolean {
+        if (dirty) refreshTargets()
+        return !enabled || (settings.isFlat && transitionFrames <= 0)
+    }
     fun updateSettings(newSettings: PeqSettings) {
         val clean = newSettings.sanitized()
         if (clean != settings) { settings = clean; dirty = true }
