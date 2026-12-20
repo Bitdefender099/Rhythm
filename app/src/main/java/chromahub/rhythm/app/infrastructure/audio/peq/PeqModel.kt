@@ -87,7 +87,11 @@ data class PeqSettings(
                     if (array.isEmpty) return null
                     if (array.first().isJsonPrimitive && array.first().asJsonPrimitive.isNumber) {
                         val legacy = array.mapNotNull { runCatching { it.asDouble }.getOrNull() }
-                        val gains = GraphicEq64.legacyTenBandTo64(legacy.map { it.toFloat() })
+                        val gains = if (legacy.size == GraphicEq64.BAND_COUNT) {
+                            legacy.map { it.toFloat() }
+                        } else {
+                            GraphicEq64.legacyTenBandTo64(legacy.map { it.toFloat() })
+                        }
                         PeqFitter.from10BandDirect(gains, GraphicEq64.CENTER_FREQUENCIES_HZ.map { it.toInt() })
                     } else {
                         val listType = object : TypeToken<List<PeqFilter>>() {}.type
