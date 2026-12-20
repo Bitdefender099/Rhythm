@@ -69,7 +69,7 @@ enum class EqualizerDspMode(val storedValue: String) {
         fun accepts(mode: EqualizerDspMode, settings: PeqSettings): Boolean = when (mode) {
             GRAPHIC_64 -> settings.filters.size == GraphicEq64.BAND_COUNT &&
                 settings.filters.all { it.type == PeqFilterType.PEAKING }
-            PARAMETRIC -> settings.filters.isNotEmpty()
+            PARAMETRIC -> settings.filters.isNotEmpty() || kotlin.math.abs(settings.preampDb) >= 0.05
         }
     }
 }

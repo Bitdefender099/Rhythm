@@ -46,6 +46,7 @@ class GraphicEq64Test {
         assertTrue(EqualizerDspMode.accepts(EqualizerDspMode.GRAPHIC_64, graphic))
         assertFalse(EqualizerDspMode.accepts(EqualizerDspMode.GRAPHIC_64, parametric))
         assertTrue(EqualizerDspMode.accepts(EqualizerDspMode.PARAMETRIC, parametric))
+        assertTrue(EqualizerDspMode.accepts(EqualizerDspMode.PARAMETRIC, PeqSettings(preampDb = -3.0)))
         assertFalse(EqualizerDspMode.accepts(EqualizerDspMode.PARAMETRIC, PeqSettings()))
     }
 
