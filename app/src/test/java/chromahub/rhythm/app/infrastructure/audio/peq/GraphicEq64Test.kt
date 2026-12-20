@@ -24,7 +24,7 @@ class GraphicEq64Test {
         assertTrue(settings.isFlat)
     }
 
-    @Test fun 44100And48000RemainFinite() {
+    @Test fun sampleRates44100And48000RemainFinite() {
         for (rate in intArrayOf(44_100, 48_000)) {
             val engine = ParametricEqProcessor()
             engine.configure(rate, 2)
