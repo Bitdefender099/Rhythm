@@ -10535,7 +10535,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val currentLevels = appSettings.equalizerBandLevels.value
             .split(",").mapNotNull { it.toFloatOrNull() }
         if (currentLevels.isNotEmpty()) {
-            val peq = chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+            val peq = if (currentLevels.size == 64) {
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+                    bandGainsDb = currentLevels,
+                    bandFrequenciesHz = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.map { it.toInt() },
+                    sourceName = "Custom"
+                )
+            } else chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
                 bandGainsDb = currentLevels,
                 sourceName = "Custom"
             )
@@ -10675,10 +10681,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (!preset.startsWith("AutoEQ:")) {
             appSettings.setAutoEQProfile("")
             appSettings.presetsPrefs.setAutoEqProfileId(null)
-            val directPeq = chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
-                bandGainsDb = levels,
-                sourceName = preset
-            )
+            val directPeq = if (levels.size == 64) {
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+                    bandGainsDb = levels,
+                    bandFrequenciesHz = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.map { it.toInt() },
+                    sourceName = preset
+                )
+            } else {
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+                    bandGainsDb = levels,
+                    sourceName = preset
+                )
+            }
+            if (levels.size == 64) appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(true)
             appSettings.presetsPrefs.setParametricEqJson(
                 chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(directPeq)
             )

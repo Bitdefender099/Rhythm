@@ -1044,6 +1044,8 @@ fun EqualizerScreen(
                 viewModel.appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(true)
                 viewModel.appSettings.setEqualizerPreset("Custom")
                 viewModel.appSettings.setAutoEQProfile("")
+                bandLevels = gains
+                viewModel.appSettings.setEqualizerBandLevels(gains.joinToString(","))
             }
 
             Column(
