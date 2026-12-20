@@ -75,19 +75,23 @@ object PeqFitter {
     }
 
     /** Direct 1:1 10-band peaking mapping with auto-preamp (fast synchronous update for manual sliders). */
+    /** Log-frequency expansion of legacy graphic presets to exactly 64 RBJ peaking bands. */
     fun from10BandDirect(
         bandGainsDb: List<Float>,
         bandFrequenciesHz: List<Int> = AutoEQProfile.BAND_FREQUENCIES,
         sourceName: String? = null
     ): PeqSettings {
-        val filters = bandFrequenciesHz.mapIndexedNotNull { idx, fc ->
-            val g = bandGainsDb.getOrNull(idx)?.toDouble()?.takeIf { it.isFinite() } ?: 0.0
+        val gains = GraphicEq64.interpolateLog(
+            DoubleArray(bandGainsDb.size) { bandGainsDb[it].toDouble() },
+            DoubleArray(bandFrequenciesHz.size) { bandFrequenciesHz[it].toDouble() }
+        )
+        val filters = GraphicEq64.CENTER_FREQUENCIES_HZ.mapIndexed { index, frequency ->
             PeqFilter(
                 type = PeqFilterType.PEAKING,
-                frequencyHz = fc.toDouble(),
-                gainDb = g.coerceIn(-15.0, 15.0),
-                q = 1.414,
-                enabled = true
+                frequencyHz = frequency,
+                gainDb = gains[index].coerceIn(-15.0, 15.0),
+                q = GraphicEq64.BAND_Q,
+                enabled = kotlin.math.abs(gains[index]) >= 0.05
             )
         }
         return PeqSettings(

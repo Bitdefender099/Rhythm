@@ -1010,39 +1010,176 @@ fun EqualizerScreen(
         }
 
         val frequencyBandsContent: @Composable () -> Unit = {
+            val baseSettings = activePeqSettings
+                ?: chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(List(10) { 0f })
+            val currentGains = remember(parametricEqJson) {
+                DoubleArray(64) { index -> baseSettings.filters.getOrNull(index)?.gainDb ?: 0.0 }
+            }
+            var displayedGains by remember(parametricEqJson) {
+                mutableStateOf(currentGains.map { it.toFloat() })
+            }
+            var displayedPreamp by remember(parametricEqJson) {
+                mutableFloatStateOf(baseSettings.preampDb.toFloat())
+            }
+
+            fun publishGraphicEq(gains: List<Float>, preampDb: Float = displayedPreamp) {
+                val filters = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ
+                    .mapIndexed { index, frequency ->
+                        chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(
+                            type = chromahub.rhythm.app.infrastructure.audio.peq.PeqFilterType.PEAKING,
+                            frequencyHz = frequency,
+                            gainDb = gains[index].toDouble().coerceIn(-15.0, 15.0),
+                            q = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.BAND_Q,
+                            enabled = kotlin.math.abs(gains[index]) >= 0.05f
+                        )
+                    }
+                val settings = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings(
+                    preampDb = preampDb.toDouble().coerceIn(-24.0, 12.0),
+                    filters = filters,
+                    sourceName = "64-band Graphic EQ"
+                )
+                viewModel.appSettings.presetsPrefs.setParametricEqJson(
+                    chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(settings)
+                )
+                viewModel.appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(true)
+                viewModel.appSettings.setEqualizerPreset("Custom")
+                viewModel.appSettings.setAutoEQProfile("")
+            }
+
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = context.getString(R.string.frequency_bands),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    FilterChip(
-                        selected = doublePrecisionPeqEnabled,
+                    Column {
+                        Text(
+                            text = "64-band precision equalizer",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "20 Hz – 20 kHz · logarithmic · Double precision",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(
+                        enabled = !isOffloadEnforced && !isBitPerfectActive,
                         onClick = {
-                            HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
-                            viewModel.appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(!doublePrecisionPeqEnabled)
-                        },
-                        label = {
-                            val preampLabel = activePeqSettings?.let {
-                                String.format(Locale.ROOT, "64-bit PEQ %.1fdB", it.preampDb)
-                            } ?: "64-bit PEQ"
+                            val flat = List(64) { 0f }
+                            displayedGains = flat
+                            displayedPreamp = 0f
+                            publishGraphicEq(flat, 0f)
+                        }
+                    ) { Text("Reset flat") }
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Preamp / headroom", style = MaterialTheme.typography.labelLarge)
                             Text(
-                                text = if (doublePrecisionPeqEnabled) preampLabel else "Hardware EQ",
-                                style = MaterialTheme.typography.labelSmall
+                                String.format(Locale.ROOT, "%+.1f dB", displayedPreamp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
                             )
                         }
-                    )
+                        CookieHorizontalSlider(
+                            value = displayedPreamp,
+                            onValueChange = { value ->
+                                displayedPreamp = value
+                                publishGraphicEq(displayedGains, value)
+                            },
+                            valueRange = -24f..12f,
+                            enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
+                            modifier = Modifier.fillMaxWidth().height(34.dp)
+                        )
+                    }
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(vertical = 12.dp)) {
+                        Text(
+                            "64 logarithmic bands",
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        androidx.compose.foundation.lazy.LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            items(64) { index ->
+                                val frequency = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ[index]
+                                val label = when {
+                                    frequency >= 1000.0 -> String.format(Locale.ROOT, "%.1fk", frequency / 1000.0)
+                                    else -> String.format(Locale.ROOT, "%.0f", frequency)
+                                }
+                                Column(
+                                    modifier = Modifier.width(42.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = String.format(Locale.ROOT, "%+.1f", displayedGains[index]),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1
+                                    )
+                                    Box(
+                                        modifier = Modifier.width(42.dp).height(132.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Slider(
+                                            value = displayedGains[index],
+                                            onValueChange = { value ->
+                                                val next = displayedGains.toMutableList()
+                                                next[index] = (kotlin.math.round(value * 10f) / 10f).coerceIn(-15f, 15f)
+                                                displayedGains = next
+                                                publishGraphicEq(next)
+                                            },
+                                            valueRange = -15f..15f,
+                                            enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
+                                            modifier = Modifier
+                                                .width(124.dp)
+                                                .height(32.dp)
+                                                .graphicsLayer { rotationZ = -90f }
+                                        )
+                                    }
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = if (frequency >= 1000.0) "kHz" else "Hz",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if (doublePrecisionPeqEnabled && isAutoEQPresetActive && isEqualizerEnabled) {
@@ -1052,234 +1189,24 @@ fun EqualizerScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Parametric Target Tuner",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                activePeqSettings?.fitRmsErrorDb?.let { rms ->
-                                    Text(
-                                        text = String.format(Locale.ROOT, "RMS %.2f dB • %d filters", rms, activePeqSettings.filters.size),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(stringResource(R.string.equalizer_band_bass), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(36.dp))
-                                CookieHorizontalSlider(
-                                    value = peqBassGainDb,
-                                    onValueChange = { v -> viewModel.refitActiveParametricEq(v, peqTiltDbPerOctave) },
-                                    valueRange = -6f..9f,
-                                    modifier = Modifier.weight(1f).height(28.dp)
-                                )
-                                Text(
-                                    text = String.format(Locale.ROOT, "%+.1fdB", peqBassGainDb),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.width(46.dp),
-                                    textAlign = TextAlign.End
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(stringResource(R.string.equalizer_band_tilt), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(36.dp))
-                                CookieHorizontalSlider(
-                                    value = peqTiltDbPerOctave,
-                                    onValueChange = { v -> viewModel.refitActiveParametricEq(peqBassGainDb, v) },
-                                    valueRange = -2f..2f,
-                                    modifier = Modifier.weight(1f).height(28.dp)
-                                )
-                                Text(
-                                    text = String.format(Locale.ROOT, "%+.1f/oct", peqTiltDbPerOctave),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.width(46.dp),
-                                    textAlign = TextAlign.End
-                                )
-                            }
+                            Text("Parametric Target Tuner", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            CookieHorizontalSlider(
+                                value = peqBassGainDb,
+                                onValueChange = { viewModel.refitActiveParametricEq(it, peqTiltDbPerOctave) },
+                                valueRange = -6f..9f,
+                                modifier = Modifier.fillMaxWidth().height(28.dp)
+                            )
+                            CookieHorizontalSlider(
+                                value = peqTiltDbPerOctave,
+                                onValueChange = { viewModel.refitActiveParametricEq(peqBassGainDb, it) },
+                                valueRange = -2f..2f,
+                                modifier = Modifier.fillMaxWidth().height(28.dp)
+                            )
                         }
                     }
-                }
-
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        val primaryColor = MaterialTheme.colorScheme.primary
-                        val secondaryColor = MaterialTheme.colorScheme.secondary
-                        val tertiaryColor = MaterialTheme.colorScheme.tertiary
-                        val outlineColor = MaterialTheme.colorScheme.outline
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(80.dp)
-                        ) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val width = size.width
-                                val height = size.height
-                                val bandWidth = width / bandLevels.size
-
-                                drawLine(
-                                    color = outlineColor.copy(alpha = 0.3f),
-                                    start = Offset(0f, height / 2),
-                                    end = Offset(width, height / 2),
-                                    strokeWidth = 2.dp.toPx(),
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
-                                )
-
-                                val points = bandLevels.mapIndexed { index, level ->
-                                    val x = (index + 0.5f) * bandWidth
-                                    val normalizedLevel = ((level + 15f) / 30f).coerceIn(0.05f, 0.95f)
-                                    val y = height * (1f - normalizedLevel)
-                                    Offset(x, y)
-                                }
-
-                                if (points.size > 1) {
-                                    val filledPath = Path().apply {
-                                        moveTo(0f, height / 2)
-                                        lineTo(points[0].x, points[0].y)
-                                        for (i in 1 until points.size) {
-                                            val p0 = points[i - 1]
-                                            val p1 = points[i]
-                                            val controlX = (p0.x + p1.x) / 2
-                                            quadraticTo(controlX, p0.y, p1.x, p1.y)
-                                        }
-                                        lineTo(width, height / 2)
-                                        close()
-                                    }
-
-                                    drawPath(
-                                        path = filledPath,
-                                        brush = Brush.verticalGradient(
-                                            colors = listOf(
-                                                primaryColor.copy(alpha = 0.3f),
-                                                Color.Transparent
-                                            )
-                                        )
-                                    )
-
-                                    val curvePath = Path().apply {
-                                        moveTo(points[0].x, points[0].y)
-                                        for (i in 1 until points.size) {
-                                            val p0 = points[i - 1]
-                                            val p1 = points[i]
-                                            val controlX = (p0.x + p1.x) / 2
-                                            quadraticTo(controlX, p0.y, p1.x, p1.y)
-                                        }
-                                    }
-
-                                    drawPath(
-                                        path = curvePath,
-                                        brush = Brush.horizontalGradient(
-                                            colors = listOf(secondaryColor, primaryColor, tertiaryColor)
-                                        ),
-                                        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
-                                    )
-                                }
-
-                                points.forEachIndexed { index, point ->
-                                    val pointColor = when (index) {
-                                        0, 1 -> secondaryColor
-                                        2, 3, 4, 5, 6, 7 -> primaryColor
-                                        else -> tertiaryColor
-                                    }
-                                    drawCircle(
-                                        color = pointColor,
-                                        radius = 5.dp.toPx(),
-                                        center = point
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    val secondaryColor = MaterialTheme.colorScheme.secondary
-                    val primaryColor = MaterialTheme.colorScheme.primary
-                    val tertiaryColor = MaterialTheme.colorScheme.tertiary
-
-                    bandLevels.forEachIndexed { index, level ->
-                        key(index) {
-                            val bandColor = when (index) {
-                                0, 1 -> secondaryColor
-                                2, 3, 4, 5, 6, 7 -> primaryColor
-                                else -> tertiaryColor
-                            }
-                            val bandThumbColor = when (index) {
-                                0, 1 -> MaterialTheme.colorScheme.onSecondary
-                                2, 3, 4, 5, 6, 7 -> MaterialTheme.colorScheme.onPrimary
-                                else -> MaterialTheme.colorScheme.onTertiary
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.width(48.dp),
-                                    horizontalAlignment = Alignment.End
-                                ) {
-                                    Text(
-                                        text = frequencyLabels[index],
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-
-                                CookieHorizontalSlider(
-                                    value = level,
-                                    onValueChange = { roundedLevel ->
-                                        updateBandLevel(index, roundedLevel)
-                                    },
-                                    valueRange = -15f..15f,
-                                    enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(36.dp),
-                                    activeTrackColor = bandColor,
-                                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    thumbColor = bandThumbColor
-                                )
-
-                                Text(
-                                    text = if (level > 0) "+${String.format(Locale.ROOT, "%.1f", level)}" else String.format(Locale.ROOT, "%.1f", level),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = bandColor,
-                                    modifier = Modifier.width(40.dp),
-                                    textAlign = TextAlign.End
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
         }

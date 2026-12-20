@@ -7,6 +7,7 @@ package chromahub.rhythm.app.infrastructure.audio.peq
 
 import chromahub.rhythm.app.util.GsonUtils
 import com.google.gson.reflect.TypeToken
+import com.google.gson.JsonParser
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -55,7 +56,7 @@ data class PeqSettings(
 ) {
     val isFlat: Boolean
         get() = abs(preampDb) < 0.001 && filters.none {
-            it.enabled && (!it.type.hasGain || abs(it.gainDb) >= 0.001)
+            it.enabled && (!it.type.hasGain || abs(it.gainDb) >= 0.05)
         }
 
     fun sanitized(): PeqSettings = copy(
@@ -73,7 +74,7 @@ data class PeqSettings(
     )
 
     companion object {
-        const val MAX_FILTERS = 20
+        const val MAX_FILTERS = 64
 
         fun toJson(settings: PeqSettings): String = GsonUtils.gson.toJson(settings)
 
@@ -82,15 +83,20 @@ data class PeqSettings(
             return try {
                 val trimmed = json.trim()
                 if (trimmed.startsWith("[")) {
-                    val listType = object : TypeToken<List<PeqFilter>>() {}.type
-                    val parsed: List<PeqFilter> = GsonUtils.gson.fromJson(trimmed, listType) ?: return null
-                    if (parsed.isEmpty()) null else PeqSettings(
-                        preampDb = PeqMath.autoPreampDb(parsed),
-                        filters = parsed
-                    ).sanitized()
+                    val array = JsonParser.parseString(trimmed).asJsonArray
+                    if (array.isEmpty) return null
+                    if (array.first().isJsonPrimitive && array.first().asJsonPrimitive.isNumber) {
+                        val legacy = array.mapNotNull { runCatching { it.asDouble }.getOrNull() }
+                        val gains = GraphicEq64.legacyTenBandTo64(legacy.map { it.toFloat() })
+                        PeqFitter.from10BandDirect(gains, GraphicEq64.CENTER_FREQUENCIES_HZ.map { it.toInt() })
+                    } else {
+                        val listType = object : TypeToken<List<PeqFilter>>() {}.type
+                        val parsed: List<PeqFilter> = GsonUtils.gson.fromJson(trimmed, listType) ?: return null
+                        if (parsed.isEmpty()) null else PeqSettings(preampDb = PeqMath.autoPreampDb(parsed), filters = parsed).sanitized()
+                    }
                 } else {
                     val parsed = GsonUtils.gson.fromJson(trimmed, PeqSettings::class.java)
-                    if (parsed == null || parsed.filters.isEmpty()) null else parsed.sanitized()
+                    if (parsed == null) null else parsed.sanitized()
                 }
             } catch (_: Exception) {
                 null
@@ -169,7 +175,7 @@ object PeqMath {
 
     fun filterDb(filter: PeqFilter, frequency: Double, sampleRate: Double = DEFAULT_SAMPLE_RATE): Double {
         if (!filter.enabled) return 0.0
-        if (filter.type.hasGain && abs(filter.gainDb) < 0.001) return 0.0
+        if (filter.type.hasGain && abs(filter.gainDb) < 0.05) return 0.0
         if (filter.frequencyHz >= sampleRate * 0.49) return 0.0
         val c = coefficients(filter, sampleRate)
         val w = 2.0 * PI * frequency.coerceIn(1.0, sampleRate * 0.49) / sampleRate

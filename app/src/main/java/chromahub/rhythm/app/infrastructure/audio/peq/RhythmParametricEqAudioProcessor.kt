@@ -36,11 +36,14 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
 
     fun setEnabled(enable: Boolean) {
         this.enabled = enable
+        dspEngine.setEnabled(enable)
         if (!enable) dspEngine.resetState()
     }
 
     fun updateSettings(settings: PeqSettings) {
-        this.activeSettings = settings.sanitized()
+        val clean = settings.sanitized()
+        this.activeSettings = clean
+        dspEngine.updateSettings(clean)
     }
 
     fun currentSettings(): PeqSettings = parentProcessor?.currentSettings() ?: activeSettings
@@ -50,8 +53,9 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     override fun needs16BitDither(): Boolean = true
 
     override fun isBypassed(): Boolean {
-        if (!isEnabled()) return true
-        return currentSettings().isFlat
+        dspEngine.setEnabled(isEnabled())
+        dspEngine.updateSettings(currentSettings())
+        return dspEngine.isBypassed()
     }
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -66,11 +70,8 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     }
 
     override fun processDoubleSamples(samples: DoubleArray, sampleCount: Int) {
-        val cfg = currentSettings()
-        val active = isEnabled() && !cfg.isFlat
-        dspEngine.setEnabled(active)
-        if (!active) return
-        dspEngine.updateSettings(cfg)
+        dspEngine.setEnabled(isEnabled())
+        dspEngine.updateSettings(currentSettings())
         dspEngine.configure(sampleRate, channelCount)
         dspEngine.process(samples, sampleCount)
     }
