@@ -2,10 +2,8 @@ name: Android APK
 
 on:
   push:
-    branches: [main, feat/adaptive-dlna-capability-negotiation]
+    branches: [main, feat/adaptive-dlna-capability-negotiation, feat/64-band-parametric-equalizer]
   workflow_dispatch:
-  pull_request:
-    branches: [main]
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -48,6 +46,8 @@ jobs:
           install -m 600 /tmp/rhythm-signing/rhythm_signing_bundle/.config/keystore.properties .config/keystore.properties
           test -s .config/rhythm-release.jks
           test -s .config/keystore.properties
+      - name: Run GitHub release unit tests
+        run: ./gradlew --no-daemon --stacktrace testGithubReleaseUnitTest
       - name: Build GitHub release APK
         env:
           APPLE_MUSIC_FALLBACK_TOKEN: ${{ secrets.APPLE_MUSIC_FALLBACK_TOKEN }}
@@ -95,12 +95,13 @@ jobs:
       - name: Publish downloadable prerelease
         if: >
           github.event_name != 'pull_request' &&
-          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/adaptive-dlna-capability-negotiation')
+          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/adaptive-dlna-capability-negotiation' || github.ref == 'refs/heads/feat/64-band-parametric-equalizer')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="dlna-test-${GITHUB_RUN_ID}"
+          TAG="eq64-test-${GITHUB_RUN_ID}"
           gh release create "$TAG" app/build/outputs/apk/github/release/*.apk \
-            --title "Rhythm DLNA test build ${GITHUB_RUN_NUMBER}" \
-            --notes "Automated GitHub flavor APK for processed PCM DLNA output. Signed with the persistent Rhythm release key." \
+            --target "$GITHUB_SHA" \
+            --title "Rhythm 64-band EQ test build ${GITHUB_RUN_NUMBER}" \
+            --notes "Automated ARM64 GitHub flavor APK for 64-band Graphic/Parametric EQ validation. Signed with the persistent Rhythm release key." \
             --prerelease

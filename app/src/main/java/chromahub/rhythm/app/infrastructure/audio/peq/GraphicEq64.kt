@@ -52,3 +52,32 @@ object GraphicEq64 {
         return interpolateLog(safe, centers).map { it.toFloat() }
     }
 }
+
+
+/** Exactly one software EQ topology is selected at a time. */
+enum class EqualizerDspMode(val storedValue: String) {
+    GRAPHIC_64("GRAPHIC_64"),
+    PARAMETRIC("PARAMETRIC");
+
+    companion object {
+        fun fromStored(value: String?): EqualizerDspMode =
+            entries.firstOrNull { it.storedValue == value } ?: PARAMETRIC
+
+        fun activeStages(mode: EqualizerDspMode, equalizerEnabled: Boolean): Set<EqualizerDspMode> =
+            if (equalizerEnabled) setOf(mode) else emptySet()
+
+        fun accepts(mode: EqualizerDspMode, settings: PeqSettings): Boolean = when (mode) {
+            GRAPHIC_64 -> settings.filters.size == GraphicEq64.BAND_COUNT &&
+                settings.filters.all { it.type == PeqFilterType.PEAKING }
+            PARAMETRIC -> settings.filters.isNotEmpty()
+        }
+    }
+}
+
+/** Shared numeric bounds for manual PEQ fields. */
+object PeqNumericInput {
+    fun frequencyHz(value: Double): Double = value.takeIf { it.isFinite() }?.coerceIn(20.0, 20_000.0) ?: 1_000.0
+    fun gainDb(value: Double): Double = value.takeIf { it.isFinite() }?.coerceIn(-15.0, 15.0) ?: 0.0
+    fun q(value: Double): Double = value.takeIf { it.isFinite() }?.coerceIn(0.1, 16.0) ?: 0.7071
+    fun preampDb(value: Double): Double = value.takeIf { it.isFinite() }?.coerceIn(-24.0, 12.0) ?: 0.0
+}

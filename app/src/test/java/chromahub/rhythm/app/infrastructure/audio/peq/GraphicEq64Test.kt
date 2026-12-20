@@ -36,6 +36,33 @@ class GraphicEq64Test {
         }
     }
 
+    @Test fun dspModeIsStrictlyMutuallyExclusive() {
+        assertEquals(setOf(EqualizerDspMode.GRAPHIC_64), EqualizerDspMode.activeStages(EqualizerDspMode.GRAPHIC_64, true))
+        assertEquals(setOf(EqualizerDspMode.PARAMETRIC), EqualizerDspMode.activeStages(EqualizerDspMode.PARAMETRIC, true))
+        assertTrue(EqualizerDspMode.activeStages(EqualizerDspMode.PARAMETRIC, false).isEmpty())
+
+        val graphic = PeqFitter.from10BandDirect(List(10) { 1f })
+        val parametric = PeqSettings(filters = listOf(PeqFilter(type = PeqFilterType.LOW_PASS)))
+        assertTrue(EqualizerDspMode.accepts(EqualizerDspMode.GRAPHIC_64, graphic))
+        assertFalse(EqualizerDspMode.accepts(EqualizerDspMode.GRAPHIC_64, parametric))
+        assertTrue(EqualizerDspMode.accepts(EqualizerDspMode.PARAMETRIC, parametric))
+        assertFalse(EqualizerDspMode.accepts(EqualizerDspMode.PARAMETRIC, PeqSettings()))
+    }
+
+    @Test fun numericFieldsClampAndFilterTypePickerUsesKnownTypes() {
+        assertEquals(20.0, PeqNumericInput.frequencyHz(-5.0), 0.0)
+        assertEquals(20_000.0, PeqNumericInput.frequencyHz(50_000.0), 0.0)
+        assertEquals(1_000.0, PeqNumericInput.frequencyHz(Double.NaN), 0.0)
+        assertEquals(-15.0, PeqNumericInput.gainDb(-90.0), 0.0)
+        assertEquals(15.0, PeqNumericInput.gainDb(90.0), 0.0)
+        assertEquals(16.0, PeqNumericInput.q(90.0), 0.0)
+        assertEquals(0.7071, PeqNumericInput.q(Double.POSITIVE_INFINITY), 0.0)
+        assertEquals(12.0, PeqNumericInput.preampDb(40.0), 0.0)
+        assertEquals(-24.0, PeqNumericInput.preampDb(-40.0), 0.0)
+        assertEquals(PeqFilterType.LOW_SHELF, PeqFilterType.fromCode("LSC"))
+        assertTrue(PeqFilterType.entries.contains(PeqFilterType.HIGH_PASS))
+    }
+
     @Test fun legacyTenBandValuesMigrateLogarithmically() {
         val migrated = GraphicEq64.legacyTenBandTo64(listOf(6f,4f,2f,0f,-2f,-1f,0f,1f,3f,5f))
         assertEquals(64, migrated.size)

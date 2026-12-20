@@ -10479,6 +10479,39 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
     
+    fun selectEqualizerDspMode(mode: chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode) {
+        appSettings.presetsPrefs.setEqualizerDspMode(mode.storedValue)
+        appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(true)
+        if (mode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64) {
+            appSettings.setAutoEQProfile("")
+            appSettings.presetsPrefs.setAutoEqProfileId(null)
+        }
+    }
+
+    fun saveGraphicEq64Settings(
+        settings: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings,
+        gainsDb: List<Float>
+    ) {
+        val clean = settings.sanitized()
+        require(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.accepts(
+            chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64, clean
+        )) { "Graphic EQ requires exactly 64 peaking filters" }
+        selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64)
+        appSettings.presetsPrefs.setGraphicEq64Json(
+            chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(clean)
+        )
+        appSettings.setEqualizerPreset("Custom")
+        appSettings.setEqualizerBandLevels(gainsDb.take(64).map { it.coerceIn(-15f, 15f) }.joinToString(","))
+    }
+
+    fun saveParametricEqSettings(settings: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings) {
+        val clean = settings.sanitized()
+        selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC)
+        appSettings.presetsPrefs.setParametricEqJson(
+            chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(clean)
+        )
+    }
+
     fun setEqualizerEnabled(enabled: Boolean) {
         val context = getApplication<Application>()
         
@@ -10521,6 +10554,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     
     fun setEqualizerBandLevel(band: Short, level: Short) {
+        selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64)
         val context = getApplication<Application>()
         
         // Clear AutoEQ profile and set preset to Custom when user manually adjusts bands
@@ -10545,7 +10579,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 bandGainsDb = currentLevels,
                 sourceName = "Custom"
             )
-            appSettings.presetsPrefs.setParametricEqJson(
+            appSettings.presetsPrefs.setGraphicEq64Json(
                 chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(peq)
             )
         }
@@ -10672,6 +10706,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     
     fun applyEqualizerPreset(preset: String, levels: List<Float>) {
         val context = getApplication<Application>()
+        val selectedMode = if (preset.startsWith("AutoEQ:", ignoreCase = true)) {
+            chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC
+        } else chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64
+        selectEqualizerDspMode(selectedMode)
         
         // Save to settings
         appSettings.setEqualizerPreset(preset)
@@ -10693,8 +10731,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     sourceName = preset
                 )
             }
-            if (levels.size == 64) appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(true)
-            appSettings.presetsPrefs.setParametricEqJson(
+            appSettings.presetsPrefs.setGraphicEq64Json(
                 chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(directPeq)
             )
             Log.d(TAG, "Cleared AutoEQ profile as user selected preset: $preset")
@@ -10741,6 +10778,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     
     fun applyAutoEQProfile(profile: chromahub.rhythm.app.shared.data.model.AutoEQProfile) {
+        if (profile.name.isNotBlank() && !profile.name.equals("None", ignoreCase = true)) {
+            selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC)
+        }
         if (profile.name.isBlank() || profile.name.equals("None", ignoreCase = true)) {
             Log.d(TAG, "Disabling AutoEQ profile")
             appSettings.setAutoEQProfile("")
@@ -10819,6 +10859,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refitActiveParametricEq(bassGainDb: Float, tiltDbPerOctave: Float) {
+        selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC)
         appSettings.presetsPrefs.setPeqBassGainDb(bassGainDb)
         appSettings.presetsPrefs.setPeqTiltDbPerOctave(tiltDbPerOctave)
         viewModelScope.launch {
@@ -10845,7 +10886,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun importEqualizerApoText(rawText: String, profileName: String? = null): Boolean {
         val parsed = autoEQManager.parseEqualizerApoText(rawText, profileName) ?: return false
-        appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(true)
+        selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC)
         appSettings.presetsPrefs.setParametricEqJson(
             chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(parsed)
         )

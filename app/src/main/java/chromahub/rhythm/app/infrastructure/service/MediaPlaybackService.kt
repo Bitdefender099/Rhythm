@@ -1439,19 +1439,26 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         serviceScope.launch {
             var previousDoublePeq = appSettings.presetsPrefs.doublePrecisionPeqEnabled.value
             var previousEqEnabled = appSettings.equalizerEnabled.value
-            kotlinx.coroutines.flow.combine(
-                appSettings.equalizerEnabled,
-                appSettings.equalizerBandLevels,
-                appSettings.presetsPrefs.parametricEqJson,
-                appSettings.presetsPrefs.doublePrecisionPeqEnabled,
-                appSettings.audioRoutingMode
-            ) { eqEnabled, _, _, doublePeq, routingMode ->
-                Triple(eqEnabled, doublePeq, routingMode)
-            }.drop(1).collect { (eqEnabled, doublePeq, routingMode) ->
+            var previousDspMode = appSettings.presetsPrefs.equalizerDspMode.value
+            kotlinx.coroutines.flow.combine<Any, Pair<Triple<Boolean, Boolean, String>, String>>(
+                listOf(
+                    appSettings.equalizerEnabled,
+                    appSettings.equalizerBandLevels,
+                    appSettings.presetsPrefs.parametricEqJson,
+                    appSettings.presetsPrefs.graphicEq64Json,
+                    appSettings.presetsPrefs.doublePrecisionPeqEnabled,
+                    appSettings.audioRoutingMode,
+                    appSettings.presetsPrefs.equalizerDspMode
+                )
+            ) { values ->
+                Triple(values[0] as Boolean, values[4] as Boolean, values[5] as String) to (values[6] as String)
+            }.drop(1).collect { (state, dspMode) ->
+                val (eqEnabled, doublePeq, routingMode) = state
                 syncParametricEqFromSettings()
-                if (doublePeq != previousDoublePeq || eqEnabled != previousEqEnabled) {
+                if (doublePeq != previousDoublePeq || eqEnabled != previousEqEnabled || dspMode != previousDspMode) {
                     previousDoublePeq = doublePeq
                     previousEqEnabled = eqEnabled
+                    previousDspMode = dspMode
                     val shouldAttach = AudioEffectsCoordinator.shouldAttachPlatformEqualizer(
                         audioRoutingMode = routingMode,
                         doublePrecisionPeqEnabled = doublePeq,
@@ -4154,19 +4161,37 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         val peq = target ?: return
         val bitPerfect = appSettings.audioRoutingMode.value == "app"
         val useDoublePeq = appSettings.presetsPrefs.doublePrecisionPeqEnabled.value
-        val eqEnabled = appSettings.equalizerEnabled.value && !bitPerfect && useDoublePeq
-        val storedPeq = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(
-            appSettings.presetsPrefs.parametricEqJson.value
-        ) ?: run {
-            val bands = AudioEffectsCoordinator.parseBandLevels(appSettings.equalizerBandLevels.value)
-                ?.toList().orEmpty()
-            if (bands.any { kotlin.math.abs(it) >= 0.01f }) {
-                chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(bands)
-            } else {
-                chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings()
-            }
+        val dspMode = chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.fromStored(
+            appSettings.presetsPrefs.equalizerDspMode.value
+        )
+        val activeJson = when (dspMode) {
+            chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64 ->
+                appSettings.presetsPrefs.graphicEq64Json.value
+            chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC ->
+                appSettings.presetsPrefs.parametricEqJson.value
         }
-        peq.updateSettings(storedPeq)
+        val storedPeq = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(activeJson)
+            ?: if (dspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64) {
+                val legacyGraphic = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(
+                    appSettings.presetsPrefs.parametricEqJson.value
+                )?.takeIf { it.sourceName == "64-band Graphic EQ" && it.filters.size == 64 }
+                legacyGraphic ?: run {
+                    val bands = AudioEffectsCoordinator.parseBandLevels(appSettings.equalizerBandLevels.value)
+                        ?.toList().orEmpty()
+                    if (bands.any { kotlin.math.abs(it) >= 0.01f }) {
+                        if (bands.size == 64) chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+                            bands,
+                            chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.map { it.toInt() }
+                        ) else chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(bands)
+                    } else chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings()
+                }
+            } else chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings()
+        // One software processor executes exactly one selected topology and one settings document.
+        val modeCompatible = chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.accepts(
+            dspMode, storedPeq
+        )
+        val eqEnabled = appSettings.equalizerEnabled.value && !bitPerfect && useDoublePeq && modeCompatible
+        peq.updateSettings(if (modeCompatible) storedPeq else chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings())
         peq.setEnabled(eqEnabled && !storedPeq.isFlat)
     }
 
