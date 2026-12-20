@@ -47,11 +47,11 @@ jobs:
           test -s .config/rhythm-release.jks
           test -s .config/keystore.properties
       - name: Run GitHub release unit tests
-        run: ./gradlew --no-daemon --stacktrace testGithubReleaseUnitTest
+        run: ./gradlew --no-daemon --stacktrace :app:testGithubReleaseUnitTest
       - name: Build GitHub release APK
         env:
           APPLE_MUSIC_FALLBACK_TOKEN: ${{ secrets.APPLE_MUSIC_FALLBACK_TOKEN }}
-        run: ./gradlew --no-daemon --stacktrace assembleGithubRelease
+        run: ./gradlew --no-daemon --stacktrace :app:assembleGithubRelease
       - name: Verify APK integrity and Android signing
         shell: bash
         run: |
