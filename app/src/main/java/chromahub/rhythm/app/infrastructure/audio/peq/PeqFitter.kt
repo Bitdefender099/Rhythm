@@ -82,7 +82,7 @@ object PeqFitter {
         sourceName: String? = null
     ): PeqSettings {
         val gains = GraphicEq64.interpolateLog(
-            DoubleArray(bandGainsDb.size) { bandGainsDb[it].toDouble() },
+            DoubleArray(bandFrequenciesHz.size) { bandGainsDb.getOrNull(it)?.toDouble() ?: 0.0 },
             DoubleArray(bandFrequenciesHz.size) { bandFrequenciesHz[it].toDouble() }
         )
         val filters = GraphicEq64.CENTER_FREQUENCIES_HZ.mapIndexed { index, frequency ->
