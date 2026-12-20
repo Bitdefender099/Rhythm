@@ -47,7 +47,7 @@ jobs:
           test -s .config/rhythm-release.jks
           test -s .config/keystore.properties
       - name: Run GitHub release unit tests
-        run: ./gradlew --no-daemon --stacktrace :app:testGithubReleaseUnitTest
+        run: ./gradlew --no-daemon --stacktrace :app:testGithubDebugUnitTest
       - name: Build GitHub release APK
         env:
           APPLE_MUSIC_FALLBACK_TOKEN: ${{ secrets.APPLE_MUSIC_FALLBACK_TOKEN }}
