@@ -350,6 +350,7 @@ fun EqualizerScreen(
     val isBassBoostAvailableState by viewModel.isBassBoostAvailable.collectAsState()
 
     val appSettings = remember { AppSettings.getInstance(context) }
+    val replayGainDrc by appSettings.replayGainDrc.collectAsState()
     val audioRoutingMode by appSettings.audioRoutingMode.collectAsState()
     val isBitPerfectActive = audioRoutingMode == "app"
     val isAudioOffloadActive by appSettings.isAudioOffloadActive.collectAsState()
@@ -1088,6 +1089,35 @@ fun EqualizerScreen(
                         onClick = { viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC) },
                         label = { Text("Parametric EQ") }
                     )
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.replay_gain_prevent_clipping),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = stringResource(R.string.replay_gain_prevent_clipping_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TunerAnimatedSwitch(
+                            checked = replayGainDrc,
+                            onCheckedChange = { appSettings.setReplayGainDrc(it) }
+                        )
+                    }
                 }
 
                 if (dspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64) {
