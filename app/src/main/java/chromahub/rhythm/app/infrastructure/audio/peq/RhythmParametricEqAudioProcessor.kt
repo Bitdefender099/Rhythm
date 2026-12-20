@@ -30,6 +30,22 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
 
     private val dspEngine = ParametricEqProcessor()
 
+    @Volatile
+    private var outputLimiterEnabled: Boolean = true
+
+    @Volatile
+    private var outputCeilingDb: Double = -0.1
+
+    /** Enables/disables the final sample-peak ceiling independently of EQ enablement. */
+    fun setOutputLimiterEnabled(enabled: Boolean) {
+        outputLimiterEnabled = enabled
+    }
+
+    /** Sets the limiter ceiling in dBFS; accepted range is -24 dBFS to 0 dBFS. */
+    fun setOutputCeilingDb(ceilingDb: Double) {
+        outputCeilingDb = if (ceilingDb.isFinite()) ceilingDb.coerceIn(-24.0, 0.0) else -0.1
+    }
+
     fun setParent(parent: RhythmParametricEqAudioProcessor?) {
         this.parentProcessor = parent
     }
@@ -55,7 +71,7 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     override fun isBypassed(): Boolean {
         dspEngine.setEnabled(isEnabled())
         dspEngine.updateSettings(currentSettings())
-        return dspEngine.isBypassed()
+        return dspEngine.isBypassed() && !outputLimiterEnabled
     }
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -74,6 +90,10 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         dspEngine.updateSettings(currentSettings())
         dspEngine.configure(sampleRate, channelCount)
         dspEngine.process(samples, sampleCount)
+        if (outputLimiterEnabled) {
+            chromahub.rhythm.app.infrastructure.audio.dsp.RhythmDoubleDspPipeline
+                .applySoftKneeLimiter(samples, sampleCount, outputCeilingDb)
+        }
     }
 
     override fun processSamples(samples: ShortArray, sampleCount: Int) {

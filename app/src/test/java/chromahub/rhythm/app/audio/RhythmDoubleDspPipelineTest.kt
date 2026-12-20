@@ -65,6 +65,42 @@ class RhythmDoubleDspPipelineTest {
     }
 
     @Test
+    fun softKneeLimiterHonorsCeilingAndSanitizesNonFiniteSamples() {
+        val ceilingDb = -1.0
+        val ceiling = Math.pow(10.0, ceilingDb / 20.0)
+        val samples = doubleArrayOf(0.2, -0.4, 1.2, -3.0, Double.NaN, Double.POSITIVE_INFINITY)
+        RhythmDoubleDspPipeline.applySoftKneeLimiter(samples, samples.size, ceilingDb)
+        assertEquals(0.2, samples[0], 1e-9)
+        assertEquals(-0.4, samples[1], 1e-9)
+        assertTrue(abs(samples[2]) <= ceiling + 1e-9)
+        assertTrue(abs(samples[3]) <= ceiling + 1e-9)
+        assertEquals(0.0, samples[4], 0.0)
+        assertEquals(0.0, samples[5], 0.0)
+    }
+
+    @Test
+    fun parametricAudioProcessorAppliesOptionalCeilingWhileEqIsBypassed() {
+        fun processPeak(limiterEnabled: Boolean): Float {
+            val proc = RhythmParametricEqAudioProcessor().apply {
+                setEnabled(false)
+                setOutputLimiterEnabled(limiterEnabled)
+                configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+            }
+            val input = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+                .putFloat(1.4f).putFloat(-1.4f).putFloat(0.25f).putFloat(-0.25f)
+            input.flip()
+            proc.queueInput(input)
+            val output = proc.getOutput().order(ByteOrder.nativeOrder())
+            val peak = abs(output.getFloat())
+            proc.reset()
+            return peak
+        }
+
+        assertTrue("Enabled limiter must cap the peak below full scale", processPeak(true) <= 0.989f)
+        assertTrue("Disabled limiter must preserve the over-range sample", processPeak(false) > 1.3f)
+    }
+
+    @Test
     fun parameterGlideConvergesMonotonicallyWithoutJumps() {
         val glide = ParameterGlide(initialValue = 0.0, glideSeconds = 0.025).apply {
             setSampleRate(48_000)
