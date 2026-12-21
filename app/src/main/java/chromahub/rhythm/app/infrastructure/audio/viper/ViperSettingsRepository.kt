@@ -182,6 +182,10 @@ class ViperSettingsRepository private constructor(context: Context) {
         val sanitizedFeq = feq.copy(bands = sanitizedBands)
         return c.copy(
             masterGate = if (c.masterGate != null) c.masterGate else default.masterGate,
+            dcRemover = if (c.dcRemover != null) c.dcRemover else default.dcRemover,
+            noiseGate = if (c.noiseGate != null) c.noiseGate else default.noiseGate,
+            expander = if (c.expander != null) c.expander else default.expander,
+            tiltEq = if (c.tiltEq != null) c.tiltEq else default.tiltEq,
             playbackGain = if (c.playbackGain != null) c.playbackGain else default.playbackGain,
             fetCompressor = if (c.fetCompressor != null) c.fetCompressor else default.fetCompressor,
             fireEqualizer = sanitizedFeq,
