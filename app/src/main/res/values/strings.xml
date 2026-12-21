@@ -2947,7 +2947,7 @@
     <string name="eq_manage_all_devices">Manage Devices</string>
     <string name="eq_reorder">Reorder</string>
 
-    <!-- ViPER4Android DSP Engine -->
+    <!-- DSP Engine -->
     <string name="viper_section_output">Output &amp; Engine</string>
     <string name="viper_section_tone">Tone</string>
     <string name="viper_section_bass">Bass &amp; Low-End</string>
@@ -3208,7 +3208,7 @@
     <string name="viper_analog_x_desc">Class-A discrete analog amplifier emulation</string>
     <string name="viper_field_surround">Field Surround</string>
     <string name="viper_field_surround_desc">Multi-dimensional soundstage widening</string>
-    <string name="viper_reverberation">Reverberation</string>
+    <string name="viper_reverberation">Stereo Reverb</string>
     <string name="viper_reverberation_desc">Algorithmic acoustic reverb</string>
     <string name="viper_headphone_surround">Headphone Surround+</string>
     <string name="viper_headphone_surround_desc">Binaural headphone spatial virtualizer</string>

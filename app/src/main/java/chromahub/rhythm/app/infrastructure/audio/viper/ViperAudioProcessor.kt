@@ -79,8 +79,6 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
     // DSP Stages & Filters
     private val convolver = FastConvolver()
 
-    // FireEqualizer 10-band filter bank
-    private val fireEqFilters = Array(10) { BiquadFilter() }
 
     // ViperDDC Headphone Correction filter bank
     private val ddcFilters = Array(5) { BiquadFilter() }
@@ -267,7 +265,6 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
 
     private fun resetDspStates() {
         convolver.reset()
-        for (f in fireEqFilters) f.reset()
         for (f in ddcFilters) f.reset()
         bassFilter.reset()
         bassAntiPopFilter.reset()
@@ -310,14 +307,6 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
     private fun reconfigureFilters() {
         val fs = sampleRate.coerceAtLeast(8000)
         val cfg = getConfig()
-
-        // 1. FireEqualizer (10 Peaking Bands)
-        val freqs = FireEqualizerConfig.FREQUENCIES_10
-        val bands = cfg.fireEqualizer.bands
-        for (i in 0 until min(10, min(freqs.size, bands.size))) {
-            val gain = if (cfg.fireEqualizer.enabled) bands[i] else 0.0f
-            fireEqFilters[i].configure(BiquadFilter.Type.PEAKING, fs, freqs[i].toFloat(), 1.414f, gain)
-        }
 
         // 2. ViperDDC Headphone Correction Curves
         configureDdcFilters(fs, cfg.viperDdc)
@@ -478,9 +467,6 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         val limiterThresholdLinear = 10.0f.pow(cfg.masterGate.limiterThresholdDb / 20.0f)
         val isLimiterEnabled = cfg.masterGate.limiterEnabled
 
-        // FireEqualizer
-        val fireEqEnabled = cfg.fireEqualizer.enabled
-
         // ViperDDC
         val ddcEnabled = cfg.viperDdc.enabled && cfg.viperDdc.deviceName != "None"
 
@@ -625,14 +611,6 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
                 } else {
                     left *= fetMakeup
                     right *= fetMakeup
-                }
-            }
-
-            // 3. FireEqualizer
-            if (fireEqEnabled) {
-                for (i in 0 until 10) {
-                    left = fireEqFilters[i].processLeft(left)
-                    right = fireEqFilters[i].processRight(right)
                 }
             }
 
@@ -946,7 +924,6 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
             var count = 0
             if (pgcEnabled) count++
             if (fetEnabled) count++
-            if (fireEqEnabled) count++
             if (ddcEnabled) count++
             if (bassEnabled) count++
             if (bassMonoEnabled) count++

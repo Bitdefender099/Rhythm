@@ -40,7 +40,7 @@ internal fun viperContentColorFor(color: Color): Color =
     if (color.luminance() > 0.5f) Color.Black else Color.White
 
 /**
- * Labelled slider used inside a ViPER settings item.
+ * Labelled slider used inside a DSP settings item.
  */
 @Composable
 fun ViperSliderRow(
