@@ -617,6 +617,43 @@ fun ViperSettingsScreen(
 
     val clarity = viperConfig.viperClarity
     val clarityItems = buildList {
+        val tilt = viperConfig.tiltEq
+        add(
+            viperEffectItem(
+                icon = MaterialSymbolIcon("tonality", filled = true),
+                title = stringResource(R.string.viper_tilt_eq),
+                description = stringResource(R.string.viper_tilt_eq_desc),
+                effectEnabled = tilt.enabled,
+                available = masterEnabled,
+                onToggle = { enabled ->
+                    onUpdate { it.copy(tiltEq = it.tiltEq.copy(enabled = enabled)) }
+                }
+            )
+        )
+        if (masterEnabled && tilt.enabled) {
+            add(
+                viperParamItem(title = stringResource(R.string.viper_tilt_eq)) {
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_tilt_amount),
+                        value = tilt.tiltDb.coerceIn(-6.0f, 6.0f),
+                        valueRange = -6.0f..6.0f,
+                        valueFormatted = formatDb(tilt.tiltDb.coerceIn(-6.0f, 6.0f)),
+                        onValueChange = { value ->
+                            onUpdate { it.copy(tiltEq = it.tiltEq.copy(tiltDb = value.coerceIn(-6.0f, 6.0f))) }
+                        }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_tilt_pivot),
+                        value = tilt.pivotHz.coerceIn(250, 4000).toFloat(),
+                        valueRange = 250.0f..4000.0f,
+                        valueFormatted = formatHz(tilt.pivotHz.coerceIn(250, 4000)),
+                        onValueChange = { value ->
+                            onUpdate { it.copy(tiltEq = it.tiltEq.copy(pivotHz = value.toInt().coerceIn(250, 4000))) }
+                        }
+                    )
+                }
+            )
+        }
         add(
             viperEffectItem(
                 icon = MaterialSymbolIcon("waves", filled = true),
@@ -1094,6 +1131,121 @@ fun ViperSettingsScreen(
     }
 
     val dynamicsItems = buildList {
+        val noiseGate = viperConfig.noiseGate
+        add(
+            viperEffectItem(
+                icon = MaterialSymbolIcon("volume_off", filled = true),
+                title = stringResource(R.string.viper_noise_gate),
+                description = stringResource(R.string.viper_noise_gate_desc),
+                effectEnabled = noiseGate.enabled,
+                available = masterEnabled,
+                onToggle = { enabled ->
+                    onUpdate { it.copy(noiseGate = it.noiseGate.copy(enabled = enabled)) }
+                }
+            )
+        )
+        if (masterEnabled && noiseGate.enabled) {
+            add(
+                viperParamItem(title = stringResource(R.string.viper_noise_gate)) {
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_gate_threshold),
+                        value = noiseGate.thresholdDb.coerceIn(-60.0f, -20.0f),
+                        valueRange = -60.0f..-20.0f,
+                        valueFormatted = formatDb(noiseGate.thresholdDb.coerceIn(-60.0f, -20.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(noiseGate = it.noiseGate.copy(thresholdDb = value.coerceIn(-60.0f, -20.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_gate_hysteresis),
+                        value = noiseGate.hysteresisDb.coerceIn(0.0f, 12.0f),
+                        valueRange = 0.0f..12.0f,
+                        valueFormatted = formatDb(noiseGate.hysteresisDb.coerceIn(0.0f, 12.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(noiseGate = it.noiseGate.copy(hysteresisDb = value.coerceIn(0.0f, 12.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_gate_floor),
+                        value = noiseGate.floorDb.coerceIn(-80.0f, -20.0f),
+                        valueRange = -80.0f..-20.0f,
+                        valueFormatted = formatDb(noiseGate.floorDb.coerceIn(-80.0f, -20.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(noiseGate = it.noiseGate.copy(floorDb = value.coerceIn(-80.0f, -20.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_gate_attack),
+                        value = noiseGate.attackMs.coerceIn(0.1f, 20.0f),
+                        valueRange = 0.1f..20.0f,
+                        valueFormatted = String.format(Locale.US, "%.1f ms", noiseGate.attackMs.coerceIn(0.1f, 20.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(noiseGate = it.noiseGate.copy(attackMs = value.coerceIn(0.1f, 20.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_gate_hold),
+                        value = noiseGate.holdMs.coerceIn(0.0f, 250.0f),
+                        valueRange = 0.0f..250.0f,
+                        valueFormatted = String.format(Locale.US, "%.0f ms", noiseGate.holdMs.coerceIn(0.0f, 250.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(noiseGate = it.noiseGate.copy(holdMs = value.coerceIn(0.0f, 250.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_gate_release),
+                        value = noiseGate.releaseMs.coerceIn(10.0f, 500.0f),
+                        valueRange = 10.0f..500.0f,
+                        valueFormatted = String.format(Locale.US, "%.0f ms", noiseGate.releaseMs.coerceIn(10.0f, 500.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(noiseGate = it.noiseGate.copy(releaseMs = value.coerceIn(10.0f, 500.0f))) } }
+                    )
+                }
+            )
+        }
+
+        val expander = viperConfig.expander
+        add(
+            viperEffectItem(
+                icon = MaterialSymbolIcon("graphic_eq", filled = true),
+                title = stringResource(R.string.viper_expander),
+                description = stringResource(R.string.viper_expander_desc),
+                effectEnabled = expander.enabled,
+                available = masterEnabled,
+                onToggle = { enabled -> onUpdate { it.copy(expander = it.expander.copy(enabled = enabled)) } }
+            )
+        )
+        if (masterEnabled && expander.enabled) {
+            add(
+                viperParamItem(title = stringResource(R.string.viper_expander)) {
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_expander_threshold),
+                        value = expander.thresholdDb.coerceIn(-60.0f, -12.0f),
+                        valueRange = -60.0f..-12.0f,
+                        valueFormatted = formatDb(expander.thresholdDb.coerceIn(-60.0f, -12.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(expander = it.expander.copy(thresholdDb = value.coerceIn(-60.0f, -12.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_expander_ratio),
+                        value = expander.ratio.coerceIn(1.0f, 4.0f),
+                        valueRange = 1.0f..4.0f,
+                        valueFormatted = String.format(Locale.US, "%.1f:1", expander.ratio.coerceIn(1.0f, 4.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(expander = it.expander.copy(ratio = value.coerceIn(1.0f, 4.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_expander_range),
+                        value = expander.rangeDb.coerceIn(0.0f, 36.0f),
+                        valueRange = 0.0f..36.0f,
+                        valueFormatted = formatDb(-expander.rangeDb.coerceIn(0.0f, 36.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(expander = it.expander.copy(rangeDb = value.coerceIn(0.0f, 36.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_expander_attack),
+                        value = expander.attackMs.coerceIn(0.1f, 50.0f),
+                        valueRange = 0.1f..50.0f,
+                        valueFormatted = String.format(Locale.US, "%.1f ms", expander.attackMs.coerceIn(0.1f, 50.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(expander = it.expander.copy(attackMs = value.coerceIn(0.1f, 50.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_expander_release),
+                        value = expander.releaseMs.coerceIn(10.0f, 500.0f),
+                        valueRange = 10.0f..500.0f,
+                        valueFormatted = String.format(Locale.US, "%.0f ms", expander.releaseMs.coerceIn(10.0f, 500.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(expander = it.expander.copy(releaseMs = value.coerceIn(10.0f, 500.0f))) } }
+                    )
+                }
+            )
+        }
+
         val playbackGain = viperConfig.playbackGain
         add(
             viperEffectItem(

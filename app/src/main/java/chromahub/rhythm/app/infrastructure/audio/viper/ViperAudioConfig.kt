@@ -188,6 +188,31 @@ data class DcRemoverConfig(
     val cutoffHz: Int = 10
 )
 
+data class NoiseGateConfig(
+    val enabled: Boolean = false,
+    val thresholdDb: Float = -48.0f,
+    val hysteresisDb: Float = 6.0f,
+    val floorDb: Float = -72.0f,
+    val attackMs: Float = 3.0f,
+    val holdMs: Float = 80.0f,
+    val releaseMs: Float = 120.0f
+)
+
+data class ExpanderConfig(
+    val enabled: Boolean = false,
+    val thresholdDb: Float = -36.0f,
+    val ratio: Float = 2.0f,
+    val rangeDb: Float = 18.0f,
+    val attackMs: Float = 5.0f,
+    val releaseMs: Float = 100.0f
+)
+
+data class TiltEqConfig(
+    val enabled: Boolean = false,
+    val pivotHz: Int = 1000,
+    val tiltDb: Float = 0.0f
+)
+
 data class StereoImagerConfig(
     val enabled: Boolean = false,
     val lowWidth: Float = 0.7f,
@@ -243,6 +268,9 @@ data class ViperMasterConfig(
     val bindToSystemEffect: Boolean = false,
     val masterGate: MasterGateConfig = MasterGateConfig(),
     val dcRemover: DcRemoverConfig = DcRemoverConfig(),
+    val noiseGate: NoiseGateConfig = NoiseGateConfig(),
+    val expander: ExpanderConfig = ExpanderConfig(),
+    val tiltEq: TiltEqConfig = TiltEqConfig(),
     val playbackGain: PlaybackGainConfig = PlaybackGainConfig(),
     val fetCompressor: FetCompressorConfig = FetCompressorConfig(),
     val fireEqualizer: FireEqualizerConfig = FireEqualizerConfig(),
