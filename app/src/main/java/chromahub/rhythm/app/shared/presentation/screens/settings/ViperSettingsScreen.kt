@@ -1712,10 +1712,22 @@ private fun viperEffectItem(
 private fun viperParamItem(
     title: String,
     content: @Composable () -> Unit
-): Material3SettingsItem = Material3SettingsItem(
-    title = { Text(title) },
-    description = { Column { content() } }
-)
+): Material3SettingsItem {
+    var expanded by rememberSaveable(title) { mutableStateOf(false) }
+    return Material3SettingsItem(
+        title = { Text(title) },
+        description = { if (expanded) Column { content() } },
+        trailingContent = {
+            Icon(
+                imageVector = MaterialSymbolIcon(if (expanded) "expand_less" else "expand_more", filled = true),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        },
+        onClick = { expanded = !expanded }
+    )
+}
 
 private fun applyViperPreset(repository: ViperSettingsRepository, key: String) {
     repository.updateConfig { config ->
