@@ -183,6 +183,11 @@ data class PsychoacousticBassConfig(
     val originalLevel: Float = 0.8f
 )
 
+data class DcRemoverConfig(
+    val enabled: Boolean = false,
+    val cutoffHz: Int = 10
+)
+
 data class StereoImagerConfig(
     val enabled: Boolean = false,
     val lowWidth: Float = 0.7f,
@@ -237,6 +242,7 @@ data class ViperMasterConfig(
     val autoDeviceProfileEnabled: Boolean = true,
     val bindToSystemEffect: Boolean = false,
     val masterGate: MasterGateConfig = MasterGateConfig(),
+    val dcRemover: DcRemoverConfig = DcRemoverConfig(),
     val playbackGain: PlaybackGainConfig = PlaybackGainConfig(),
     val fetCompressor: FetCompressorConfig = FetCompressorConfig(),
     val fireEqualizer: FireEqualizerConfig = FireEqualizerConfig(),

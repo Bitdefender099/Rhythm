@@ -3214,6 +3214,11 @@
     <string name="viper_headphone_surround_desc">Binaural headphone spatial virtualizer</string>
     <string name="viper_differential_surround">Differential Surround</string>
     <string name="viper_differential_surround_desc">Haas-effect phase delay</string>
+    <string name="viper_dc_remover">DC Remover</string>
+    <string name="viper_dc_remover_desc">Independent high-pass filter for removing DC offset</string>
+    <string name="viper_label_dc_cutoff">DC blocker cutoff</string>
+    <string name="viper_label_harmonic_order">Harmonic order</string>
+    <string name="viper_label_original_level">Original bass level</string>
     <string name="viper_agc">Playback Gain (AGC)</string>
     <string name="viper_agc_desc">Automatic gain control with calibrated gain ceiling</string>
     <string name="viper_fet_compressor">FET Compressor</string>

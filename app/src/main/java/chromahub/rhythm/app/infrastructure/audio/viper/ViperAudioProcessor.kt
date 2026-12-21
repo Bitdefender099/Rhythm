@@ -33,6 +33,7 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
 
         fun countActiveEffects(cfg: ViperMasterConfig): Int {
             var count = 0
+            if (cfg.dcRemover.enabled) count++
             if (cfg.playbackGain.enabled) count++
             if (cfg.fetCompressor.enabled) count++
             if (cfg.fireEqualizer.enabled) count++
@@ -98,6 +99,9 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
 
     // Spectrum Extension exciter high-pass filter
     private val specExtHp = BiquadFilter()
+
+    // Independent master DC-offset blocker, separate from the Tube stage.
+    private val dcRemoverFilter = BiquadFilter()
 
     // Tube Simulator DC-blocking high-pass filter
     private val tubeDcBlocker = BiquadFilter()
@@ -211,6 +215,7 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
     fun isForcedBypassed(): Boolean = forcedBypass || (parentProcessor?.isForcedBypassed() == true)
 
     fun updateConfig(newConfig: ViperMasterConfig) {
+        if (config.dcRemover != newConfig.dcRemover) dcRemoverFilter.reset()
         this.config = newConfig
         reconfigureFilters()
         lastAppliedConfig = newConfig
@@ -240,6 +245,7 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val outputFormat = super.configure(inputAudioFormat)
+        dcRemoverFilter.reset()
         reconfigureFilters()
         lastAppliedConfig = getConfig()
         lastAppliedSampleRate = sampleRate
@@ -277,6 +283,7 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         imagerMidLp.reset()
         imagerHighHp.reset()
         psychoBassLp.reset()
+        dcRemoverFilter.reset()
         specExtHp.reset()
         tubeDcBlocker.reset()
         clarityFilter.reset()
@@ -336,8 +343,13 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         }
         clarityFilter.configure(BiquadFilter.Type.PEAKING, fs, clarityFreq, 1.2f, if (clarityCfg.enabled) clarityCfg.gainDb else 0.0f)
 
-        // 6. Psychoacoustic Bass Band-Limiter (Low-pass)
-        psychoBassLp.configure(BiquadFilter.Type.LOW_PASS, fs, cfg.psychoacousticBass.cutoffHz.toFloat(), 0.707f, 0.0f)
+        // Independent DC blocker: low-frequency high-pass, bypassed in the sample loop.
+        val dcCutoff = cfg.dcRemover.cutoffHz.coerceIn(5, 30).toFloat().coerceAtMost(fs * 0.20f)
+        dcRemoverFilter.configure(BiquadFilter.Type.HIGH_PASS, fs, dcCutoff, 0.707f, 0.0f)
+
+        // 6. Psychoacoustic Bass Band-Limiter (low-pass)
+        val psychoCutoff = cfg.psychoacousticBass.cutoffHz.coerceIn(40, 140).toFloat().coerceAtMost(fs * 0.20f)
+        psychoBassLp.configure(BiquadFilter.Type.LOW_PASS, fs, psychoCutoff, 0.707f, 0.0f)
 
         // 7. Spectrum Extension Band-Limiter (High-pass exciter)
         specExtHp.configure(BiquadFilter.Type.HIGH_PASS, fs, 7000.0f, 0.707f, 0.0f)
@@ -446,9 +458,18 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         }
     }
 
+    private fun softLimitExciter(sample: Float): Float {
+        val normalized = sample / 32768.0f
+        val magnitude = abs(normalized)
+        if (magnitude <= 0.85f) return sample
+        val limited = 0.85f + 0.13f * tanh((magnitude - 0.85f) / 0.13f)
+        return sign(normalized) * limited * 32768.0f
+    }
+
     override fun processDoubleSamples(samples: DoubleArray, sampleCount: Int) {
         val cfg = getConfig()
         if (cfg !== lastAppliedConfig && cfg != lastAppliedConfig || sampleRate != lastAppliedSampleRate) {
+            if (sampleRate != lastAppliedSampleRate) dcRemoverFilter.reset()
             reconfigureFilters()
             lastAppliedConfig = cfg
             lastAppliedSampleRate = sampleRate
@@ -495,10 +516,12 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         // Bass Mono
         val bassMonoEnabled = cfg.bassMono.enabled
 
-        // Psychoacoustic Bass
+        // Independent DC blocker and bounded psychoacoustic bass controls.
+        val dcRemoverEnabled = cfg.dcRemover.enabled
         val psychoEnabled = cfg.psychoacousticBass.enabled
-        val psychoIntensity = cfg.psychoacousticBass.intensity
-        val psychoOriginal = cfg.psychoacousticBass.originalLevel
+        val psychoIntensity = cfg.psychoacousticBass.intensity.coerceIn(0.0f, 0.75f)
+        val psychoOriginal = cfg.psychoacousticBass.originalLevel.coerceIn(0.0f, 1.0f)
+        val psychoHarmonicOrder = cfg.psychoacousticBass.harmonicOrder.coerceIn(2, 6)
 
         // Spectrum Extension
         val specExtEnabled = cfg.spectrumExtension.enabled
@@ -589,6 +612,12 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
             var left = samples[sampleIdx].toFloat()
             var right = samples[sampleIdx + 1].toFloat()
 
+            // 0. Independent DC blocker (10 Hz default; state is reset on flush/format changes).
+            if (dcRemoverEnabled) {
+                left = dcRemoverFilter.processLeft(left)
+                right = dcRemoverFilter.processRight(right)
+            }
+
             // 1. Playback Gain Control (AGC)
             if (pgcEnabled) {
                 val inputPeak = max(abs(left), abs(right))
@@ -645,12 +674,13 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
 
             // 7. Psychoacoustic Bass (Band-limited Harmonic Generator)
             if (psychoEnabled) {
-                val bassL = psychoBassLp.processLeft(left)
-                val bassR = psychoBassLp.processRight(right)
-                val bassHarmonic = sin(bassL * Math.PI.toFloat()) * psychoIntensity
-                val bassHarmonicR = sin(bassR * Math.PI.toFloat()) * psychoIntensity
-                left = left * psychoOriginal + bassHarmonic
-                right = right * psychoOriginal + bassHarmonicR
+                val bassL = (psychoBassLp.processLeft(left) / 32768.0f).coerceIn(-0.98f, 0.98f)
+                val bassR = (psychoBassLp.processRight(right) / 32768.0f).coerceIn(-0.98f, 0.98f)
+                // sin(order * asin(x)) is a bounded Chebyshev-style harmonic shaper.
+                val harmonicL = sin(psychoHarmonicOrder * asin(bassL)) * psychoIntensity
+                val harmonicR = sin(psychoHarmonicOrder * asin(bassR)) * psychoIntensity
+                left = softLimitExciter((left * psychoOriginal) + (harmonicL * 32768.0f))
+                right = softLimitExciter((right * psychoOriginal) + (harmonicR * 32768.0f))
             }
 
             // 8. Spectrum Extension (Band-limited Harmonic Exciter)

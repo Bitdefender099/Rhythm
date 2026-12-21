@@ -416,6 +416,34 @@ fun ViperSettingsScreen(
 
     val viperBass = viperConfig.viperBass
     val bassItems = buildList {
+        val dcRemover = viperConfig.dcRemover
+        add(
+            viperEffectItem(
+                icon = MaterialSymbolIcon("filter_alt", filled = true),
+                title = stringResource(R.string.viper_dc_remover),
+                description = stringResource(R.string.viper_dc_remover_desc),
+                effectEnabled = dcRemover.enabled,
+                available = masterEnabled,
+                onToggle = { enabled ->
+                    onUpdate { it.copy(dcRemover = it.dcRemover.copy(enabled = enabled)) }
+                }
+            )
+        )
+        if (masterEnabled && dcRemover.enabled) {
+            add(
+                viperParamItem(title = stringResource(R.string.viper_dc_remover)) {
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_dc_cutoff),
+                        value = dcRemover.cutoffHz.toFloat(),
+                        valueRange = 5.0f..30.0f,
+                        valueFormatted = formatHz(dcRemover.cutoffHz),
+                        onValueChange = { value ->
+                            onUpdate { it.copy(dcRemover = it.dcRemover.copy(cutoffHz = value.toInt().coerceIn(5, 30))) }
+                        }
+                    )
+                }
+            )
+        }
         add(
             viperEffectItem(
                 icon = MaterialSymbolIcon("speaker", filled = true),
@@ -552,7 +580,7 @@ fun ViperSettingsScreen(
                             valueRange = 40.0f..140.0f,
                             valueFormatted = formatHz(psychoacoustic.cutoffHz),
                             onValueChange = { value ->
-                                onUpdate { it.copy(psychoacousticBass = it.psychoacousticBass.copy(cutoffHz = value.toInt())) }
+                                onUpdate { it.copy(psychoacousticBass = it.psychoacousticBass.copy(cutoffHz = value.toInt().coerceIn(40, 140))) }
                             }
                         )
                         ViperSliderRow(
@@ -561,7 +589,24 @@ fun ViperSettingsScreen(
                             valueRange = 0.0f..100.0f,
                             valueFormatted = formatPercent(psychoacoustic.intensity),
                             onValueChange = { value ->
-                                onUpdate { it.copy(psychoacousticBass = it.psychoacousticBass.copy(intensity = value / 100f)) }
+                                onUpdate { it.copy(psychoacousticBass = it.psychoacousticBass.copy(intensity = (value / 100f).coerceIn(0.0f, 0.75f))) }
+                            }
+                        )
+                        ViperSegmentedRow(
+                            label = stringResource(R.string.viper_label_harmonic_order),
+                            options = listOf("2nd", "3rd", "4th", "5th", "6th"),
+                            selectedIndex = (psychoacoustic.harmonicOrder.coerceIn(2, 6) - 2),
+                            onSelectIndex = { index ->
+                                onUpdate { it.copy(psychoacousticBass = it.psychoacousticBass.copy(harmonicOrder = (index + 2).coerceIn(2, 6))) }
+                            }
+                        )
+                        ViperSliderRow(
+                            label = stringResource(R.string.viper_label_original_level),
+                            value = psychoacoustic.originalLevel.coerceIn(0.0f, 1.0f) * 100f,
+                            valueRange = 0.0f..100.0f,
+                            valueFormatted = formatPercent(psychoacoustic.originalLevel.coerceIn(0.0f, 1.0f)),
+                            onValueChange = { value ->
+                                onUpdate { it.copy(psychoacousticBass = it.psychoacousticBass.copy(originalLevel = (value / 100f).coerceIn(0.0f, 1.0f))) }
                             }
                         )
                     }
@@ -1079,7 +1124,7 @@ fun ViperSettingsScreen(
                         valueRange = 0.0f..18.0f,
                         valueFormatted = formatDb(playbackGain.maxGainDb),
                         onValueChange = { value ->
-                            onUpdate { it.copy(playbackGain = it.playbackGain.copy(maxGainDb = value)) }
+                            onUpdate { it.copy(playbackGain = it.playbackGain.copy(maxGainDb = value.coerceIn(0.0f, 18.0f))) }
                         }
                     )
                     ViperSliderRow(
@@ -1088,7 +1133,7 @@ fun ViperSettingsScreen(
                         valueRange = -6.0f..0.0f,
                         valueFormatted = formatDb(playbackGain.outputThresholdDb),
                         onValueChange = { value ->
-                            onUpdate { it.copy(playbackGain = it.playbackGain.copy(outputThresholdDb = value)) }
+                            onUpdate { it.copy(playbackGain = it.playbackGain.copy(outputThresholdDb = value.coerceIn(-6.0f, 0.0f))) }
                         }
                     )
                 }
