@@ -30,6 +30,11 @@ import chromahub.rhythm.app.util.rememberOffMain
 import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
 
 import android.widget.Toast
+import android.content.res.Configuration
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.mediarouter.app.MediaRouteButton
+import com.google.android.gms.cast.framework.CastButtonFactory
+import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.CoroutineScope
@@ -302,6 +307,14 @@ fun HomeScreen(
     val coroutineScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
+    // Keep the Cast chooser consistent with Rhythm's English player UI even when
+    // the device's system locale is Persian or another language.
+    val castButtonContext = remember(context) {
+        val englishConfiguration = Configuration(context.resources.configuration).apply {
+            setLocale(Locale.ENGLISH)
+        }
+        context.createConfigurationContext(englishConfiguration)
+    }
     val isTablet = windowScreenWidthDp() >= 600
     val isLandscapeTablet = isTablet && windowScreenWidthDp() > windowScreenHeightDp()
     val appSettings = remember { AppSettings.getInstance(context) }
@@ -610,6 +623,16 @@ fun HomeScreen(
                     )
                 }
             }
+        },
+        actions = {
+            AndroidView(
+                factory = {
+                    MediaRouteButton(castButtonContext).also { button ->
+                        CastButtonFactory.setUpMediaRouteButton(context, button)
+                    }
+                },
+                modifier = Modifier.size(40.dp)
+            )
         },
         headerActions = buildList {
             val showReorder = !isLandscapeTablet
