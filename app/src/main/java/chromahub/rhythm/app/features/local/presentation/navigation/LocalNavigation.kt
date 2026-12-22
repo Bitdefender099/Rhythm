@@ -7,6 +7,7 @@ package chromahub.rhythm.app.features.local.presentation.navigation
 
 import chromahub.rhythm.app.core.domain.library.LibraryTabPolicy
 import chromahub.rhythm.app.core.domain.library.UnifiedLibraryMerger
+import chromahub.rhythm.app.shared.data.repository.DislikedTrack
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
 import chromahub.rhythm.app.shared.presentation.components.icons.MaterialSymbolIcon
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
@@ -844,6 +845,8 @@ fun LocalNavigation(
                     isShuffleEnabled = isShuffleEnabled,
                     repeatMode = repeatMode,
                     isFavorite = isFavorite,
+                    dislikedSongIds = dislikedSongIds,
+                    pendingDeleteQueue = pendingDeleteQueue,
                     sortOrder = sortOrder,
                     showLyrics = showLyrics,
                     showOnlineOnlyLyrics = showOnlineOnlyLyrics,
@@ -952,6 +955,8 @@ fun LocalNavigation(
                 isShuffleEnabled = isShuffleEnabled,
                 repeatMode = repeatMode,
                 isFavorite = isFavorite,
+                dislikedSongIds = dislikedSongIds,
+                pendingDeleteQueue = pendingDeleteQueue,
                 sortOrder = sortOrder,
                 showLyrics = showLyrics,
                 showOnlineOnlyLyrics = showOnlineOnlyLyrics,
@@ -1035,6 +1040,8 @@ private fun LocalNavigationContent(
     isShuffleEnabled: Boolean,
     repeatMode: Int,
     isFavorite: Boolean,
+    dislikedSongIds: Set<String>,
+    pendingDeleteQueue: List<DislikedTrack>,
     sortOrder: MusicViewModel.SortOrder,
     showLyrics: Boolean,
     showOnlineOnlyLyrics: Boolean,
