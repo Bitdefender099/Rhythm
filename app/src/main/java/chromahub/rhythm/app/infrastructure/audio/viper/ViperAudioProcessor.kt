@@ -77,6 +77,8 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
     @Volatile
     private var dspAbComparatorState: DspAbComparatorState = DspAbComparatorState()
 
+    private var audioThreadDspAbBypassed: Boolean? = null
+
     private val dspAbGainRamp = DspAbGainRamp()
 
     // Transient bypass (e.g., Bit-Perfect routing mode) without overwriting saved user config
@@ -225,10 +227,18 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
     }
 
     fun setDspAbComparatorState(state: DspAbComparatorState) {
-        if (dspAbComparatorState.bypassed != state.bypassed) {
-            resetDspStates()
-        }
         dspAbComparatorState = state
+    }
+
+    private fun resetForDspAbTransition() {
+        val bypassed = currentDspAbComparatorState().bypassed
+        val previous = audioThreadDspAbBypassed
+        if (previous != null && previous != bypassed) resetDspStates()
+        audioThreadDspAbBypassed = bypassed
+    }
+
+    override fun onAudioBufferStart() {
+        resetForDspAbTransition()
     }
 
     private fun currentDspAbComparatorState(): DspAbComparatorState =
@@ -563,6 +573,7 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
     }
 
     override fun processDoubleSamples(samples: DoubleArray, sampleCount: Int) {
+        resetForDspAbTransition()
         val cfg = getConfig()
         val abState = currentDspAbComparatorState()
         val abBypassed = abState.bypassed

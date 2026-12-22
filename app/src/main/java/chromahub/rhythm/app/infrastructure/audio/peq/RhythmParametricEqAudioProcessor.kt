@@ -119,6 +119,8 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     @Volatile
     private var dspAbComparatorState: DspAbComparatorState = DspAbComparatorState()
 
+    private var audioThreadDspAbBypassed: Boolean? = null
+
     @Volatile
     private var activeSettings: PeqSettings = PeqSettings()
 
@@ -145,8 +147,18 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     }
 
     fun setDspAbComparatorState(state: DspAbComparatorState) {
-        if (dspAbComparatorState.bypassed != state.bypassed) dspEngine.resetState()
         dspAbComparatorState = state
+    }
+
+    private fun resetForDspAbTransition() {
+        val bypassed = currentDspAbComparatorState().bypassed
+        val previous = audioThreadDspAbBypassed
+        if (previous != null && previous != bypassed) dspEngine.resetState()
+        audioThreadDspAbBypassed = bypassed
+    }
+
+    override fun onAudioBufferStart() {
+        resetForDspAbTransition()
     }
 
     private fun currentDspAbComparatorState(): DspAbComparatorState =
@@ -212,6 +224,7 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     }
 
     override fun processDoubleSamples(samples: DoubleArray, sampleCount: Int) {
+        resetForDspAbTransition()
         val count = sampleCount.coerceIn(0, samples.size)
         telemetryBufferCounter++
         val publishTelemetry = telemetryBufferCounter >= 8

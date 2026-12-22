@@ -34,4 +34,17 @@ class DspAbComparatorTest {
         ramp.setTargetDb(-6.0)
         assertTrue(ramp.nextGain() < 1.0)
     }
+
+    @Test
+    fun gainRampConvergesOnExactlyTheFinalTwentyMillisecondSample() {
+        val ramp = DspAbGainRamp(sampleRate = 48_000, rampDurationMs = 20)
+        val target = DspAbComparator.gainForDb(6.0)
+        ramp.setTargetDb(6.0)
+
+        repeat(48_000 * 20 / 1_000 - 2) {
+            ramp.nextGain()
+        }
+        assertTrue(ramp.nextGain() < target)
+        assertEquals(target, ramp.nextGain(), 0.0)
+    }
 }

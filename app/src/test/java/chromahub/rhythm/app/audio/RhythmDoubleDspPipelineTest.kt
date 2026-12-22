@@ -7,6 +7,7 @@ package chromahub.rhythm.app.audio
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparatorState
 import chromahub.rhythm.app.infrastructure.audio.dsp.ParameterGlide
 import chromahub.rhythm.app.infrastructure.audio.dsp.RhythmDoubleDspPipeline
 import chromahub.rhythm.app.infrastructure.audio.dsp.TpdfDitherState
@@ -22,11 +23,193 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import kotlin.math.pow
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 class RhythmDoubleDspPipelineTest {
+
+    @Test
+    fun rhythmAudioProcessorQueueInputHonorsZeroCopyBypassDecision() {
+        val processor = QueueInputProbeProcessor().apply {
+            configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+        }
+
+        val bypassInput = floatInput(0.25f, -0.25f)
+        processor.queueInput(bypassInput)
+        val bypassOutput = processor.getOutput().order(ByteOrder.nativeOrder())
+        assertEquals(0.25f, bypassOutput.getFloat(), 0.0f)
+        assertEquals(-0.25f, bypassOutput.getFloat(), 0.0f)
+        assertEquals(0, processor.processedBuffers)
+
+        processor.bypassed = false
+        processor.queueInput(floatInput(0.25f, -0.25f))
+        val processedOutput = processor.getOutput().order(ByteOrder.nativeOrder())
+        assertEquals(0.5f, processedOutput.getFloat(), 0.0f)
+        assertEquals(-0.5f, processedOutput.getFloat(), 0.0f)
+        assertEquals(1, processor.processedBuffers)
+    }
+
+    @Test
+    fun parametricEqAndViperShareAbStateWithCompensationAppliedOnlyOnce() {
+        val state = DspAbComparatorState(bypassed = true, compensationDb = 6.0f)
+        val peq = RhythmParametricEqAudioProcessor().apply {
+            setEnabled(true)
+            setOutputLimiterEnabled(false)
+            setDspAbComparatorState(state)
+            configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+        }
+        val viper = ViperAudioProcessor().apply {
+            updateConfig(
+                ViperMasterConfig(
+                    masterEnabled = true,
+                    masterGate = MasterGateConfig(limiterEnabled = false)
+                )
+            )
+            setDspAbComparatorState(state)
+            configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+        }
+
+        assertTrue(peq.isBypassed())
+        assertTrue(!viper.isBypassed())
+        val frames = 962
+        val inputSamples = FloatArray(frames * 2) { 0.05f }
+        val peqInput = floatInput(*inputSamples)
+        peq.queueInput(peqInput)
+        val peqOutput = peq.getOutput().order(ByteOrder.nativeOrder())
+        assertEquals(0.05f, peqOutput.getFloat(), 0.0f)
+        assertEquals(0.05f, peqOutput.getFloat(), 0.0f)
+
+        val viperInput = floatInput(*inputSamples)
+        viper.queueInput(viperInput)
+        val viperOutput = viper.getOutput().order(ByteOrder.nativeOrder())
+        val target = 0.05 * 10.0.pow(6.0 / 20.0)
+        for (frame in 0 until 958) {
+            viperOutput.getFloat()
+            viperOutput.getFloat()
+        }
+        assertTrue(viperOutput.getFloat() < target.toFloat())
+        assertTrue(viperOutput.getFloat() < target.toFloat())
+        assertEquals(target.toFloat(), viperOutput.getFloat(), 1e-6f)
+        assertEquals(target.toFloat(), viperOutput.getFloat(), 1e-6f)
+        peq.reset()
+        viper.reset()
+    }
+
+    @Test
+    fun abBypassPreservesIndependentPeqAndViperLimiterTelemetry() {
+        val peq = RhythmParametricEqAudioProcessor().apply {
+            setEnabled(false)
+            setOutputLimiterEnabled(true)
+            configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+        }
+        repeat(8) {
+            peq.queueInput(floatInput(1.5f, -1.5f, 0.5f, -0.5f))
+            peq.getOutput()
+        }
+        val peqBeforeBypass = RhythmParametricEqAudioProcessor.telemetrySnapshot()
+        assertTrue(peqBeforeBypass.limiterGainReductionDb > 0.0)
+
+        val viper = ViperAudioProcessor().apply {
+            updateConfig(
+                ViperMasterConfig(
+                    masterEnabled = true,
+                    masterGate = MasterGateConfig(limiterEnabled = true, limiterThresholdDb = -6.0f)
+                )
+            )
+            configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+        }
+        repeat(20) {
+            viper.queueInput(floatInput(1.5f, -1.5f, 0.5f, -0.5f))
+            viper.getOutput()
+        }
+        val viperBeforeBypass = ViperAudioProcessor.globalTelemetry.value
+        assertTrue(viperBeforeBypass.masterLimiterGainReductionDb > 0.0f)
+
+        peq.setOutputLimiterEnabled(false)
+        val bypassState = DspAbComparatorState(bypassed = true)
+        peq.setDspAbComparatorState(bypassState)
+        viper.setDspAbComparatorState(bypassState)
+        peq.queueInput(floatInput(0.25f, -0.25f))
+        peq.getOutput()
+        viper.queueInput(floatInput(0.25f, -0.25f))
+        viper.getOutput()
+
+        val peqAfterBypass = RhythmParametricEqAudioProcessor.telemetrySnapshot()
+        val viperAfterBypass = ViperAudioProcessor.globalTelemetry.value
+        assertEquals(peqBeforeBypass.inputPeakDbfs, peqAfterBypass.inputPeakDbfs, 0.0)
+        assertEquals(peqBeforeBypass.outputPeakDbfs, peqAfterBypass.outputPeakDbfs, 0.0)
+        assertEquals(peqBeforeBypass.limiterGainReductionDb, peqAfterBypass.limiterGainReductionDb, 0.0)
+        assertEquals(
+            viperBeforeBypass.masterLimiterGainReductionDb,
+            viperAfterBypass.masterLimiterGainReductionDb,
+            0.0f
+        )
+        assertEquals(viperBeforeBypass.peakOutputL, viperAfterBypass.peakOutputL, 0.0f)
+        assertEquals(viperBeforeBypass.peakOutputR, viperAfterBypass.peakOutputR, 0.0f)
+        peq.reset()
+        viper.reset()
+    }
+
+    @Test
+    fun rapidAbTogglesDuringPlaybackKeepOutputFinite() {
+        val peq = RhythmParametricEqAudioProcessor().apply {
+            setEnabled(true)
+            updateSettings(PeqSettings(preampDb = -3.0))
+            setOutputLimiterEnabled(false)
+            configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+        }
+        val viper = ViperAudioProcessor().apply {
+            updateConfig(
+                ViperMasterConfig(
+                    masterEnabled = true,
+                    masterGate = MasterGateConfig(limiterEnabled = false)
+                )
+            )
+            configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+        }
+        val bufferReady = Array(128) { CountDownLatch(1) }
+        val bufferProcessed = Array(128) { CountDownLatch(1) }
+        val failure = AtomicReference<Throwable?>(null)
+        val toggleThread = Thread {
+            try {
+                repeat(bufferReady.size) { index ->
+                    val state = DspAbComparatorState(
+                        bypassed = index % 2 == 0,
+                        compensationDb = if (index % 2 == 0) 6.0f else 0.0f
+                    )
+                    peq.setDspAbComparatorState(state)
+                    viper.setDspAbComparatorState(state)
+                    bufferReady[index].countDown()
+                    if (!bufferProcessed[index].await(1, TimeUnit.SECONDS)) {
+                        throw AssertionError("Audio processing did not observe A/B update $index")
+                    }
+                }
+            } catch (error: Throwable) {
+                failure.set(error)
+            }
+        }
+        toggleThread.start()
+        repeat(bufferReady.size) { index ->
+            assertTrue("Timed out waiting for A/B update $index", bufferReady[index].await(1, TimeUnit.SECONDS))
+            val samples = FloatArray(256) { 0.05f }
+            peq.queueInput(floatInput(*samples))
+            val peqOutput = peq.getOutput().order(ByteOrder.nativeOrder())
+            while (peqOutput.hasRemaining()) assertTrue(peqOutput.getFloat().isFinite())
+            viper.queueInput(floatInput(*samples))
+            val viperOutput = viper.getOutput().order(ByteOrder.nativeOrder())
+            while (viperOutput.hasRemaining()) assertTrue(viperOutput.getFloat().isFinite())
+            bufferProcessed[index].countDown()
+        }
+        toggleThread.join(1_000)
+        assertTrue(!toggleThread.isAlive)
+        assertEquals(null, failure.get())
+        peq.reset()
+        viper.reset()
+    }
 
     @Test
     fun multiFormatReadWritePreservesSignalAcross24And32BitAndFloat() {
@@ -273,5 +456,26 @@ class RhythmDoubleDspPipelineTest {
         // Wait for glide onset -> first sample stays near 1.0 then smoothly attenuates toward -6dB (~0.5)
         val s0 = out.getFloat()
         assertTrue(abs(s0) <= 1.05f)
+    }
+
+    private fun floatInput(vararg samples: Float): ByteBuffer =
+        ByteBuffer.allocateDirect(samples.size * Float.SIZE_BYTES).order(ByteOrder.nativeOrder()).apply {
+            samples.forEach { putFloat(it) }
+            flip()
+        }
+}
+
+private class QueueInputProbeProcessor : chromahub.rhythm.app.infrastructure.audio.RhythmAudioProcessor() {
+    var bypassed = true
+    var processedBuffers = 0
+
+    override fun isEnabled(): Boolean = !bypassed
+    override fun isBypassed(): Boolean = bypassed
+
+    override fun processSamples(samples: ShortArray, sampleCount: Int) = Unit
+
+    override fun processDoubleSamples(samples: DoubleArray, sampleCount: Int) {
+        processedBuffers++
+        for (index in 0 until sampleCount) samples[index] *= 2.0
     }
 }
