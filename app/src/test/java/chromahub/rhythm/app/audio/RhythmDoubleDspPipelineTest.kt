@@ -14,6 +14,9 @@ import chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter
 import chromahub.rhythm.app.infrastructure.audio.peq.PeqFilterType
 import chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings
 import chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.viper.MasterGateConfig
+import chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.viper.ViperMasterConfig
 import chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -140,6 +143,42 @@ class RhythmDoubleDspPipelineTest {
         assertEquals(96_000, afterFormatChange.outputSampleRateHz)
         assertEquals("24-bit PCM", afterFormatChange.inputBitDepth)
         assertTrue(afterFormatChange.outputPeakDbfs <= -119.0)
+        processor.reset()
+    }
+
+    @Test
+    fun viperMasterLimiterTelemetryMeasuresRealReductionAndResets() {
+        val processor = ViperAudioProcessor().apply {
+            updateConfig(
+                ViperMasterConfig(
+                    masterEnabled = true,
+                    masterGate = MasterGateConfig(limiterEnabled = true, limiterThresholdDb = -6.0f)
+                )
+            )
+            configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+        }
+
+        repeat(20) {
+            val input = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+                .putFloat(1.5f).putFloat(-1.5f).putFloat(0.5f).putFloat(-0.5f)
+            input.flip()
+            processor.queueInput(input)
+            processor.getOutput()
+        }
+
+        val measured = ViperAudioProcessor.globalTelemetry.value
+        assertTrue("ViPER Master Limiter must report measured gain reduction", measured.masterLimiterGainReductionDb > 0.0f)
+        assertTrue(measured.masterLimiterEnabled)
+
+        processor.flush()
+        val reset = ViperAudioProcessor.globalTelemetry.value
+        assertEquals(0.0f, reset.masterLimiterGainReductionDb, 0.0f)
+        assertTrue(!reset.isProcessing)
+
+        processor.configure(AudioProcessor.AudioFormat(96_000, 2, C.ENCODING_PCM_24BIT))
+        val formatReset = ViperAudioProcessor.globalTelemetry.value
+        assertEquals(96_000, formatReset.sampleRate)
+        assertEquals(0.0f, formatReset.masterLimiterGainReductionDb, 0.0f)
         processor.reset()
     }
 
