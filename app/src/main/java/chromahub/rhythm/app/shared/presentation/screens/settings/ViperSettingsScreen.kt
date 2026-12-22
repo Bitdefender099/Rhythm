@@ -163,6 +163,7 @@ fun ViperSettingsScreen(
 
     val viperRepo = remember { ViperSettingsRepository.getInstance(context) }
     val viperConfig by viperRepo.configFlow.collectAsState()
+    val viperTelemetry by ViperAudioProcessor.globalTelemetry.collectAsState()
 
     var openSheet by rememberSaveable { mutableStateOf<ViperSheet?>(null) }
     var showMenu by rememberSaveable { mutableStateOf(false) }
@@ -1568,7 +1569,10 @@ fun ViperSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "dsp_telemetry_hud") {
-                DspTelemetryHud()
+                DspTelemetryHud(
+                    masterLimiterEnabled = masterEnabled && viperConfig.masterGate.limiterEnabled,
+                    masterLimiterGainReductionDb = viperTelemetry.masterLimiterGainReductionDb
+                )
             }
 
             item(key = "presets") {
@@ -1836,7 +1840,10 @@ fun ViperSettingsScreen(
 }
 
 @Composable
-private fun DspTelemetryHud() {
+private fun DspTelemetryHud(
+    masterLimiterEnabled: Boolean,
+    masterLimiterGainReductionDb: Float
+) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var snapshot by remember { mutableStateOf(RhythmParametricEqAudioProcessor.telemetrySnapshot()) }
 
@@ -1881,8 +1888,13 @@ private fun DspTelemetryHud() {
                 TelemetryValueRow("Output peak", "${snapshot.outputPeakDbfs.toString().take(6)} dBFS")
                 TelemetryValueRow("4x interpolated peak estimate", "${snapshot.interpolatedPeakEstimateDbfs.toString().take(6)} dBFS")
                 TelemetryValueRow("EQ state", if (snapshot.eqBypassed) "Bypassed" else "Active")
-                TelemetryValueRow("Sample-peak limiter", if (snapshot.limiterEnabled) "Enabled" else "Disabled")
-                TelemetryValueRow("Limiter gain reduction", "${snapshot.limiterGainReductionDb.toString().take(6)} dB")
+                TelemetryValueRow("PEQ sample-peak limiter", if (snapshot.limiterEnabled) "Enabled" else "Disabled")
+                TelemetryValueRow("PEQ limiter gain reduction", "${snapshot.limiterGainReductionDb.toString().take(6)} dB")
+                TelemetryValueRow("ViPER Master Limiter", if (masterLimiterEnabled) "Enabled" else "Disabled")
+                TelemetryValueRow(
+                    "ViPER limiter gain reduction",
+                    "${if (masterLimiterEnabled) masterLimiterGainReductionDb.toString().take(6) else "0.0"} dB"
+                )
             }
         }
     }
