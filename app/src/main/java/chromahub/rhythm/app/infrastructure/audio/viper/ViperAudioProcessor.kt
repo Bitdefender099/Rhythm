@@ -274,6 +274,17 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         reconfigureFilters()
         lastAppliedConfig = getConfig()
         lastAppliedSampleRate = sampleRate
+        val cfg = getConfig()
+        val resetTelemetry = ViperEngineTelemetry(
+            isProcessing = false,
+            sampleRate = sampleRate,
+            channelCount = channelCount,
+            activeEffectsCount = countActiveEffects(cfg),
+            currentDevice = cfg.activeOutputDevice,
+            masterLimiterEnabled = cfg.masterGate.limiterEnabled
+        )
+        _telemetry.value = resetTelemetry
+        _globalTelemetry.value = resetTelemetry
         return outputFormat
     }
 
@@ -288,7 +299,9 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
             activeEffectsCount = countActiveEffects(cfg),
             currentDevice = cfg.activeOutputDevice,
             peakOutputL = 0.0f,
-            peakOutputR = 0.0f
+            peakOutputR = 0.0f,
+            masterLimiterEnabled = cfg.masterGate.limiterEnabled,
+            masterLimiterGainReductionDb = 0.0f
         )
         _telemetry.value = telem
         _globalTelemetry.value = telem
@@ -687,6 +700,8 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
 
         var peakL = 0.0f
         var peakR = 0.0f
+        val measureLimiterTelemetry = telemetryUpdateCounter >= 19
+        var maximumLimiterGainReductionDb = 0.0f
 
         var sampleIdx = 0
         while (sampleIdx < sampleCount) {
@@ -1053,10 +1068,22 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
                 if (absL > knee) {
                     val excess = (absL - knee) / headroom
                     left = (knee + tanh(excess) * headroom) * sign(left)
+                    if (measureLimiterTelemetry && abs(left) > 0.0f) {
+                        maximumLimiterGainReductionDb = max(
+                            maximumLimiterGainReductionDb,
+                            20.0f * log10(absL / abs(left))
+                        )
+                    }
                 }
                 if (absR > knee) {
                     val excess = (absR - knee) / headroom
                     right = (knee + tanh(excess) * headroom) * sign(right)
+                    if (measureLimiterTelemetry && abs(right) > 0.0f) {
+                        maximumLimiterGainReductionDb = max(
+                            maximumLimiterGainReductionDb,
+                            20.0f * log10(absR / abs(right))
+                        )
+                    }
                 }
             }
 
@@ -1111,7 +1138,9 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
                 activeEffectsCount = count,
                 currentDevice = cfg.activeOutputDevice,
                 peakOutputL = peakL,
-                peakOutputR = peakR
+                peakOutputR = peakR,
+                masterLimiterEnabled = isLimiterEnabled,
+                masterLimiterGainReductionDb = maximumLimiterGainReductionDb
             )
             _telemetry.value = telem
             _globalTelemetry.value = telem
