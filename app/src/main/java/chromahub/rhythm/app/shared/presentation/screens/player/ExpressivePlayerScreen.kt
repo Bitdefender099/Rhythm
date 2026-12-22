@@ -335,6 +335,7 @@ fun ExpressivePlayerScreen(
     val playerAmbientBackdropEnabled by appSettings.playerAmbientBackdropEnabled.collectAsState()
     val playerAmbientBackdropIntensity by appSettings.playerAmbientBackdropIntensity.collectAsState()
     val playerAmbientInfiniteZoom by appSettings.playerAmbientInfiniteZoom.collectAsState()
+    val seasonVisualizationMode by appSettings.seasonVisualizationMode.collectAsState()
     val agslFluidBackdropEnabled by appSettings.uiPrefs.agslFluidBackdropEnabled.collectAsState()
     val playerAccentBackgroundEnabled by appSettings.playerAccentBackgroundEnabled.collectAsState()
     val playerArtworkColorIgnoreTheme by appSettings.playerArtworkColorIgnoreTheme.collectAsState()
@@ -1248,6 +1249,13 @@ fun ExpressivePlayerScreen(
                 }
             )
         }
+
+        SeasonParticleOverlay(
+            mode = seasonVisualizationMode,
+            isPlaying = isPlaying,
+            hasActiveTrack = song != null,
+            modifier = Modifier.fillMaxSize()
+        )
 
         Column(
             modifier = Modifier.fillMaxSize().statusBarsPadding().then(swipeMinimizeModifier)

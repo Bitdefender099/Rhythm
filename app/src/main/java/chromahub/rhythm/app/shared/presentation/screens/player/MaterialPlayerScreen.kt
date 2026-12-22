@@ -343,6 +343,7 @@ fun MaterialPlayerScreen(
     val artistSeparatorDelimiters by appSettings.artistSeparatorDelimiters.collectAsState()
     val materialAmbientBackdropEnabled by appSettings.materialAmbientBackdropEnabled.collectAsState()
     val playerAmbientBackdropIntensity by appSettings.playerAmbientBackdropIntensity.collectAsState()
+    val seasonVisualizationMode by appSettings.seasonVisualizationMode.collectAsState()
     val playerArtworkColorIgnoreTheme by appSettings.playerArtworkColorIgnoreTheme.collectAsState()
     val themeIntensity by appSettings.themeIntensity.collectAsState()
     val forcePlayerCompactMode by appSettings.forcePlayerCompactMode.collectAsState()
@@ -794,6 +795,13 @@ fun MaterialPlayerScreen(
             } else {
                 Box(Modifier.fillMaxSize().background(playerBackgroundColor))
             }
+
+            SeasonParticleOverlay(
+                mode = seasonVisualizationMode,
+                isPlaying = isPlaying,
+                hasActiveTrack = song != null,
+                modifier = Modifier.fillMaxSize()
+            )
 
             Column(
                 modifier = Modifier

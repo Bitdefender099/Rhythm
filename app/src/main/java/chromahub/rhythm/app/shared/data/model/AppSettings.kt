@@ -198,6 +198,7 @@ class AppSettings private constructor(context: Context) {
         // Player Theme Settings
         private const val KEY_PLAYER_THEME_ID = "player_theme_id" // ID of the selected player theme (default, compact, large, minimal)
         private const val KEY_MINI_PLAYER_THEME_ID = "miniplayer_theme_id"
+        private const val KEY_SEASON_VISUALIZATION_MODE = "season_visualization_mode"
         private const val KEY_USE_EXPERIMENTAL_PLAYER_UI = "use_experimental_player_ui"
         private const val KEY_ENABLE_ALBUM_EDITING = "enable_album_editing"
 
@@ -969,6 +970,16 @@ class AppSettings private constructor(context: Context) {
     // Player Theme Settings
     private val _playerThemeId = MutableStateFlow(prefs.getString(KEY_PLAYER_THEME_ID, "MATERIAL") ?: "MATERIAL")
     val playerThemeId: StateFlow<String> = _playerThemeId.asStateFlow()
+
+    private val _seasonVisualizationMode = MutableStateFlow(
+        SeasonVisualizationMode.fromName(prefs.getString(KEY_SEASON_VISUALIZATION_MODE, null))
+    )
+    val seasonVisualizationMode: StateFlow<SeasonVisualizationMode> = _seasonVisualizationMode.asStateFlow()
+
+    fun setSeasonVisualizationMode(mode: SeasonVisualizationMode) {
+        prefs.edit { putString(KEY_SEASON_VISUALIZATION_MODE, mode.name) }
+        _seasonVisualizationMode.value = mode
+    }
     
     private val _miniPlayerThemeId = MutableStateFlow(prefs.getString(KEY_MINI_PLAYER_THEME_ID, "EXPRESSIVE") ?: "EXPRESSIVE")
     val miniPlayerThemeId: StateFlow<String> = _miniPlayerThemeId.asStateFlow()

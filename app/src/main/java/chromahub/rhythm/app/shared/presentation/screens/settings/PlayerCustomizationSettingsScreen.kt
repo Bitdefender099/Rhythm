@@ -102,6 +102,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import chromahub.rhythm.app.BuildConfig
 import chromahub.rhythm.app.shared.data.model.AppSettings
+import chromahub.rhythm.app.shared.data.model.SeasonVisualizationMode
 import chromahub.rhythm.app.shared.data.model.Playlist
 import chromahub.rhythm.app.shared.data.model.Song
 import chromahub.rhythm.app.shared.data.repository.PlaybackStatsRepository
@@ -182,6 +183,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
 
     // State variables
     val playerThemeId by appSettings.playerThemeId.collectAsState()
+    val seasonVisualizationMode by appSettings.seasonVisualizationMode.collectAsState()
     val isExpressiveActive = playerThemeId != "MATERIAL"
     val playerShowSeekButtons by appSettings.playerShowSeekButtons.collectAsState()
     val playerSeekIntervalSeconds by appSettings.playerSeekIntervalSeconds.collectAsState()
@@ -213,6 +215,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
     var showPlayerProgressStyleSheet by remember { mutableStateOf(false) }
     var showPlayerThumbStyleSheet by remember { mutableStateOf(false) }
     var showAmbientIntensitySheet by remember { mutableStateOf(false) }
+    var showSeasonModeDialog by remember { mutableStateOf(false) }
 
     CollapsibleHeaderScreen(
         title = context.getString(R.string.settings_player),
@@ -260,6 +263,19 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                                         },
                                         modifier = Modifier.fillMaxWidth()
                                     )
+                                }
+                            }
+                        ),
+                        Material3SettingsItem(
+                            icon = MaterialSymbolIcon("auto_awesome"),
+                            title = { Text(stringResource(R.string.season_visualization_title)) },
+                            description = {
+                                Column {
+                                    Text(stringResource(R.string.season_visualization_description))
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    OutlinedButton(onClick = { showSeasonModeDialog = true }) {
+                                        Text("${seasonVisualizationMode.name} · ${seasonVisualizationMode.persianLabel}")
+                                    }
                                 }
                             }
                         )
@@ -747,6 +763,44 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
 
             item { Spacer(modifier = Modifier.height(24.dp)) }
         }
+    }
+
+    if (showSeasonModeDialog) {
+        AlertDialog(
+            onDismissRequest = { showSeasonModeDialog = false },
+            title = { Text(stringResource(R.string.season_visualization_title)) },
+            text = {
+                Column {
+                    SeasonVisualizationMode.entries.forEach { option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    appSettings.setSeasonVisualizationMode(option)
+                                    showSeasonModeDialog = false
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = seasonVisualizationMode == option,
+                                onClick = {
+                                    appSettings.setSeasonVisualizationMode(option)
+                                    showSeasonModeDialog = false
+                                }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("${option.name} · ${option.persianLabel}")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSeasonModeDialog = false }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            }
+        )
     }
 
     if (showChipOrderBottomSheet) {

@@ -1014,6 +1014,8 @@
     <string name="settings_home_customization_desc">Quick actions, recent music</string>
     <string name="settings_player_customization">Player</string>
     <string name="settings_player_customization_desc">Player layout, controls, and progress bar</string>
+    <string name="season_visualization_title">Seasonal particles</string>
+    <string name="season_visualization_description">Show subtle seasonal particles over the player background</string>
     <string name="settings_miniplayer_customization">Mini Player</string>
     <string name="settings_miniplayer_customization_desc">Mini player style and controls</string>
     <string name="settings_album_bottom_sheet_gradient_blur">Album Screen Gradient/Blur</string>
