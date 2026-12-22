@@ -6,11 +6,18 @@
 package chromahub.rhythm.app.shared.presentation.screens.player
 
 import android.os.Build
+import android.provider.MediaStore
+import android.app.Activity
+import android.app.RecoverableSecurityException
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.IntentSenderRequest
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.animation.AnimatedVisibility
@@ -27,6 +34,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -98,6 +106,7 @@ import chromahub.rhythm.app.R
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import chromahub.rhythm.app.network.AppleMusicCanvasProvider
 import chromahub.rhythm.app.network.CanvasArtwork
 import chromahub.rhythm.app.shared.data.model.CanvasNetworkMode
@@ -136,10 +145,12 @@ fun PlayerScreen(
     onToggleShuffle: () -> Unit = {},
     onToggleRepeat: () -> Unit = {},
     onToggleFavorite: () -> Unit = {},
+    isDisliked: Boolean = false,
     onAddToPlaylist: () -> Unit = {},
     isShuffleEnabled: Boolean = false,
     repeatMode: Int = 0,
     isFavorite: Boolean = false,
+    isQueuedForDelete: Boolean = false,
     showLyrics: Boolean = true,
     onlineOnlyLyrics: Boolean = false,
     lyrics: LyricsData? = null,
@@ -177,8 +188,80 @@ fun PlayerScreen(
     expansionFraction: Float = 1f,
     expansionFractionProvider: () -> Float = { expansionFraction }
 ) {
+    val context = LocalContext.current
     val playerThemeId by appSettings.playerThemeId.collectAsState()
+    val scope = rememberCoroutineScope()
     var showFullScreenLyrics by remember { mutableStateOf(false) }
+    var showDislikeConfirmation by remember(song?.id) { mutableStateOf(false) }
+    var pendingDeleteTarget by remember { mutableStateOf<Song?>(null) }
+
+    val deleteRequestLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val target = pendingDeleteTarget
+        if (result.resultCode == Activity.RESULT_OK && target != null) {
+            val stillExists = try {
+                context.contentResolver.query(
+                    target.uri,
+                    arrayOf(MediaStore.MediaColumns._ID),
+                    null,
+                    null,
+                    null
+                )?.use { it.moveToFirst() } ?: false
+            } catch (_: Exception) {
+                true
+            }
+            if (!stillExists) {
+                musicViewModel.markPendingDeleteCompleted(listOf(target.id))
+                Toast.makeText(context, "Track deleted.", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "The file is still present or locked; it remains disliked.", Toast.LENGTH_LONG).show()
+            }
+        } else if (result.resultCode != Activity.RESULT_OK) {
+            Toast.makeText(context, "Deletion cancelled; the track remains disliked.", Toast.LENGTH_LONG).show()
+        }
+        pendingDeleteTarget = null
+    }
+
+    val deleteCurrentTrack: () -> Unit = {
+        val target = song
+        showDislikeConfirmation = false
+        if (target != null) {
+            musicViewModel.dislikeSong(target, queueForDelete = false)
+            scope.launch {
+                if (!musicViewModel.prepareForDeletion(target)) {
+                    Toast.makeText(context, "Playback has not released this file yet. Stop playback and retry.", Toast.LENGTH_LONG).show()
+                } else if (target.uri.scheme != "content") {
+                    Toast.makeText(context, "This track has no deletable MediaStore item.", Toast.LENGTH_LONG).show()
+                } else {
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            val request = MediaStore.createDeleteRequest(context.contentResolver, listOf(target.uri))
+                            pendingDeleteTarget = target
+                            deleteRequestLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+                        } else {
+                            try {
+                                val deleted = context.contentResolver.delete(target.uri, null, null)
+                                if (deleted > 0) {
+                                    musicViewModel.markPendingDeleteCompleted(listOf(target.id))
+                                    Toast.makeText(context, "Track deleted.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "The file was not deleted; it may be missing or locked.", Toast.LENGTH_LONG).show()
+                                }
+                            } catch (recoverable: RecoverableSecurityException) {
+                                pendingDeleteTarget = target
+                                deleteRequestLauncher.launch(
+                                    IntentSenderRequest.Builder(recoverable.userAction.actionIntent.intentSender).build()
+                                )
+                            }
+                        }
+                    } catch (error: Exception) {
+                        Toast.makeText(context, "Unable to request deletion: ${error.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
 
     val handleBackNavigation by remember(showFullScreenLyrics, expansionFractionProvider) {
         derivedStateOf { showFullScreenLyrics || expansionFractionProvider() > 0.5f }
@@ -191,7 +274,6 @@ fun PlayerScreen(
         }
     }
 
-    val context = LocalContext.current
     val lyricsTimeOffset by musicViewModel.lyricsTimeOffset.collectAsState()
     var showLyricsEditorDialog by remember { mutableStateOf(false) }
 
@@ -438,6 +520,9 @@ fun PlayerScreen(
             onSkipPrevious = onSkipPrevious,
             onSkipNext = onSkipNext,
             onToggleFavorite = onToggleFavorite,
+            onDislikeClick = { showDislikeConfirmation = true },
+            isDisliked = isDisliked,
+            isQueuedForDelete = isQueuedForDelete,
             onToggleShuffle = onToggleShuffle,
             onToggleRepeat = onToggleRepeat,
             onToggleLyrics = { showLyricsView = !showLyricsView },
@@ -880,6 +965,9 @@ fun PlayerScreen(
             onToggleShuffle = onToggleShuffle,
             onToggleRepeat = onToggleRepeat,
             onToggleFavorite = onToggleFavorite,
+            onDislikeClick = { showDislikeConfirmation = true },
+            isDisliked = isDisliked,
+            isQueuedForDelete = isQueuedForDelete,
             onAddToPlaylist = onAddToPlaylist,
             isShuffleEnabled = isShuffleEnabled,
             repeatMode = repeatMode,
@@ -915,6 +1003,45 @@ fun PlayerScreen(
             swipeToDismissEnabled = swipeToDismissEnabled,
             expansionFractionProvider = expansionFractionProvider,
             modifier = modifier
+        )
+    }
+
+    if (showDislikeConfirmation && song != null) {
+        AlertDialog(
+            onDismissRequest = { showDislikeConfirmation = false },
+            title = { Text("Dislike this track?") },
+            text = {
+                Column {
+                    Text("${song.title} — ${song.artist}")
+                    if (isStreamingMode || song.uri.scheme != "content") {
+                        Text("This source cannot be deleted through MediaStore. You can still dislike it.")
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            showDislikeConfirmation = false
+                            musicViewModel.dislikeSong(song, queueForDelete = true)
+                        },
+                        enabled = !isStreamingMode && song.uri.scheme == "content"
+                    ) { Text("Queue for bulk delete") }
+                    Button(
+                        onClick = deleteCurrentTrack,
+                        enabled = !isStreamingMode && song.uri.scheme == "content"
+                    ) { Text("Delete now") }
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        showDislikeConfirmation = false
+                        musicViewModel.dislikeSong(song, queueForDelete = false)
+                    }) { Text("Dislike only") }
+                    TextButton(onClick = { showDislikeConfirmation = false }) { Text("Cancel") }
+                }
+            }
         )
     }
 

@@ -11,7 +11,9 @@ import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
 import chromahub.rhythm.app.shared.presentation.components.icons.MaterialSymbolIcon
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.net.Uri
 import android.util.Log
 import android.widget.Toast
@@ -146,6 +148,8 @@ import chromahub.rhythm.app.shared.presentation.components.player.MiniPlayer
 import chromahub.rhythm.app.shared.presentation.components.player.RhythmPlayerSheet
 import chromahub.rhythm.app.shared.presentation.components.player.SleepTimerBottomSheetNew
 import chromahub.rhythm.app.features.local.presentation.screens.LibraryScreen
+import chromahub.rhythm.app.features.local.presentation.screens.DislikeDeleteQueueScreen
+import chromahub.rhythm.app.worker.PendingDeleteReminderWorker
 import chromahub.rhythm.app.features.local.presentation.screens.HomeScreen
 import chromahub.rhythm.app.shared.presentation.screens.RhythmStatsScreen
 import chromahub.rhythm.app.shared.presentation.screens.rerhythm.ReRhythmRoute
@@ -263,6 +267,7 @@ sealed class Screen(val route: String) {
         fun createRoute(tab: LibraryTab = LibraryTab.SONGS): String = "library?tab=${tab.name.lowercase()}"
     }
     object Player : Screen("player")
+    object DislikeQueue : Screen("dislike_delete_queue")
     object Settings : Screen("settings")
     object AddToPlaylist : Screen("add_to_playlist")
     object PlaylistDetail : Screen("playlist/{playlistId}") {
@@ -508,6 +513,8 @@ fun LocalNavigation(
     val isShuffleEnabled by viewModel.isShuffleEnabled.collectAsState()
     val repeatMode by viewModel.repeatMode.collectAsState()
     val isFavorite by viewModel.isFavorite.collectAsState()
+    val dislikedSongIds by viewModel.dislikedSongIds.collectAsState()
+    val pendingDeleteQueue by viewModel.pendingDeleteQueue.collectAsState()
     val sortOrder by viewModel.sortOrder.collectAsState()
     val showLyrics by viewModel.showLyrics.collectAsState()
     val showOnlineOnlyLyrics by viewModel.showOnlineOnlyLyrics.collectAsState()
@@ -563,6 +570,17 @@ fun LocalNavigation(
 
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
+    LaunchedEffect(context, navController) {
+        var activityContext: Context? = context
+        while (activityContext is ContextWrapper && activityContext !is Activity) {
+            activityContext = activityContext.baseContext
+        }
+        val activity = activityContext as? Activity
+        if (activity?.intent?.action == PendingDeleteReminderWorker.ACTION_OPEN_PENDING_DELETE_QUEUE) {
+            navController.navigate(Screen.DislikeQueue.route) { launchSingleTop = true }
+            activity.intent.action = null
+        }
+    }
     val windowSizeClass = calculateWindowSizeClass(context as android.app.Activity)
     val postureState by rememberDevicePosture()
     // Kept above the phone/landscape layout switch (LocalNavigationContent is composed in either branch), so a
@@ -1458,6 +1476,8 @@ private fun LocalNavigationContent(
                         },
                         isShuffleEnabled = isShuffleEnabled,
                         repeatMode = repeatMode,
+                        isDisliked = currentSong?.id?.let(dislikedSongIds::contains) == true,
+                        isQueuedForDelete = pendingDeleteQueue.any { it.mediaId == currentSong?.id },
                         isFavorite = if (isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(currentSong, streamingSongIds))) {
                             (streamingSongById[currentSong.id] ?: streamingCurrentSong)?.let {
                                 streamingLikedSongIds.contains(it.id)
@@ -4089,6 +4109,7 @@ private fun LocalNavigationContent(
                         streamingFavoriteSongIds = streamingLikedSongIds,
                         streamingDownloadedSongIds = streamingDownloadedSongIds,
                         streamingDownloadingSongIds = streamingDownloadingSongIds,
+                        onOpenDislikeQueue = { navController.navigate(Screen.DislikeQueue.route) },
                         onStreamingToggleDownload = if (isStreamingMode) ({ song ->
                             if (streamingDownloadedSongIds.contains(song.id)) {
                                 streamingMusicViewModel.removeDownload(song.id)
@@ -4101,6 +4122,13 @@ private fun LocalNavigationContent(
                                 }
                             }
                         }) else null
+                    )
+                }
+
+                composable(Screen.DislikeQueue.route) {
+                    DislikeDeleteQueueScreen(
+                        musicViewModel = viewModel,
+                        onBack = { navController.popBackStack() }
                     )
                 }
 
