@@ -14,12 +14,15 @@ import chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter
 import chromahub.rhythm.app.infrastructure.audio.peq.PeqFilterType
 import chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings
 import chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class RhythmDoubleDspPipelineTest {
 
@@ -98,6 +101,87 @@ class RhythmDoubleDspPipelineTest {
 
         assertTrue("Enabled limiter must cap the peak below full scale", processPeak(true) <= 0.989f)
         assertTrue("Disabled limiter must preserve the over-range sample", processPeak(false) > 1.3f)
+    }
+
+    @Test
+    fun telemetryMeasuresLimiterGainReductionAndResetsOnFlushAndFormatChange() {
+        val processor = RhythmParametricEqAudioProcessor().apply {
+            setEnabled(false)
+            setOutputLimiterEnabled(true)
+            configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+        }
+
+        repeat(8) {
+            val input = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+                .putFloat(1.5f).putFloat(-1.5f).putFloat(0.5f).putFloat(-0.5f)
+            input.flip()
+            processor.queueInput(input)
+            processor.getOutput()
+        }
+
+        val measured = RhythmParametricEqAudioProcessor.telemetrySnapshot()
+        assertTrue("Telemetry must come from processed PCM buffers", measured.isProcessing)
+        assertEquals(48_000, measured.inputSampleRateHz)
+        assertEquals(48_000, measured.outputSampleRateHz)
+        assertEquals("32-bit Float", measured.inputBitDepth)
+        assertTrue("Output peak must be measured from limited samples", measured.outputPeakDbfs > -1.0)
+        assertTrue("Limiter gain reduction must be measured, not fabricated", measured.limiterGainReductionDb > 0.0)
+
+        processor.flush()
+        val afterFlush = RhythmParametricEqAudioProcessor.telemetrySnapshot()
+        assertTrue(afterFlush.inputPeakDbfs <= -119.0)
+        assertTrue(afterFlush.outputPeakDbfs <= -119.0)
+        assertEquals(0.0, afterFlush.limiterGainReductionDb, 0.0)
+        assertTrue(!afterFlush.isProcessing)
+
+        processor.configure(AudioProcessor.AudioFormat(96_000, 2, C.ENCODING_PCM_24BIT))
+        val afterFormatChange = RhythmParametricEqAudioProcessor.telemetrySnapshot()
+        assertEquals(96_000, afterFormatChange.inputSampleRateHz)
+        assertEquals(96_000, afterFormatChange.outputSampleRateHz)
+        assertEquals("24-bit PCM", afterFormatChange.inputBitDepth)
+        assertTrue(afterFormatChange.outputPeakDbfs <= -119.0)
+        processor.reset()
+    }
+
+    @Test
+    fun telemetrySnapshotReadsRemainNonBlockingDuringAudioProcessing() {
+        val processor = RhythmParametricEqAudioProcessor().apply {
+            setEnabled(false)
+            setOutputLimiterEnabled(true)
+            configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+        }
+        val finished = AtomicBoolean(false)
+        val failure = AtomicReference<Throwable?>(null)
+        val reader = Thread {
+            try {
+                while (!finished.get()) {
+                    val snapshot = RhythmParametricEqAudioProcessor.telemetrySnapshot()
+                    if (!snapshot.inputPeakDbfs.isFinite() ||
+                        !snapshot.outputPeakDbfs.isFinite() ||
+                        !snapshot.limiterGainReductionDb.isFinite()
+                    ) {
+                        throw AssertionError("Telemetry snapshot contained a non-finite measurement")
+                    }
+                }
+            } catch (error: Throwable) {
+                failure.set(error)
+            }
+        }
+        reader.start()
+
+        repeat(256) {
+            val input = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+                .putFloat(0.9f).putFloat(-0.9f).putFloat(0.3f).putFloat(-0.3f)
+            input.flip()
+            processor.queueInput(input)
+            processor.getOutput()
+        }
+
+        finished.set(true)
+        reader.join(1_000)
+        assertTrue("Snapshot reader must not stall behind the audio thread", !reader.isAlive)
+        assertEquals(null, failure.get())
+        processor.reset()
     }
 
     @Test
