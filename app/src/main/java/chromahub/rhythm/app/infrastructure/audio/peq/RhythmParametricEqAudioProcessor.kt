@@ -151,6 +151,7 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         val bypassed = eqBypassed && !outputLimiterEnabled
         val previous = telemetrySnapshot()
         if (previous.processorBypassed != bypassed ||
+            previous.eqBypassed != eqBypassed ||
             previous.inputSampleRateHz != sampleRate ||
             previous.inputBitDepth != bitDepthLabel(encoding) ||
             previous.limiterEnabled != outputLimiterEnabled
