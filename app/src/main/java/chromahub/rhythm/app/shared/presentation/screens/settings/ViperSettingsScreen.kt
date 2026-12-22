@@ -71,7 +71,6 @@ import androidx.compose.ui.unit.dp
 import chromahub.rhythm.app.R
 import chromahub.rhythm.app.features.local.presentation.screens.equalizer.ViperEngineStatusSheet
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor
-import chromahub.rhythm.app.infrastructure.audio.peq.DspTelemetrySnapshot
 import chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperDdcConfig
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperMasterConfig
