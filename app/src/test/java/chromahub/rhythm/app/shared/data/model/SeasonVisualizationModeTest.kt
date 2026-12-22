@@ -39,10 +39,15 @@ class SeasonVisualizationModeTest {
 
     @Test
     fun modesResolveAutomaticallyOrOverrideTheCalendarAndOffResolvesNothing() {
-        assertEquals(JalaliSeason.SPRING, resolvedSeason(SeasonVisualizationMode.AUTO, 3))
-        assertEquals(JalaliSeason.SUMMER, resolvedSeason(SeasonVisualizationMode.AUTO, 4))
-        assertEquals(JalaliSeason.AUTUMN, resolvedSeason(SeasonVisualizationMode.AUTO, 9))
-        assertEquals(JalaliSeason.WINTER, resolvedSeason(SeasonVisualizationMode.AUTO, 10))
+        val expectedAutoSeasons = listOf(
+            JalaliSeason.SPRING, JalaliSeason.SPRING, JalaliSeason.SPRING,
+            JalaliSeason.SUMMER, JalaliSeason.SUMMER, JalaliSeason.SUMMER,
+            JalaliSeason.AUTUMN, JalaliSeason.AUTUMN, JalaliSeason.AUTUMN,
+            JalaliSeason.WINTER, JalaliSeason.WINTER, JalaliSeason.WINTER
+        )
+        expectedAutoSeasons.forEachIndexed { index, expected ->
+            assertEquals("AUTO Jalali month ${index + 1}", expected, resolvedSeason(SeasonVisualizationMode.AUTO, index + 1))
+        }
         assertEquals(JalaliSeason.WINTER, resolvedSeason(SeasonVisualizationMode.WINTER, 1))
         assertNull(resolvedSeason(SeasonVisualizationMode.OFF, 1))
     }
