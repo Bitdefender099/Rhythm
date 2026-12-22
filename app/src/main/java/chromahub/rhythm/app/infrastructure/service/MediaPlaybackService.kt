@@ -2156,11 +2156,6 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
     
     private fun updateCustomLayout() {
         try {
-            // Create a new instance of the favorite command to avoid reference issues
-            val currentFavoriteCommand = getCurrentFavoriteCommand()
-            val currentShuffleCommand = shuffleCommand
-            val currentRepeatCommand = repeatCommand
-            
             mediaSession?.setMediaButtonPreferences(buildMediaButtonPreferences())
             
             // Update state tracking after successful update
@@ -2216,14 +2211,12 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 lastDislikedState = currentDislikedState
                 lastPlayingState = currentPlayingState
                 
-                val currentFavoriteCommand = getCurrentFavoriteCommand()
-                val currentShuffleCommand = shuffleCommand
-                val currentRepeatCommand = repeatCommand
-                
-                // Create the layout
+                // Keep the standard transport controls in their primary slots and the
+                // optional Like/Dislike and shuffle/repeat actions in secondary/overflow slots.
                 session.setMediaButtonPreferences(buildMediaButtonPreferences())
                 
-                Log.d(TAG, "Smart updated custom layout - Favorite: $currentFavoriteState, " +
+                Log.d(TAG, "Smart updated media buttons - Like: $currentFavoriteState, " +
+                          "Dislike: $currentDislikedState, Playing: $currentPlayingState, " +
                           "Shuffle: $currentShuffleState, Repeat: $currentRepeatMode")
             } catch (e: Exception) {
                 Log.e(TAG, "Error in smart custom layout update", e)
