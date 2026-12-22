@@ -274,6 +274,7 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         reconfigureFilters()
         lastAppliedConfig = getConfig()
         lastAppliedSampleRate = sampleRate
+        telemetryUpdateCounter = 0
         val cfg = getConfig()
         val resetTelemetry = ViperEngineTelemetry(
             isProcessing = false,
@@ -291,6 +292,7 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
     override fun flush() {
         super.flush()
         resetDspStates()
+        telemetryUpdateCounter = 0
         val cfg = getConfig()
         val telem = ViperEngineTelemetry(
             isProcessing = false,
