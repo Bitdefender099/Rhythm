@@ -7,6 +7,7 @@ package chromahub.rhythm.app.infrastructure.audio.peq
 
 import androidx.annotation.OptIn
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import chromahub.rhythm.app.infrastructure.audio.RhythmAudioProcessor
 import kotlin.math.roundToInt
@@ -18,6 +19,81 @@ import kotlin.math.roundToInt
  */
 @OptIn(UnstableApi::class)
 class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
+
+    companion object {
+        @Volatile
+        private var latestTelemetry = DspTelemetrySnapshot()
+
+        /** Lock-free immutable snapshot; safe to read from the UI thread. */
+        fun telemetrySnapshot(): DspTelemetrySnapshot = latestTelemetry
+    }
+
+    private var telemetryBufferCounter = 0
+
+    private fun bitDepthLabel(value: Int): String = when (value) {
+        C.ENCODING_PCM_8BIT -> "8-bit PCM"
+        C.ENCODING_PCM_16BIT -> "16-bit PCM"
+        C.ENCODING_PCM_24BIT -> "24-bit PCM"
+        C.ENCODING_PCM_32BIT -> "32-bit PCM"
+        C.ENCODING_PCM_FLOAT -> "32-bit Float"
+        else -> "Unknown"
+    }
+
+    private fun currentSnapshot(
+        inputPeakDbfs: Double = -120.0,
+        outputPeakDbfs: Double = -120.0,
+        interpolatedPeakDbfs: Double = -120.0,
+        limiterGainReductionDb: Double = 0.0,
+        processing: Boolean = false
+    ): DspTelemetrySnapshot {
+        val eqBypassed = dspEngine.isBypassed()
+        return DspTelemetrySnapshot(
+            inputSampleRateHz = sampleRate,
+            outputSampleRateHz = sampleRate,
+            inputBitDepth = bitDepthLabel(encoding),
+            outputBitDepth = bitDepthLabel(encoding),
+            processingMode = "Double-precision DSP",
+            inputPeakDbfs = inputPeakDbfs,
+            outputPeakDbfs = outputPeakDbfs,
+            interpolatedPeakEstimateDbfs = interpolatedPeakDbfs,
+            limiterGainReductionDb = limiterGainReductionDb,
+            eqBypassed = eqBypassed,
+            limiterEnabled = outputLimiterEnabled,
+            processorBypassed = eqBypassed && !outputLimiterEnabled,
+            isProcessing = processing
+        )
+    }
+
+    private fun resetTelemetry() {
+        telemetryBufferCounter = 0
+        dspEngine.setEnabled(isEnabled())
+        dspEngine.updateSettings(currentSettings())
+        latestTelemetry = currentSnapshot()
+    }
+
+    private fun peakDbfs(peak: Double): Double =
+        (20.0 * kotlin.math.log10(peak.coerceAtLeast(1.0e-6))).coerceIn(-120.0, 12.0)
+
+    /** Four-times linear interpolation; a peak estimate, not standards-grade oversampled true peak. */
+    private fun interpolatedPeak(samples: DoubleArray, sampleCount: Int): Double {
+        val count = sampleCount.coerceIn(0, samples.size)
+        val channels = channelCount.coerceAtLeast(1)
+        var peak = 0.0
+        for (i in 0 until count) {
+            val current = samples[i].takeIf { it.isFinite() } ?: 0.0
+            peak = maxOf(peak, kotlin.math.abs(current))
+            val nextIndex = i + channels
+            if (nextIndex < count) {
+                val next = samples[nextIndex].takeIf { it.isFinite() } ?: 0.0
+                for (step in 1..3) {
+                    val interpolated = current + (next - current) * (step * 0.25)
+                    peak = maxOf(peak, kotlin.math.abs(interpolated))
+                }
+            }
+        }
+        return peak
+    }
+
 
     @Volatile
     private var parentProcessor: RhythmParametricEqAudioProcessor? = null
@@ -71,28 +147,66 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     override fun isBypassed(): Boolean {
         dspEngine.setEnabled(isEnabled())
         dspEngine.updateSettings(currentSettings())
-        return dspEngine.isBypassed() && !outputLimiterEnabled
+        val eqBypassed = dspEngine.isBypassed()
+        val bypassed = eqBypassed && !outputLimiterEnabled
+        val previous = telemetrySnapshot()
+        if (previous.processorBypassed != bypassed ||
+            previous.inputSampleRateHz != sampleRate ||
+            previous.inputBitDepth != bitDepthLabel(encoding) ||
+            previous.limiterEnabled != outputLimiterEnabled
+        ) {
+            latestTelemetry = currentSnapshot()
+        }
+        return bypassed
     }
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val out = super.configure(inputAudioFormat)
         dspEngine.configure(out.sampleRate, out.channelCount)
+        resetTelemetry()
         return out
     }
 
     override fun flush() {
         super.flush()
         dspEngine.resetState()
+        resetTelemetry()
     }
 
     override fun processDoubleSamples(samples: DoubleArray, sampleCount: Int) {
+        val count = sampleCount.coerceIn(0, samples.size)
+        var inputPeak = 0.0
+        for (i in 0 until count) {
+            val value = samples[i]
+            if (value.isFinite()) inputPeak = maxOf(inputPeak, kotlin.math.abs(value))
+        }
+
         dspEngine.setEnabled(isEnabled())
         dspEngine.updateSettings(currentSettings())
         dspEngine.configure(sampleRate, channelCount)
-        dspEngine.process(samples, sampleCount)
-        if (outputLimiterEnabled) {
+        dspEngine.process(samples, count)
+
+        val gainReductionDb = if (outputLimiterEnabled) {
             chromahub.rhythm.app.infrastructure.audio.dsp.RhythmDoubleDspPipeline
-                .applySoftKneeLimiter(samples, sampleCount, outputCeilingDb)
+                .applySoftKneeLimiter(samples, count, outputCeilingDb)
+        } else 0.0
+
+        var outputPeak = 0.0
+        for (i in 0 until count) {
+            val value = samples[i]
+            if (value.isFinite()) outputPeak = maxOf(outputPeak, kotlin.math.abs(value))
+        }
+
+        telemetryBufferCounter++
+        if (telemetryBufferCounter >= 8) {
+            telemetryBufferCounter = 0
+            latestTelemetry = currentSnapshot(
+                inputPeakDbfs = peakDbfs(inputPeak),
+                outputPeakDbfs = peakDbfs(outputPeak),
+                interpolatedPeakDbfs = peakDbfs(interpolatedPeak(samples, count)),
+                limiterGainReductionDb = gainReductionDb.coerceIn(0.0, 120.0),
+                processing = true
+            )
         }
     }
 
@@ -105,3 +219,21 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         }
     }
 }
+
+
+/** Immutable, lock-free measurements taken from real decoded PCM buffers. */
+data class DspTelemetrySnapshot(
+    val inputSampleRateHz: Int = 0,
+    val outputSampleRateHz: Int = 0,
+    val inputBitDepth: String = "Unknown",
+    val outputBitDepth: String = "Unknown",
+    val processingMode: String = "Double-precision DSP",
+    val inputPeakDbfs: Double = -120.0,
+    val outputPeakDbfs: Double = -120.0,
+    val interpolatedPeakEstimateDbfs: Double = -120.0,
+    val limiterGainReductionDb: Double = 0.0,
+    val eqBypassed: Boolean = true,
+    val limiterEnabled: Boolean = false,
+    val processorBypassed: Boolean = true,
+    val isProcessing: Boolean = false
+)
