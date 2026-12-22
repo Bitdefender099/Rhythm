@@ -17,7 +17,6 @@ import chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProc
 import chromahub.rhythm.app.infrastructure.audio.viper.MasterGateConfig
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperMasterConfig
-import chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
