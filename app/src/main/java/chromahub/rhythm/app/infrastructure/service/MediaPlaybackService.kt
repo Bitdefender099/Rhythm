@@ -120,6 +120,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private var lastFavoriteState: Boolean? = null
     private var lastDislikedState: Boolean? = null
     private var lastPlayingState: Boolean? = null
+    private var lastMediaId: String? = null
     private val dislikeDeleteRepository by lazy { DislikeDeleteRepository.getInstance(applicationContext) }
     private var lastWidgetSnapshotKey: String? = null
     private var lastHandledPlayerTransitionMediaId: String? = null
@@ -2164,6 +2165,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             lastFavoriteState = isCurrentSongFavorite()
             lastDislikedState = isCurrentSongDisliked()
             lastPlayingState = player.isPlaying
+            lastMediaId = player.currentMediaItem?.mediaId
             
             val currentMediaItem = player.currentMediaItem
             Log.d(TAG, "Updated custom layout - Song: ${currentMediaItem?.mediaMetadata?.title}, " +
@@ -2193,13 +2195,15 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 val currentFavoriteState = isCurrentSongFavorite()
                 val currentDislikedState = isCurrentSongDisliked()
                 val currentPlayingState = player.isPlaying
+                val currentMediaId = player.currentMediaItem?.mediaId
                 
                 // Check if anything actually changed
                 if (currentShuffleState == lastShuffleState &&
                     currentRepeatMode == lastRepeatMode &&
                     currentFavoriteState == lastFavoriteState &&
                     currentDislikedState == lastDislikedState &&
-                    currentPlayingState == lastPlayingState) {
+                    currentPlayingState == lastPlayingState &&
+                    currentMediaId == lastMediaId) {
                     Log.d(TAG, "Custom layout state unchanged, skipping update")
                     return
                 }
@@ -2210,6 +2214,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 lastFavoriteState = currentFavoriteState
                 lastDislikedState = currentDislikedState
                 lastPlayingState = currentPlayingState
+                lastMediaId = currentMediaId
                 
                 // Keep the standard transport controls in their primary slots and the
                 // optional Like/Dislike and shuffle/repeat actions in secondary/overflow slots.
