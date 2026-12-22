@@ -1909,7 +1909,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         CommandButton.Builder(icon)
             .setDisplayName(displayName)
             .setSessionCommand(SessionCommand(commandAction, Bundle.EMPTY))
-            .setSlots(intArrayOf(slot, CommandButton.SLOT_OVERFLOW))
+            .setSlots(slot, CommandButton.SLOT_OVERFLOW)
             .build()
 
     private fun createCustomIconButton(displayName: String, commandAction: String, iconResId: Int): CommandButton {
@@ -1936,7 +1936,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             .setDisplayName(if (liked) "Unlike" else "Like")
             .setSessionCommand(SessionCommand(if (liked) LIKE_OFF else LIKE_ON, Bundle.EMPTY))
             .setEnabled(player.currentMediaItem != null)
-            .setSlots(intArrayOf(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW))
+            .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)
             .build()
     }
 
@@ -1948,7 +1948,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             .setDisplayName(if (disliked) "Remove dislike" else "Dislike")
             .setSessionCommand(SessionCommand(if (disliked) DISLIKE_OFF else DISLIKE_ON, Bundle.EMPTY))
             .setEnabled(player.currentMediaItem != null)
-            .setSlots(intArrayOf(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW))
+            .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
             .build()
     }
 
@@ -1956,19 +1956,19 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         val previous = CommandButton.Builder(CommandButton.ICON_PREVIOUS)
             .setDisplayName("Previous")
             .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-            .setSlots(intArrayOf(CommandButton.SLOT_BACK))
+            .setSlots(CommandButton.SLOT_BACK)
             .build()
         val playPause = CommandButton.Builder(
             if (player.isPlaying) CommandButton.ICON_PAUSE else CommandButton.ICON_PLAY
         )
             .setDisplayName(if (player.isPlaying) "Pause" else "Play")
             .setPlayerCommand(Player.COMMAND_PLAY_PAUSE)
-            .setSlots(intArrayOf(CommandButton.SLOT_CENTRAL))
+            .setSlots(CommandButton.SLOT_CENTRAL)
             .build()
         val next = CommandButton.Builder(CommandButton.ICON_NEXT)
             .setDisplayName("Next")
             .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-            .setSlots(intArrayOf(CommandButton.SLOT_FORWARD))
+            .setSlots(CommandButton.SLOT_FORWARD)
             .build()
         return listOf(
             previous,
