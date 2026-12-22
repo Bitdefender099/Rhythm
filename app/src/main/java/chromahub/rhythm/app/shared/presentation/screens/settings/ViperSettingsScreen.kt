@@ -72,6 +72,8 @@ import chromahub.rhythm.app.R
 import chromahub.rhythm.app.features.local.presentation.screens.equalizer.ViperEngineStatusSheet
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparator
+import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparatorState
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperDdcConfig
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperMasterConfig
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperOutputDevice
@@ -163,6 +165,7 @@ fun ViperSettingsScreen(
 
     val viperRepo = remember { ViperSettingsRepository.getInstance(context) }
     val viperConfig by viperRepo.configFlow.collectAsState()
+    val dspAbState by viperRepo.dspAbState.collectAsState()
     val viperTelemetry by ViperAudioProcessor.globalTelemetry.collectAsState()
 
     var openSheet by rememberSaveable { mutableStateOf<ViperSheet?>(null) }
@@ -1568,9 +1571,23 @@ fun ViperSettingsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item(key = "dsp_ab_comparator") {
+                DspAbComparatorControls(
+                    state = dspAbState,
+                    onBypassedChange = { bypassed ->
+                        viperRepo.updateDspAbState { it.copy(bypassed = bypassed) }
+                    },
+                    onCompensationChange = { compensationDb ->
+                        viperRepo.updateDspAbState { it.copy(compensationDb = compensationDb) }
+                    },
+                    onReset = viperRepo::resetDspAbState
+                )
+            }
+
             item(key = "dsp_telemetry_hud") {
                 DspTelemetryHud(
-                    masterLimiterEnabled = masterEnabled && viperConfig.masterGate.limiterEnabled,
+                    comparatorState = dspAbState,
+                    masterLimiterEnabled = viperTelemetry.masterLimiterEnabled,
                     masterLimiterGainReductionDb = viperTelemetry.masterLimiterGainReductionDb
                 )
             }
@@ -1841,6 +1858,7 @@ fun ViperSettingsScreen(
 
 @Composable
 private fun DspTelemetryHud(
+    comparatorState: DspAbComparatorState,
     masterLimiterEnabled: Boolean,
     masterLimiterGainReductionDb: Float
 ) {
@@ -1881,6 +1899,14 @@ private fun DspTelemetryHud(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (expanded) {
+                TelemetryValueRow("A/B selection", if (comparatorState.bypassed) "Bypassed DSP" else "Active DSP")
+                TelemetryValueRow("A/B compensation setting", "${comparatorState.clampedCompensationDb} dB")
+                val appliedAbGain = if (comparatorState.bypassed) {
+                    DspAbComparator.gainForDb(comparatorState.clampedCompensationDb.toDouble())
+                } else {
+                    1.0
+                }
+                TelemetryValueRow("A/B applied gain", "${appliedAbGain.toString().take(6)}x")
                 TelemetryValueRow("Sample rate", "${snapshot.inputSampleRateHz} → ${snapshot.outputSampleRateHz} Hz")
                 TelemetryValueRow("Processing", snapshot.processingMode)
                 TelemetryValueRow("Bit depth", "${snapshot.inputBitDepth} → ${snapshot.outputBitDepth}")
@@ -1891,10 +1917,61 @@ private fun DspTelemetryHud(
                 TelemetryValueRow("PEQ sample-peak limiter", if (snapshot.limiterEnabled) "Enabled" else "Disabled")
                 TelemetryValueRow("PEQ limiter gain reduction", "${snapshot.limiterGainReductionDb.toString().take(6)} dB")
                 TelemetryValueRow("ViPER Master Limiter", if (masterLimiterEnabled) "Enabled" else "Disabled")
-                TelemetryValueRow(
-                    "ViPER limiter gain reduction",
-                    "${if (masterLimiterEnabled) masterLimiterGainReductionDb.toString().take(6) else "0.0"} dB"
-                )
+                TelemetryValueRow("ViPER limiter gain reduction", "${masterLimiterGainReductionDb.toString().take(6)} dB")
+            }
+        }
+    }
+}
+
+@Composable
+private fun DspAbComparatorControls(
+    state: DspAbComparatorState,
+    onBypassedChange: (Boolean) -> Unit,
+    onCompensationChange: (Float) -> Unit,
+    onReset: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Loudness-Matched A/B",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (state.bypassed) {
+                    OutlinedButton(onClick = { onBypassedChange(false) }, modifier = Modifier.weight(1f)) {
+                        Text("Active DSP")
+                    }
+                    Button(onClick = { onBypassedChange(true) }, modifier = Modifier.weight(1f)) {
+                        Text("Bypassed DSP")
+                    }
+                } else {
+                    Button(onClick = { onBypassedChange(false) }, modifier = Modifier.weight(1f)) {
+                        Text("Active DSP")
+                    }
+                    OutlinedButton(onClick = { onBypassedChange(true) }, modifier = Modifier.weight(1f)) {
+                        Text("Bypassed DSP")
+                    }
+                }
+            }
+            ViperSliderRow(
+                label = "Bypassed DSP compensation",
+                value = state.clampedCompensationDb,
+                valueRange = DspAbComparator.MIN_COMPENSATION_DB..DspAbComparator.MAX_COMPENSATION_DB,
+                valueFormatted = String.format(Locale.US, "%.1f dB", state.clampedCompensationDb),
+                onValueChange = onCompensationChange
+            )
+            OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) {
+                Text("Reset")
             }
         }
     }

@@ -610,9 +610,11 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             rhythmViperProcessor = chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply {
                 setApplicationContext(applicationContext)
                 updateConfig(viperRepo.configFlow.value)
+                setDspAbComparatorState(viperRepo.dspAbState.value)
             }
             rhythmParametricEqProcessor = chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor().also {
                 syncParametricEqFromSettings(it)
+                it.setDspAbComparatorState(viperRepo.dspAbState.value)
             }
             musicHapticsController = chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsController(applicationContext).apply {
                 val initialMode = chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsMode.entries
@@ -663,6 +665,12 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             serviceScope.launch {
                 viperRepo.configFlow.collect { newConfig ->
                     rhythmViperProcessor?.updateConfig(newConfig)
+                }
+            }
+            serviceScope.launch {
+                viperRepo.dspAbState.collect { state ->
+                    rhythmViperProcessor?.setDspAbComparatorState(state)
+                    rhythmParametricEqProcessor?.setDspAbComparatorState(state)
                 }
             }
             isBassBoostAvailable = true
@@ -4138,6 +4146,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 rhythmViperProcessor = chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply {
                     setApplicationContext(applicationContext)
                     updateConfig(viperRepo.configFlow.value)
+                    setDspAbComparatorState(viperRepo.dspAbState.value)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to create ViPER processor", e)
@@ -4148,6 +4157,9 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             try {
                 rhythmParametricEqProcessor = chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor().also {
                     syncParametricEqFromSettings(it)
+                    val state = chromahub.rhythm.app.infrastructure.audio.viper.ViperSettingsRepository
+                        .getInstance(applicationContext).dspAbState.value
+                    it.setDspAbComparatorState(state)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to create Double-precision PEQ processor", e)

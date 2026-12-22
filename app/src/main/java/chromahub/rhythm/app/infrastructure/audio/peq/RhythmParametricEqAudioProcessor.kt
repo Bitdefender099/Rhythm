@@ -10,6 +10,7 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import chromahub.rhythm.app.infrastructure.audio.RhythmAudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparatorState
 import kotlin.math.roundToInt
 
 /**
@@ -46,7 +47,8 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         limiterGainReductionDb: Double = 0.0,
         processing: Boolean = false
     ): DspTelemetrySnapshot {
-        val eqBypassed = dspEngine.isBypassed()
+        val abBypassed = currentDspAbComparatorState().bypassed
+        val eqBypassed = abBypassed || dspEngine.isBypassed()
         return DspTelemetrySnapshot(
             inputSampleRateHz = sampleRate,
             outputSampleRateHz = sampleRate,
@@ -59,7 +61,7 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
             limiterGainReductionDb = limiterGainReductionDb,
             eqBypassed = eqBypassed,
             limiterEnabled = outputLimiterEnabled,
-            processorBypassed = eqBypassed && !outputLimiterEnabled,
+            processorBypassed = abBypassed || (eqBypassed && !outputLimiterEnabled),
             isProcessing = processing
         )
     }
@@ -115,6 +117,9 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     private var enabled: Boolean = false
 
     @Volatile
+    private var dspAbComparatorState: DspAbComparatorState = DspAbComparatorState()
+
+    @Volatile
     private var activeSettings: PeqSettings = PeqSettings()
 
     private val dspEngine = ParametricEqProcessor()
@@ -139,6 +144,14 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         this.parentProcessor = parent
     }
 
+    fun setDspAbComparatorState(state: DspAbComparatorState) {
+        if (dspAbComparatorState.bypassed != state.bypassed) dspEngine.resetState()
+        dspAbComparatorState = state
+    }
+
+    private fun currentDspAbComparatorState(): DspAbComparatorState =
+        parentProcessor?.currentDspAbComparatorState() ?: dspAbComparatorState
+
     fun setEnabled(enable: Boolean) {
         this.enabled = enable
         dspEngine.setEnabled(enable)
@@ -153,15 +166,17 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
 
     fun currentSettings(): PeqSettings = parentProcessor?.currentSettings() ?: activeSettings
 
-    override fun isEnabled(): Boolean = parentProcessor?.isEnabled() ?: enabled
+    override fun isEnabled(): Boolean =
+        !currentDspAbComparatorState().bypassed && (parentProcessor?.isEnabled() ?: enabled)
 
     override fun needs16BitDither(): Boolean = true
 
     override fun isBypassed(): Boolean {
         dspEngine.setEnabled(isEnabled())
         dspEngine.updateSettings(currentSettings())
-        val eqBypassed = dspEngine.isBypassed()
-        val bypassed = eqBypassed && !outputLimiterEnabled
+        val abBypassed = currentDspAbComparatorState().bypassed
+        val eqBypassed = abBypassed || dspEngine.isBypassed()
+        val bypassed = abBypassed || (eqBypassed && !outputLimiterEnabled)
         val previous = telemetrySnapshot()
         if (previous.processorBypassed != bypassed ||
             previous.eqBypassed != eqBypassed ||
@@ -169,7 +184,16 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
             previous.inputBitDepth != bitDepthLabel(encoding) ||
             previous.limiterEnabled != outputLimiterEnabled
         ) {
-            latestTelemetry = currentSnapshot()
+            latestTelemetry = previous.copy(
+                inputSampleRateHz = sampleRate,
+                outputSampleRateHz = sampleRate,
+                inputBitDepth = bitDepthLabel(encoding),
+                outputBitDepth = bitDepthLabel(encoding),
+                eqBypassed = eqBypassed,
+                limiterEnabled = outputLimiterEnabled,
+                processorBypassed = bypassed,
+                isProcessing = if (bypassed) false else previous.isProcessing
+            )
         }
         return bypassed
     }
