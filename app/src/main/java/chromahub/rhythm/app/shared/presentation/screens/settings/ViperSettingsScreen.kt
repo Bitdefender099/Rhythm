@@ -1886,7 +1886,7 @@ private fun DspTelemetryHud(
                 TelemetryValueRow("Bit depth", "${snapshot.inputBitDepth} → ${snapshot.outputBitDepth}")
                 TelemetryValueRow("Input peak", "${snapshot.inputPeakDbfs.toString().take(6)} dBFS")
                 TelemetryValueRow("Output peak", "${snapshot.outputPeakDbfs.toString().take(6)} dBFS")
-                TelemetryValueRow("4x interpolated peak estimate", "${snapshot.interpolatedPeakEstimateDbfs.toString().take(6)} dBFS")
+                TelemetryValueRow("4x cubic-interpolated peak estimate", "${snapshot.interpolatedPeakEstimateDbfs.toString().take(6)} dBFS")
                 TelemetryValueRow("EQ state", if (snapshot.eqBypassed) "Bypassed" else "Active")
                 TelemetryValueRow("PEQ sample-peak limiter", if (snapshot.limiterEnabled) "Enabled" else "Disabled")
                 TelemetryValueRow("PEQ limiter gain reduction", "${snapshot.limiterGainReductionDb.toString().take(6)} dB")
