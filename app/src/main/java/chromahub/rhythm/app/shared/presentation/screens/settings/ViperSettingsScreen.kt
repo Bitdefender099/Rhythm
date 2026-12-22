@@ -1099,42 +1099,42 @@ fun ViperSettingsScreen(
         }
 
         val diffSurround = viperConfig.diffSurround
-            add(
-                viperEffectItem(
-                    icon = MaterialSymbolIcon("spatial_audio", filled = true),
-                    title = stringResource(R.string.viper_differential_surround),
-                    description = stringResource(R.string.viper_differential_surround_desc),
-                    effectEnabled = diffSurround.enabled,
-                    available = masterEnabled,
-                    onToggle = { enabled ->
-                        onUpdate { it.copy(diffSurround = it.diffSurround.copy(enabled = enabled)) }
-                    }
-                )
+        add(
+            viperEffectItem(
+                icon = MaterialSymbolIcon("spatial_audio", filled = true),
+                title = stringResource(R.string.viper_differential_surround),
+                description = stringResource(R.string.viper_differential_surround_desc),
+                effectEnabled = diffSurround.enabled,
+                available = masterEnabled,
+                onToggle = { enabled ->
+                    onUpdate { it.copy(diffSurround = it.diffSurround.copy(enabled = enabled)) }
+                }
             )
-            if (masterEnabled && diffSurround.enabled) {
-                add(
-                    viperParamItem(title = stringResource(R.string.viper_section_haas_delay)) {
-                        ViperSliderRow(
-                            label = stringResource(R.string.viper_label_surround_delay),
-                            value = diffSurround.delayMs,
-                            valueRange = 1.0f..20.0f,
-                            valueFormatted = String.format(Locale.US, "%.1f ms", diffSurround.delayMs),
-                            onValueChange = { value ->
-                                onUpdate { it.copy(diffSurround = it.diffSurround.copy(delayMs = value)) }
-                            }
-                        )
-                        ViperSliderRow(
-                            label = stringResource(R.string.viper_label_wet_dry_mix),
-                            value = diffSurround.wetDryMix * 100f,
-                            valueRange = 0.0f..100.0f,
-                            valueFormatted = formatPercent(diffSurround.wetDryMix),
-                            onValueChange = { value ->
-                                onUpdate { it.copy(diffSurround = it.diffSurround.copy(wetDryMix = value / 100f)) }
-                            }
-                        )
-                    }
-                )
-            }
+        )
+        if (masterEnabled && diffSurround.enabled) {
+            add(
+                viperParamItem(title = stringResource(R.string.viper_section_haas_delay)) {
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_surround_delay),
+                        value = diffSurround.delayMs,
+                        valueRange = 1.0f..20.0f,
+                        valueFormatted = String.format(Locale.US, "%.1f ms", diffSurround.delayMs),
+                        onValueChange = { value ->
+                            onUpdate { it.copy(diffSurround = it.diffSurround.copy(delayMs = value)) }
+                        }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_wet_dry_mix),
+                        value = diffSurround.wetDryMix * 100f,
+                        valueRange = 0.0f..100.0f,
+                        valueFormatted = formatPercent(diffSurround.wetDryMix),
+                        onValueChange = { value ->
+                            onUpdate { it.copy(diffSurround = it.diffSurround.copy(wetDryMix = value / 100f)) }
+                        }
+                    )
+                }
+            )
+        }
     }
 
     val dynamicsItems = buildList {
