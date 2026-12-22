@@ -188,6 +188,7 @@ import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
 import chromahub.rhythm.app.shared.presentation.components.lyrics.LyricsEditorBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.lyrics.RhythmPlayerLyricsPanel
 import chromahub.rhythm.app.shared.presentation.components.player.CanvasArtworkPlayer
+import chromahub.rhythm.app.shared.presentation.components.player.SeasonParticleOverlay
 import chromahub.rhythm.app.shared.presentation.components.player.FullPlayerCompositionPolicy
 import chromahub.rhythm.app.shared.presentation.components.player.FullPlayerRuntimePolicy
 import chromahub.rhythm.app.shared.presentation.components.player.MaterialControlsOrderBottomSheet

@@ -158,6 +158,7 @@ import chromahub.rhythm.app.util.LrcUtils
 import chromahub.rhythm.app.network.CanvasArtwork
 import chromahub.rhythm.app.shared.presentation.components.player.AmbientBackdrop
 import chromahub.rhythm.app.shared.presentation.components.player.CanvasArtworkPlayer
+import chromahub.rhythm.app.shared.presentation.components.player.SeasonParticleOverlay
 import chromahub.rhythm.app.shared.presentation.theme.dynamic.LocalRhythmDynamicTheme
 import chromahub.rhythm.app.shared.presentation.theme.dynamic.isReactiveTakeoverActive
 import chromahub.rhythm.app.util.SemanticLyrics

@@ -141,10 +141,14 @@ fun SeasonParticleOverlay(
             elapsedNanos += deltaNanos
             animationNanos = elapsedNanos
             val seconds = elapsedNanos / NANOS_PER_SECOND
-            val fallbackTarget = (0.18f + 0.035f * sin(seconds * 1.8f)).coerceIn(0f, 1f)
-            val target = if (amplitudeProvider == null) fallbackTarget else latestExternalAmplitude.coerceIn(0f, 1f)
-            val smoothing = 1.0 - exp(-deltaNanos.toDouble() / SMOOTHING_NANOS)
-            smoothedAmplitude += ((target - smoothedAmplitude) * smoothing).toFloat()
+            val fallbackTarget = (0.18 + 0.035 * sin(seconds * 1.8)).toFloat().coerceIn(0f, 1f)
+            val target: Float = if (amplitudeProvider == null) {
+                fallbackTarget
+            } else {
+                latestExternalAmplitude.coerceIn(0f, 1f)
+            }
+            val smoothing = (1.0 - exp(-deltaNanos.toDouble() / SMOOTHING_NANOS)).toFloat()
+            smoothedAmplitude += (target - smoothedAmplitude) * smoothing
         }
     }
 
