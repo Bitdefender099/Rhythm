@@ -92,7 +92,12 @@ object RhythmDoubleDspPipeline {
      * in dB for this buffer. This is sample-domain gain reduction, not an oversampled true-peak
      * limiter measurement.
      */
-    fun applySoftKneeLimiter(samples: DoubleArray, sampleCount: Int, ceilingDb: Double = -0.1): Double {
+    fun applySoftKneeLimiter(
+        samples: DoubleArray,
+        sampleCount: Int,
+        ceilingDb: Double = -0.1,
+        measureGainReduction: Boolean = true
+    ): Double {
         val count = sampleCount.coerceIn(0, samples.size)
         val safeCeilingDb = if (ceilingDb.isFinite()) ceilingDb.coerceIn(-24.0, 0.0) else -0.1
         val ceiling = 10.0.pow(safeCeilingDb / 20.0)
@@ -111,7 +116,7 @@ object RhythmDoubleDspPipeline {
                 val limited = (knee + tanh(excess) * headroom) * sign(v)
                 samples[i] = limited
                 val limitedMagnitude = abs(limited)
-                if (limitedMagnitude > 0.0) {
+                if (measureGainReduction && limitedMagnitude > 0.0) {
                     maximumGainReductionDb = maxOf(
                         maximumGainReductionDb,
                         20.0 * kotlin.math.log10(mag / limitedMagnitude)
