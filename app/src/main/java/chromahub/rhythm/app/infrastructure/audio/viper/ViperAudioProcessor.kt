@@ -1142,7 +1142,11 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
                 peakOutputL = peakL,
                 peakOutputR = peakR,
                 masterLimiterEnabled = isLimiterEnabled,
-                masterLimiterGainReductionDb = maximumLimiterGainReductionDb
+                masterLimiterGainReductionDb = if (maximumLimiterGainReductionDb.isFinite()) {
+                    maximumLimiterGainReductionDb.coerceIn(0.0f, 120.0f)
+                } else {
+                    120.0f
+                }
             )
             _telemetry.value = telem
             _globalTelemetry.value = telem
