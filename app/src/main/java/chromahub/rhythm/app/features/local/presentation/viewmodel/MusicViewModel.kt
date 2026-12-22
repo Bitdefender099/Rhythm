@@ -955,7 +955,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _currentSong = MutableStateFlow<Song?>(null)
     private var recentlyReleasedDeleteMediaId: String? = null
-    private var recentlyReleasedDeleteAtElapsedMs: Long = 0L
     val currentSong: StateFlow<Song?> = _currentSong.asStateFlow()
 
     val currentPlaybackQuality: StateFlow<PlaybackQualityInfo?> = MediaPlaybackService.currentPlaybackQuality
@@ -3274,7 +3273,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             val count = context.contentResolver.delete(song.uri, null, null)
                             success = count > 0
                         } catch (e: Exception) {
-                            if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && e is android.app.RecoverableSecurityException) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && e is android.app.RecoverableSecurityException) {
                                 _pendingDeleteRequest.value = PendingDeleteRequest(e.userAction.actionIntent.intentSender, song)
                                 return@withContext -1
                             }
@@ -3313,7 +3312,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         try {
                             getApplication<Application>().contentResolver.delete(song.uri, null, null)
                         } catch (e: Exception) {
@@ -7080,7 +7079,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 if (queue.songs.none { it.id == song.id }) {
                     if (currentSongId == song.id) {
                         recentlyReleasedDeleteMediaId = song.id
-                        recentlyReleasedDeleteAtElapsedMs = SystemClock.elapsedRealtime()
                         controller.stop()
                         controller.clearMediaItems()
                         _currentQueue.value = Queue(emptyList(), -1)
@@ -7096,7 +7094,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val retained = queue.songs.filterNot { it.id in dislikedSongIds.value }
             if (currentSongId == song.id) {
                 recentlyReleasedDeleteMediaId = song.id
-                recentlyReleasedDeleteAtElapsedMs = SystemClock.elapsedRealtime()
                 val nextOriginalIndex = queue.songs.indices.firstOrNull { index ->
                     index > currentIndex && queue.songs[index].id !in dislikedSongIds.value
                 }
@@ -7174,8 +7171,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Stop or advance playback before asking MediaStore to delete a local item.
-     * The coroutine waits until Media3 has moved away from the target mediaId.
+     * Wait for playback to stop or advance and Media3 to remove the target before deletion.
      */
     suspend fun prepareForDeletion(song: Song): Boolean = prepareForDeletion(song.id)
 
@@ -7183,25 +7179,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val controller = mediaController ?: return@withContext (_currentSong.value?.id != mediaId)
         val isActiveTarget = controller.currentMediaItem?.mediaId == mediaId || _currentSong.value?.id == mediaId
         val wasRecentlyReleased = recentlyReleasedDeleteMediaId == mediaId
-        if (!isActiveTarget && !wasRecentlyReleased) return@withContext true
+        val isQueuedTarget = (0 until controller.mediaItemCount).any { index ->
+            controller.getMediaItemAt(index).mediaId == mediaId
+        }
+        if (!isActiveTarget && !isQueuedTarget && !wasRecentlyReleased) return@withContext true
         kotlinx.coroutines.withTimeoutOrNull(10_000L) {
-            while (
+            fun targetStillRetained(): Boolean =
                 controller.currentMediaItem?.mediaId == mediaId ||
-                _currentSong.value?.id == mediaId
-            ) {
+                    _currentSong.value?.id == mediaId ||
+                    (0 until controller.mediaItemCount).any { index ->
+                        controller.getMediaItemAt(index).mediaId == mediaId
+                    }
+
+            while (targetStillRetained()) {
                 delay(50L)
             }
-            // Wait out the release grace period even when the queue transition completed before this check.
             if (recentlyReleasedDeleteMediaId == mediaId) {
-                val elapsed = SystemClock.elapsedRealtime() - recentlyReleasedDeleteAtElapsedMs
-                val remaining = (2_500L - elapsed).coerceAtLeast(0L)
-                if (remaining > 0L) delay(remaining)
                 recentlyReleasedDeleteMediaId = null
-                recentlyReleasedDeleteAtElapsedMs = 0L
-            } else {
-                delay(2_500L)
             }
-            true
+            !targetStillRetained()
         } ?: false
     }
 

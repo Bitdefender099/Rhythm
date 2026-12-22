@@ -248,11 +248,15 @@ fun PlayerScreen(
                                 } else {
                                     Toast.makeText(context, "The file was not deleted; it may be missing or locked.", Toast.LENGTH_LONG).show()
                                 }
-                            } catch (recoverable: RecoverableSecurityException) {
-                                pendingDeleteTarget = target
-                                deleteRequestLauncher.launch(
-                                    IntentSenderRequest.Builder(recoverable.userAction.actionIntent.intentSender).build()
-                                )
+                            } catch (error: Exception) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && error is RecoverableSecurityException) {
+                                    pendingDeleteTarget = target
+                                    deleteRequestLauncher.launch(
+                                        IntentSenderRequest.Builder(error.userAction.actionIntent.intentSender).build()
+                                    )
+                                } else {
+                                    throw error
+                                }
                             }
                         }
                     } catch (error: Exception) {

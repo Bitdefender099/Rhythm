@@ -78,14 +78,18 @@ fun DislikeDeleteQueueScreen(
                         confirmedDeleted += mediaId
                     } else {
                         try {
-                            val exists = context.contentResolver.query(
+                            val cursor = context.contentResolver.query(
                                 Uri.parse(track.uri),
                                 arrayOf(MediaStore.MediaColumns._ID),
                                 null,
                                 null,
                                 null
-                            )?.use { it.moveToFirst() } ?: false
-                            if (exists) stillPresent++ else confirmedDeleted += mediaId
+                            )
+                            if (cursor == null || cursor.use { it.moveToFirst() }) {
+                                stillPresent++
+                            } else {
+                                confirmedDeleted += mediaId
+                            }
                         } catch (_: Exception) {
                             stillPresent++
                         }
@@ -121,17 +125,19 @@ fun DislikeDeleteQueueScreen(
             pendingTracks.forEach { track ->
                 val uri = runCatching { Uri.parse(track.uri) }.getOrNull()
                 if (uri == null || uri.scheme != "content") {
-                    missingIds += track.mediaId
+                    inaccessible++
                 } else {
                     try {
-                        val exists = context.contentResolver.query(
+                        val cursor = context.contentResolver.query(
                             uri,
                             arrayOf(MediaStore.MediaColumns._ID),
                             null,
                             null,
                             null
-                        )?.use { it.moveToFirst() } ?: false
-                        if (exists) {
+                        )
+                        if (cursor == null) {
+                            inaccessible++
+                        } else if (cursor.use { it.moveToFirst() }) {
                             validUris += uri
                             validIds += track.mediaId
                         } else {
