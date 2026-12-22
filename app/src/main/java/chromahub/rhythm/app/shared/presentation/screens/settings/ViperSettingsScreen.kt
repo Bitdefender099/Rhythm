@@ -17,6 +17,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,6 +71,8 @@ import androidx.compose.ui.unit.dp
 import chromahub.rhythm.app.R
 import chromahub.rhythm.app.features.local.presentation.screens.equalizer.ViperEngineStatusSheet
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.peq.DspTelemetrySnapshot
+import chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperDdcConfig
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperMasterConfig
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperOutputDevice
@@ -102,6 +105,7 @@ import chromahub.rhythm.app.util.HapticUtils
 import chromahub.rhythm.app.util.safeGetQuantityString
 import chromahub.rhythm.app.util.windowScreenWidthDp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -1564,6 +1568,10 @@ fun ViperSettingsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item(key = "dsp_telemetry_hud") {
+                DspTelemetryHud()
+            }
+
             item(key = "presets") {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
@@ -1825,6 +1833,71 @@ fun ViperSettingsScreen(
             },
             shape = RoundedCornerShape(28.dp)
         )
+    }
+}
+
+@Composable
+private fun DspTelemetryHud() {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var snapshot by remember { mutableStateOf(RhythmParametricEqAudioProcessor.telemetrySnapshot()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            snapshot = RhythmParametricEqAudioProcessor.telemetrySnapshot()
+            delay(500)
+        }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "DSP Telemetry",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = if (expanded) "Hide" else "Show",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Text(
+                text = if (snapshot.isProcessing) "Live measurements" else if (snapshot.processorBypassed) "DSP bypassed / idle" else "Waiting for audio",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (expanded) {
+                TelemetryValueRow("Sample rate", "${snapshot.inputSampleRateHz} → ${snapshot.outputSampleRateHz} Hz")
+                TelemetryValueRow("Processing", snapshot.processingMode)
+                TelemetryValueRow("Bit depth", "${snapshot.inputBitDepth} → ${snapshot.outputBitDepth}")
+                TelemetryValueRow("Input peak", "${snapshot.inputPeakDbfs.toString().take(6)} dBFS")
+                TelemetryValueRow("Output peak", "${snapshot.outputPeakDbfs.toString().take(6)} dBFS")
+                TelemetryValueRow("4x interpolated peak estimate", "${snapshot.interpolatedPeakEstimateDbfs.toString().take(6)} dBFS")
+                TelemetryValueRow("EQ state", if (snapshot.eqBypassed) "Bypassed" else "Active")
+                TelemetryValueRow("Sample-peak limiter", if (snapshot.limiterEnabled) "Enabled" else "Disabled")
+                TelemetryValueRow("Limiter gain reduction", "${snapshot.limiterGainReductionDb.toString().take(6)} dB")
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelemetryValueRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
     }
 }
 
