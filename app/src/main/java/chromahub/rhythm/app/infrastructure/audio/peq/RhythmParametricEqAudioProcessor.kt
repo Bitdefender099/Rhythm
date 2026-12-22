@@ -176,10 +176,14 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
 
     override fun processDoubleSamples(samples: DoubleArray, sampleCount: Int) {
         val count = sampleCount.coerceIn(0, samples.size)
+        telemetryBufferCounter++
+        val publishTelemetry = telemetryBufferCounter >= 8
         var inputPeak = 0.0
-        for (i in 0 until count) {
-            val value = samples[i]
-            if (value.isFinite()) inputPeak = maxOf(inputPeak, kotlin.math.abs(value))
+        if (publishTelemetry) {
+            for (i in 0 until count) {
+                val value = samples[i]
+                if (value.isFinite()) inputPeak = maxOf(inputPeak, kotlin.math.abs(value))
+            }
         }
 
         dspEngine.setEnabled(isEnabled())
@@ -189,17 +193,15 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
 
         val gainReductionDb = if (outputLimiterEnabled) {
             chromahub.rhythm.app.infrastructure.audio.dsp.RhythmDoubleDspPipeline
-                .applySoftKneeLimiter(samples, count, outputCeilingDb)
+                .applySoftKneeLimiter(samples, count, outputCeilingDb, measureGainReduction = publishTelemetry)
         } else 0.0
 
-        var outputPeak = 0.0
-        for (i in 0 until count) {
-            val value = samples[i]
-            if (value.isFinite()) outputPeak = maxOf(outputPeak, kotlin.math.abs(value))
-        }
-
-        telemetryBufferCounter++
-        if (telemetryBufferCounter >= 8) {
+        if (publishTelemetry) {
+            var outputPeak = 0.0
+            for (i in 0 until count) {
+                val value = samples[i]
+                if (value.isFinite()) outputPeak = maxOf(outputPeak, kotlin.math.abs(value))
+            }
             telemetryBufferCounter = 0
             latestTelemetry = currentSnapshot(
                 inputPeakDbfs = peakDbfs(inputPeak),
