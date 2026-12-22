@@ -304,5 +304,7 @@ data class ViperEngineTelemetry(
     val activeEffectsCount: Int = 0,
     val currentDevice: ViperOutputDevice = ViperOutputDevice.SPEAKER,
     val peakOutputL: Float = 0.0f,
-    val peakOutputR: Float = 0.0f
+    val peakOutputR: Float = 0.0f,
+    val masterLimiterEnabled: Boolean = false,
+    val masterLimiterGainReductionDb: Float = 0.0f
 )
