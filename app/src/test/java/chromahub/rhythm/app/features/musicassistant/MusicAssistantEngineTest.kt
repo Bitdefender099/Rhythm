@@ -83,7 +83,11 @@ class MusicAssistantEngineTest {
 
         assertNotNull(persisted.previewSnapshot)
         assertEquals(original, persisted.previewSnapshot)
-        assertEquals(original, persisted.rollbackSnapshot)
+        assertEquals(
+            original.copy(version = 1, capturedAtMs = persisted.rollbackSnapshot!!.capturedAtMs),
+            persisted.rollbackSnapshot
+        )
+        assertTrue(persisted.rollbackSnapshot!!.capturedAtMs > 0L)
         assertEquals(preview, persisted)
         assertNull(bypassed.previewSnapshot)
         assertEquals(original, persisted.previewSnapshot)
