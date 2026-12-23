@@ -573,6 +573,8 @@ fun QueueBottomSheet(
                                         isRemoving = { false },
                                         enableSwipeToRemove = false,
                                         onSongClickAtIndex = {},
+                                        isDisliked = false,
+                                        onDislikeSong = {},
                                         onRequestRemove = { _, _ -> },
                                         modifier = Modifier
                                     )
