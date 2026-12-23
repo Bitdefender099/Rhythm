@@ -136,6 +136,7 @@ import chromahub.rhythm.app.shared.presentation.components.common.CollapsibleHea
 import chromahub.rhythm.app.ui.utils.LazyListStateSaver
 import chromahub.rhythm.app.ui.LocalMiniPlayerPadding
 import chromahub.rhythm.app.shared.data.model.AppSettings
+import chromahub.rhythm.app.shared.data.model.SeasonVisualizationMode
 import chromahub.rhythm.app.features.local.presentation.components.settings.LanguageSwitcherBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.dialogs.FdroidUpdateWarningDialog
 import android.content.Context
@@ -249,6 +250,7 @@ fun SettingsScreen(
     val rhythmGuardMode by appSettings.rhythmGuardMode.collectAsState()
     val showSettingsSuggestions by appSettings.showSettingsSuggestions.collectAsState()
     val showKeyboardOnSearchOpen by appSettings.showKeyboardOnSearchOpen.collectAsState()
+    val seasonVisualizationMode by appSettings.seasonVisualizationMode.collectAsState()
 
     var showDefaultScreenDialog by remember { mutableStateOf(false) }
     var showLanguageSwitcher by remember { mutableStateOf(false) }
@@ -357,6 +359,18 @@ fun SettingsScreen(
                         palette = SettingsPalettes.Amber,
                         toggleState = showSettingsSuggestions,
                         onToggleChange = { appSettings.setShowSettingsSuggestions(it) }
+                    ))
+                    add(SettingItem(
+                        MaterialSymbolIcon("equalizer"),
+                        "Visualization",
+                        "Show or hide the player visualization overlay.",
+                        palette = SettingsPalettes.Purple,
+                        toggleState = seasonVisualizationMode != SeasonVisualizationMode.OFF,
+                        onToggleChange = { enabled ->
+                            appSettings.setSeasonVisualizationMode(
+                                if (enabled) SeasonVisualizationMode.AUTO else SeasonVisualizationMode.OFF
+                            )
+                        }
                     ))
                 }
             ),

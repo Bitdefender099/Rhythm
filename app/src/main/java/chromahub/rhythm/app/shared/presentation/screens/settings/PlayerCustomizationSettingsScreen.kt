@@ -276,15 +276,6 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                                     OutlinedButton(onClick = { showSeasonModeDialog = true }) {
                                         Text("${seasonVisualizationMode.name} · ${seasonVisualizationMode.persianLabel}")
                                     }
-                                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Visualization", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                        TunerAnimatedSwitch(
-                                            checked = seasonVisualizationMode != SeasonVisualizationMode.OFF,
-                                            onCheckedChange = { enabled ->
-                                                appSettings.setSeasonVisualizationMode(if (enabled) SeasonVisualizationMode.AUTO else SeasonVisualizationMode.OFF)
-                                            }
-                                        )
-                                    }
                                 }
                             }
                         )
