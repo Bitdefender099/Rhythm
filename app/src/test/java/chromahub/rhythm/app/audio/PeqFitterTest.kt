@@ -124,6 +124,18 @@ class PeqFitterTest {
     }
 
     @Test
+    fun parametricBandAdditionPersistsMultipleBands() {
+        val first = PeqFilter(frequencyHz = 1000.0, gainDb = 1.0)
+        val second = PeqFilter(frequencyHz = 1250.0, gainDb = -1.5)
+        val updated = PeqSettings(filters = listOf(first, second), sourceName = "Manual PEQ")
+        val restored = PeqSettings.fromJson(PeqSettings.toJson(updated))
+
+        assertNotNull(restored)
+        assertEquals(2, restored!!.filters.size)
+        assertEquals(1250.0, restored.filters[1].frequencyHz, 0.001)
+    }
+
+    @Test
     fun peqJsonHandlesEmptyAndValidPayloads() {
         assertEquals(null, PeqSettings.fromJson("[]"))
         val settings = PeqSettings(preampDb = -2.0, filters = listOf(PeqFilter(frequencyHz = 500.0, gainDb = 2.0)))
