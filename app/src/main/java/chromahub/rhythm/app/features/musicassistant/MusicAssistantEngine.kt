@@ -302,7 +302,9 @@ object MusicAssistantEngine {
             it.trackId == trackId && it.type in setOf(
                 MusicAssistantSignalType.LIKE,
                 MusicAssistantSignalType.DISLIKE,
-                MusicAssistantSignalType.ACCEPTED
+                MusicAssistantSignalType.ACCEPTED,
+                MusicAssistantSignalType.SKIPPED,
+                MusicAssistantSignalType.COMPLETED
             )
         }
         val albumSignals = if (trackSignals.isEmpty()) {
@@ -311,7 +313,9 @@ object MusicAssistantEngine {
                     it.albumId == id && it.type in setOf(
                         MusicAssistantSignalType.LIKE,
                         MusicAssistantSignalType.DISLIKE,
-                        MusicAssistantSignalType.ACCEPTED
+                        MusicAssistantSignalType.ACCEPTED,
+                        MusicAssistantSignalType.SKIPPED,
+                        MusicAssistantSignalType.COMPLETED
                     )
                 }
             }.orEmpty()
