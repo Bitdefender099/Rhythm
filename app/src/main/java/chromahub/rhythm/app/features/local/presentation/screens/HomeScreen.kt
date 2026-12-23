@@ -31,6 +31,7 @@ import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
 
 import android.widget.Toast
 import android.content.res.Configuration
+import android.view.ContextThemeWrapper
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.framework.CastButtonFactory
@@ -314,7 +315,8 @@ fun HomeScreen(
         val englishConfiguration = Configuration(configuration).apply {
             setLocale(Locale.ENGLISH)
         }
-        context.createConfigurationContext(englishConfiguration)
+        val localizedContext = context.createConfigurationContext(englishConfiguration)
+        ContextThemeWrapper(localizedContext, R.style.Theme_Rhythm_MediaRouteButton)
     }
     val isTablet = windowScreenWidthDp() >= 600
     val isLandscapeTablet = isTablet && windowScreenWidthDp() > windowScreenHeightDp()
