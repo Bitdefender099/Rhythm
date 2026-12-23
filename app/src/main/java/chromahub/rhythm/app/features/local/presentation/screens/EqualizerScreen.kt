@@ -687,6 +687,11 @@ fun EqualizerScreen(
         onBackClick = { navController.popBackStack() },
         headerActions = listOf(
             HeaderAction(
+                icon = MaterialSymbolIcon("auto_awesome", filled = true),
+                contentDescription = "Open Music Assistant",
+                onClick = { navController.navigate(Screen.MusicAssistant.route) }
+            ),
+            HeaderAction(
                 icon = RhythmIcons.More,
                 contentDescription = stringResource(R.string.content_desc_more_options),
                 onClick = {
