@@ -50,6 +50,7 @@ import chromahub.rhythm.app.infrastructure.audio.usb.UsbBitPerfectPolicy
 import chromahub.rhythm.app.infrastructure.audio.usb.UsbMixerCandidate
 import chromahub.rhythm.app.shared.data.model.AppSettings
 import chromahub.rhythm.app.shared.data.model.Song
+import chromahub.rhythm.app.shared.data.repository.DislikeDeleteRepository
 import chromahub.rhythm.app.infrastructure.service.player.RhythmPlayerEngine
 import chromahub.rhythm.app.infrastructure.service.player.TransitionController
 import chromahub.rhythm.app.infrastructure.service.player.PreloadController
@@ -117,6 +118,10 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     @Volatile
     private var rhythmGuardTrackedMediaId: String? = null
     private var lastFavoriteState: Boolean? = null
+    private var lastDislikedState: Boolean? = null
+    private var lastPlayingState: Boolean? = null
+    private var lastMediaId: String? = null
+    private val dislikeDeleteRepository by lazy { DislikeDeleteRepository.getInstance(applicationContext) }
     private var lastWidgetSnapshotKey: String? = null
     private var lastHandledPlayerTransitionMediaId: String? = null
     private var lastHandledControllerTransitionMediaId: String? = null
@@ -564,6 +569,10 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         const val SHUFFLE_MODE_OFF = "shuffle_off"
         const val FAVORITE_ON = "favorite_on"
         const val FAVORITE_OFF = "favorite_off"
+        const val LIKE_ON = "like_on"
+        const val LIKE_OFF = "like_off"
+        const val DISLIKE_ON = "dislike_on"
+        const val DISLIKE_OFF = "dislike_off"
         const val UPDATE_CURRENT_ITEM_METADATA = QueueTimelinePolicy.CMD_UPDATE_CURRENT_ITEM_METADATA
     }
 
@@ -760,6 +769,11 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
 
             // Create the media session (required synchronously)
             mediaSession = createMediaSession()
+            serviceScope.launch {
+                dislikeDeleteRepository.dislikedIds.collect {
+                    scheduleCustomLayoutUpdate(50)
+                }
+            }
 
             // Initialize controller asynchronously to avoid blocking
             createController()
@@ -1290,6 +1304,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             }
             
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                scheduleCustomLayoutUpdate(60)
                 musicHapticsController?.isPlaybackActive = isPlaying
                 SessionMarker.updateBreadcrumb(
                     applicationContext,
@@ -1345,6 +1360,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 }
 
                 handleActiveTrackChanged(mediaItem, reason)
+                scheduleCustomLayoutUpdate(60)
             }
             
             // NEW in Media3 1.9.0: Monitor audio capabilities changes
@@ -1881,9 +1897,20 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 "Remove from favorites",
                 FAVORITE_OFF,
                 chromahub.rhythm.app.R.drawable.ic_favorite_filled
-            )
+            ),
+            createThumbActionButton(CommandButton.ICON_THUMB_UP_UNFILLED, "Like", LIKE_ON, CommandButton.SLOT_BACK_SECONDARY),
+            createThumbActionButton(CommandButton.ICON_THUMB_UP_FILLED, "Unlike", LIKE_OFF, CommandButton.SLOT_BACK_SECONDARY),
+            createThumbActionButton(CommandButton.ICON_THUMB_DOWN_UNFILLED, "Dislike", DISLIKE_ON, CommandButton.SLOT_FORWARD_SECONDARY),
+            createThumbActionButton(CommandButton.ICON_THUMB_DOWN_FILLED, "Remove dislike", DISLIKE_OFF, CommandButton.SLOT_FORWARD_SECONDARY)
         )
     }
+
+    private fun createThumbActionButton(icon: Int, displayName: String, commandAction: String, slot: Int): CommandButton =
+        CommandButton.Builder(icon)
+            .setDisplayName(displayName)
+            .setSessionCommand(SessionCommand(commandAction, Bundle.EMPTY))
+            .setSlots(slot, CommandButton.SLOT_OVERFLOW)
+            .build()
 
     private fun createCustomIconButton(displayName: String, commandAction: String, iconResId: Int): CommandButton {
         val extras = Bundle().apply {
@@ -1894,6 +1921,64 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             .setSessionCommand(SessionCommand(commandAction, extras))
             .setExtras(extras)
             .build()
+    }
+
+    private fun isCurrentSongDisliked(): Boolean {
+        val mediaId = player.currentMediaItem?.mediaId ?: return false
+        return mediaId in dislikeDeleteRepository.dislikedIds.value
+    }
+
+    private fun getCurrentLikeCommand(): CommandButton {
+        val liked = isCurrentSongFavorite()
+        return CommandButton.Builder(
+            if (liked) CommandButton.ICON_THUMB_UP_FILLED else CommandButton.ICON_THUMB_UP_UNFILLED
+        )
+            .setDisplayName(if (liked) "Unlike" else "Like")
+            .setSessionCommand(SessionCommand(if (liked) LIKE_OFF else LIKE_ON, Bundle.EMPTY))
+            .setEnabled(player.currentMediaItem != null)
+            .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)
+            .build()
+    }
+
+    private fun getCurrentDislikeCommand(): CommandButton {
+        val disliked = isCurrentSongDisliked()
+        return CommandButton.Builder(
+            if (disliked) CommandButton.ICON_THUMB_DOWN_FILLED else CommandButton.ICON_THUMB_DOWN_UNFILLED
+        )
+            .setDisplayName(if (disliked) "Remove dislike" else "Dislike")
+            .setSessionCommand(SessionCommand(if (disliked) DISLIKE_OFF else DISLIKE_ON, Bundle.EMPTY))
+            .setEnabled(player.currentMediaItem != null)
+            .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
+            .build()
+    }
+
+    private fun buildMediaButtonPreferences(): List<CommandButton> {
+        val previous = CommandButton.Builder(CommandButton.ICON_PREVIOUS)
+            .setDisplayName("Previous")
+            .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+            .setSlots(CommandButton.SLOT_BACK)
+            .build()
+        val playPause = CommandButton.Builder(
+            if (player.isPlaying) CommandButton.ICON_PAUSE else CommandButton.ICON_PLAY
+        )
+            .setDisplayName(if (player.isPlaying) "Pause" else "Play")
+            .setPlayerCommand(Player.COMMAND_PLAY_PAUSE)
+            .setSlots(CommandButton.SLOT_CENTRAL)
+            .build()
+        val next = CommandButton.Builder(CommandButton.ICON_NEXT)
+            .setDisplayName("Next")
+            .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+            .setSlots(CommandButton.SLOT_FORWARD)
+            .build()
+        return listOf(
+            previous,
+            playPause,
+            next,
+            getCurrentLikeCommand(),
+            getCurrentDislikeCommand(),
+            shuffleCommand,
+            repeatCommand
+        )
     }
 
     private fun createMediaSession(): MediaLibrarySession {
@@ -1916,6 +2001,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             MediaSessionCallback()
         ).setSessionActivity(pendingIntent)
             .setBitmapLoader(rhythmBitmapLoader)
+            .setMediaButtonPreferences(buildMediaButtonPreferences())
             .build()
     }
     
@@ -1941,6 +2027,31 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         }
     }
     
+    private fun setCurrentTrackLiked(shouldLike: Boolean) {
+        val mediaId = player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() } ?: return
+        if (shouldLike) {
+            if (isCurrentSongDisliked()) dislikeDeleteRepository.restoreToLibrary(mediaId)
+            if (!isCurrentSongFavorite()) toggleCurrentSongFavorite()
+        } else if (isCurrentSongFavorite()) {
+            toggleCurrentSongFavorite()
+        }
+        scheduleCustomLayoutUpdate(60)
+    }
+
+    /** Lock-screen dislike is metadata-only: it never queues deletion or opens a MediaStore request. */
+    private fun setCurrentTrackDisliked(shouldDislike: Boolean) {
+        val currentItem = player.currentMediaItem ?: return
+        val mediaId = currentItem.mediaId.takeIf { it.isNotBlank() } ?: return
+        if (shouldDislike) {
+            val song = convertMediaItemToSong(currentItem) ?: return
+            if (isCurrentSongFavorite()) toggleCurrentSongFavorite()
+            dislikeDeleteRepository.markDisliked(song, queueForDelete = false)
+        } else if (isCurrentSongDisliked()) {
+            dislikeDeleteRepository.restoreToLibrary(mediaId)
+        }
+        scheduleCustomLayoutUpdate(60)
+    }
+
     private fun toggleCurrentSongFavorite() {
         val currentMediaItem = player.currentMediaItem
         val songId = currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() } ?: run {
@@ -2046,17 +2157,15 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
     
     private fun updateCustomLayout() {
         try {
-            // Create a new instance of the favorite command to avoid reference issues
-            val currentFavoriteCommand = getCurrentFavoriteCommand()
-            val currentShuffleCommand = shuffleCommand
-            val currentRepeatCommand = repeatCommand
-            
-            mediaSession?.setCustomLayout(ImmutableList.of(currentShuffleCommand, currentRepeatCommand))
+            mediaSession?.setMediaButtonPreferences(buildMediaButtonPreferences())
             
             // Update state tracking after successful update
             lastShuffleState = if (::player.isInitialized) player.shuffleModeEnabled else (controller?.shuffleModeEnabled ?: false)
             lastRepeatMode = if (::player.isInitialized) player.repeatMode else (controller?.repeatMode ?: Player.REPEAT_MODE_OFF)
             lastFavoriteState = isCurrentSongFavorite()
+            lastDislikedState = isCurrentSongDisliked()
+            lastPlayingState = player.isPlaying
+            lastMediaId = player.currentMediaItem?.mediaId
             
             val currentMediaItem = player.currentMediaItem
             Log.d(TAG, "Updated custom layout - Song: ${currentMediaItem?.mediaMetadata?.title}, " +
@@ -2084,11 +2193,17 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                     controller?.repeatMode ?: Player.REPEAT_MODE_OFF
                 }
                 val currentFavoriteState = isCurrentSongFavorite()
+                val currentDislikedState = isCurrentSongDisliked()
+                val currentPlayingState = player.isPlaying
+                val currentMediaId = player.currentMediaItem?.mediaId
                 
                 // Check if anything actually changed
                 if (currentShuffleState == lastShuffleState &&
                     currentRepeatMode == lastRepeatMode &&
-                    currentFavoriteState == lastFavoriteState) {
+                    currentFavoriteState == lastFavoriteState &&
+                    currentDislikedState == lastDislikedState &&
+                    currentPlayingState == lastPlayingState &&
+                    currentMediaId == lastMediaId) {
                     Log.d(TAG, "Custom layout state unchanged, skipping update")
                     return
                 }
@@ -2097,15 +2212,16 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 lastShuffleState = currentShuffleState
                 lastRepeatMode = currentRepeatMode
                 lastFavoriteState = currentFavoriteState
+                lastDislikedState = currentDislikedState
+                lastPlayingState = currentPlayingState
+                lastMediaId = currentMediaId
                 
-                val currentFavoriteCommand = getCurrentFavoriteCommand()
-                val currentShuffleCommand = shuffleCommand
-                val currentRepeatCommand = repeatCommand
+                // Keep the standard transport controls in their primary slots and the
+                // optional Like/Dislike and shuffle/repeat actions in secondary/overflow slots.
+                session.setMediaButtonPreferences(buildMediaButtonPreferences())
                 
-                // Create the layout
-                session.setCustomLayout(ImmutableList.of(currentShuffleCommand, currentRepeatCommand))
-                
-                Log.d(TAG, "Smart updated custom layout - Favorite: $currentFavoriteState, " +
+                Log.d(TAG, "Smart updated media buttons - Like: $currentFavoriteState, " +
+                          "Dislike: $currentDislikedState, Playing: $currentPlayingState, " +
                           "Shuffle: $currentShuffleState, Repeat: $currentRepeatMode")
             } catch (e: Exception) {
                 Log.e(TAG, "Error in smart custom layout update", e)
@@ -3183,11 +3299,30 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                         // Remove current song from favorites  
                         Log.d(TAG, "Favorite OFF command received")
                         toggleCurrentSongFavorite()
-                        // Immediate UI feedback for responsive feel
                         serviceScope.launch {
-                            kotlinx.coroutines.delay(50) // Very short delay for immediate response
+                            kotlinx.coroutines.delay(50)
                             updateCustomLayoutSmart()
                         }
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
+
+                    LIKE_ON -> {
+                        setCurrentTrackLiked(true)
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
+
+                    LIKE_OFF -> {
+                        setCurrentTrackLiked(false)
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
+
+                    DISLIKE_ON -> {
+                        setCurrentTrackDisliked(true)
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
+
+                    DISLIKE_OFF -> {
+                        setCurrentTrackDisliked(false)
                         SessionResult(SessionResult.RESULT_SUCCESS)
                     }
 
