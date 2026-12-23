@@ -307,10 +307,11 @@ fun HomeScreen(
     val coroutineScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     // Keep the Cast chooser consistent with Rhythm's English player UI even when
     // the device's system locale is Persian or another language.
-    val castButtonContext = remember(context) {
-        val englishConfiguration = Configuration(context.resources.configuration).apply {
+    val castButtonContext = remember(context, configuration) {
+        val englishConfiguration = Configuration(configuration).apply {
             setLocale(Locale.ENGLISH)
         }
         context.createConfigurationContext(englishConfiguration)
