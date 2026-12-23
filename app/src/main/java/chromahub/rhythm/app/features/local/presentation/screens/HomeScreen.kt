@@ -631,7 +631,7 @@ fun HomeScreen(
             AndroidView(
                 factory = {
                     MediaRouteButton(castButtonContext).also { button ->
-                        CastButtonFactory.setUpMediaRouteButton(context, button)
+                        CastButtonFactory.setUpMediaRouteButton(castButtonContext, button)
                     }
                 },
                 modifier = Modifier.size(40.dp)

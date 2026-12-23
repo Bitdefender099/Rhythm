@@ -1049,6 +1049,9 @@ fun EqualizerScreen(
             var displayedPreamp by remember(parametricEqJson, graphicEq64Json, equalizerDspMode) {
                 mutableFloatStateOf(baseSettings.preampDb.toFloat())
             }
+            var displayedPreampEnabled by remember(parametricEqJson, graphicEq64Json, equalizerDspMode) {
+                mutableStateOf(baseSettings.preampEnabled)
+            }
 
             var peqDraft by remember(parametricEqJson) {
                 mutableStateOf(activePeqSettings ?: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings(
@@ -1056,7 +1059,11 @@ fun EqualizerScreen(
                 ))
             }
 
-            fun publishGraphicEq(gains: List<Float>, preampDb: Float = displayedPreamp) {
+            fun publishGraphicEq(
+                gains: List<Float>,
+                preampDb: Float = displayedPreamp,
+                preampEnabled: Boolean = displayedPreampEnabled
+            ) {
                 val filters = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ
                     .mapIndexed { index, frequency ->
                         chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(
@@ -1069,6 +1076,7 @@ fun EqualizerScreen(
                     }
                 val settings = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings(
                     preampDb = preampDb.toDouble().coerceIn(-24.0, 12.0),
+                    preampEnabled = preampEnabled,
                     filters = filters,
                     sourceName = "64-band Graphic EQ"
                 )
@@ -1160,14 +1168,17 @@ fun EqualizerScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                        NumericPeqField(
-                            label = "Preamp / headroom (dB)",
-                            value = displayedPreamp.toDouble(),
-                            enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
-                            clamp = chromahub.rhythm.app.infrastructure.audio.peq.PeqNumericInput::preampDb,
-                            onCommit = { value ->
-                                displayedPreamp = value.toFloat()
-                                publishGraphicEq(displayedGains, value.toFloat())
+                        ManualPreampControls(
+                            value = displayedPreamp,
+                            preampEnabled = displayedPreampEnabled,
+                            canEdit = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
+                            onEnabledChange = { enabled ->
+                                displayedPreampEnabled = enabled
+                                publishGraphicEq(displayedGains, displayedPreamp, enabled)
+                            },
+                            onValueChange = { value ->
+                                displayedPreamp = value
+                                publishGraphicEq(displayedGains, value, displayedPreampEnabled)
                             }
                         )
                     }
@@ -1209,7 +1220,7 @@ fun EqualizerScreen(
                                         maxLines = 1
                                     )
                                     Box(
-                                        modifier = Modifier.width(42.dp).height(132.dp),
+                                        modifier = Modifier.width(48.dp).height(184.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Slider(
@@ -1223,8 +1234,7 @@ fun EqualizerScreen(
                                             valueRange = -15f..15f,
                                             enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
                                             modifier = Modifier
-                                                .width(124.dp)
-                                                .height(32.dp)
+                                                .requiredSize(width = 176.dp, height = 48.dp)
                                                 .graphicsLayer { rotationZ = -90f }
                                         )
                                     }
@@ -1257,13 +1267,17 @@ fun EqualizerScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text("Parametric filter editor", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            NumericPeqField(
-                                label = "Preamp (dB)",
-                                value = peqDraft.preampDb,
-                                enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
-                                clamp = chromahub.rhythm.app.infrastructure.audio.peq.PeqNumericInput::preampDb,
-                                onCommit = { value ->
-                                    val updated = peqDraft.copy(preampDb = value, sourceName = "Manual PEQ").sanitized()
+                            ManualPreampControls(
+                                value = peqDraft.preampDb.toFloat(),
+                                preampEnabled = peqDraft.preampEnabled,
+                                canEdit = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
+                                onEnabledChange = { enabled ->
+                                    val updated = peqDraft.copy(preampEnabled = enabled, sourceName = "Manual PEQ").sanitized()
+                                    peqDraft = updated
+                                    viewModel.saveParametricEqSettings(updated)
+                                },
+                                onValueChange = { value ->
+                                    val updated = peqDraft.copy(preampDb = value.toDouble(), sourceName = "Manual PEQ").sanitized()
                                     peqDraft = updated
                                     viewModel.saveParametricEqSettings(updated)
                                 }
@@ -1273,14 +1287,19 @@ fun EqualizerScreen(
                                 TextButton(
                                     enabled = peqDraft.filters.size < 64 && !isOffloadEnforced && !isBitPerfectActive,
                                     onClick = {
+                                        val occupied = peqDraft.filters.map { it.frequencyHz }
+                                        val nextFrequency = (0..120).asSequence()
+                                            .map { 20.0 * Math.pow(2.0, it / 12.0) }
+                                            .firstOrNull { candidate -> candidate >= 1000.0 && occupied.none { kotlin.math.abs(it - candidate) < 1.0 } }
+                                            ?: 1000.0
                                         val updated = peqDraft.copy(
-                                            filters = peqDraft.filters + chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(),
+                                            filters = peqDraft.filters.toList() + chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(frequencyHz = nextFrequency),
                                             sourceName = "Manual PEQ"
-                                        )
+                                        ).sanitized()
                                         peqDraft = updated
                                         viewModel.saveParametricEqSettings(updated)
                                     }
-                                ) { Text("Add filter") }
+                                ) { Text("Add band") }
                             }
                             Column(
                                 modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
@@ -1351,6 +1370,18 @@ fun EqualizerScreen(
                                                     }
                                                 )
                                             }
+                                            PeqFilterSliderControls(
+                                                filter = filter,
+                                                enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
+                                                onUpdate = { changedFilter ->
+                                                    val updated = peqDraft.copy(
+                                                        filters = peqDraft.filters.toMutableList().also { it[index] = changedFilter },
+                                                        sourceName = "Manual PEQ"
+                                                    ).sanitized()
+                                                    peqDraft = updated
+                                                    viewModel.saveParametricEqSettings(updated)
+                                                }
+                                            )
                                         }
                                     }
                                 }
@@ -1637,6 +1668,51 @@ fun EqualizerScreen(
     }
 }
 
+
+@Composable
+private fun ManualPreampControls(
+    value: Float,
+    preampEnabled: Boolean,
+    canEdit: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    onValueChange: (Float) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Manual preamp / headroom", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("Only applied when enabled", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(String.format(Locale.ROOT, "%+.1f dB", value), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            TunerAnimatedSwitch(checked = preampEnabled, onCheckedChange = onEnabledChange, enabled = canEdit)
+        }
+        Slider(value = value.coerceIn(-24f, 12f), onValueChange = onValueChange, valueRange = -24f..12f, enabled = canEdit && preampEnabled)
+    }
+}
+
+@Composable
+private fun PeqFilterSliderControls(
+    filter: chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter,
+    enabled: Boolean,
+    onUpdate: (chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter) -> Unit
+) {
+    var frequencyProgress by remember(filter.frequencyHz) {
+        mutableFloatStateOf((Math.log(filter.frequencyHz.coerceIn(20.0, 20_000.0) / 20.0) / Math.log(1000.0)).toFloat().coerceIn(0f, 1f))
+    }
+    var gain by remember(filter.gainDb) { mutableFloatStateOf(filter.gainDb.toFloat().coerceIn(-15f, 15f)) }
+    var qProgress by remember(filter.q) {
+        mutableFloatStateOf((Math.log(filter.q.coerceIn(0.1, 16.0) / 0.1) / Math.log(160.0)).toFloat().coerceIn(0f, 1f))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Frequency · ${String.format(Locale.ROOT, "%.0f Hz", 20.0 * Math.pow(1000.0, frequencyProgress.toDouble()))}", style = MaterialTheme.typography.labelMedium)
+        Slider(value = frequencyProgress, onValueChange = { frequencyProgress = it }, onValueChangeFinished = { onUpdate(filter.copy(frequencyHz = 20.0 * Math.pow(1000.0, frequencyProgress.toDouble()))) }, valueRange = 0f..1f, enabled = enabled)
+        Text("Gain · ${String.format(Locale.ROOT, "%+.1f dB", gain)}", style = MaterialTheme.typography.labelMedium)
+        Slider(value = gain, onValueChange = { gain = it }, onValueChangeFinished = { onUpdate(filter.copy(gainDb = gain.toDouble())) }, valueRange = -15f..15f, enabled = enabled && filter.type.hasGain)
+        Text("Q / Bandwidth · ${String.format(Locale.ROOT, "%.2f", 0.1 * Math.pow(160.0, qProgress.toDouble()))}", style = MaterialTheme.typography.labelMedium)
+        Slider(value = qProgress, onValueChange = { qProgress = it }, onValueChangeFinished = { onUpdate(filter.copy(q = 0.1 * Math.pow(160.0, qProgress.toDouble()))) }, valueRange = 0f..1f, enabled = enabled)
+    }
+}
 
 @Composable
 private fun NumericPeqField(

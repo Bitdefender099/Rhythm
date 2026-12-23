@@ -74,7 +74,7 @@ class ParametricEqProcessor {
             f.t0=c[0]; f.t1=c[1]; f.t2=c[2]; f.ta1=c[3]; f.ta2=c[4]
             f.targetActive=active
         }
-        targetPreamp=10.0.pow(settings.preampDb/20.0)
+        targetPreamp=if (settings.preampEnabled) 10.0.pow(settings.preampDb/20.0) else 1.0
         transitionFrames=(sampleRate/100).coerceAtLeast(1)
         preampStep=(targetPreamp-preamp)/transitionFrames
         dirty=false

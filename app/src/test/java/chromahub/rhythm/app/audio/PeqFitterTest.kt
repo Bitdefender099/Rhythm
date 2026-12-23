@@ -39,6 +39,7 @@ class PeqFitterTest {
         assertNotNull(parsed)
         parsed!!
         assertEquals(-4.2, parsed.preampDb, 0.01)
+        assertTrue(parsed.preampEnabled)
         assertEquals(4, parsed.filters.size)
         assertEquals(PeqFilterType.LOW_SHELF, parsed.filters[0].type)
         assertTrue(parsed.filters[0].enabled)
@@ -52,7 +53,7 @@ class PeqFitterTest {
     }
 
     @Test
-    fun peqFitterMinimizesErrorAcrossAutoEqCurveAndComputesNegativePreamp() {
+    fun peqFitterMinimizesErrorAcrossAutoEqCurveWithoutAutoCompensatingPreamp() {
         val target10Band = listOf(4.5f, 3.0f, 1.0f, -1.5f, -2.5f, 0.5f, 2.0f, 3.5f, -1.0f, 0.0f)
         val desiredCurve = PeqFitter.curveFrom10BandProfile(target10Band)
         val fitted = PeqFitter.fit(desiredCurve, sourceName = "Synthetic")
@@ -60,7 +61,8 @@ class PeqFitterTest {
         assertEquals(10, fitted.filters.size)
         val rms = PeqFitter.rmsError(fitted, desiredCurve)
         assertTrue("Expected tight RMS fit (< 0.4 dB), was $rms", rms < 0.4)
-        assertTrue("Expected negative preamp for positive peaks, was ${fitted.preampDb}", fitted.preampDb < -1.0)
+        assertEquals("Fitter must leave headroom under manual user control", 0.0, fitted.preampDb, 0.001)
+        assertFalse(fitted.preampEnabled)
     }
 
     @Test

@@ -74,7 +74,7 @@ object PeqFitter {
         }
     }
 
-    /** Direct 1:1 10-band peaking mapping with auto-preamp (fast synchronous update for manual sliders). */
+    /** Direct 1:1 10-band peaking mapping; preamp is never auto-compensated. */
     /** Log-frequency expansion of legacy graphic presets to exactly 64 RBJ peaking bands. */
     fun from10BandDirect(
         bandGainsDb: List<Float>,
@@ -95,7 +95,8 @@ object PeqFitter {
             )
         }
         return PeqSettings(
-            preampDb = PeqMath.autoPreampDb(filters),
+            preampDb = 0.0,
+            preampEnabled = false,
             filters = filters,
             sourceName = sourceName
         )
@@ -160,7 +161,8 @@ object PeqFitter {
 
         val filters = toFilters(params)
         val settings = PeqSettings(
-            preampDb = PeqMath.autoPreampDb(filters, grid),
+            preampDb = 0.0,
+            preampEnabled = false,
             filters = filters,
             sourceName = sourceName
         )

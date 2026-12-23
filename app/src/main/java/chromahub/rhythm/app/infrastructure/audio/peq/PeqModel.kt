@@ -52,10 +52,12 @@ data class PeqSettings(
     val preampDb: Double = 0.0,
     val filters: List<PeqFilter> = emptyList(),
     val sourceName: String? = null,
-    val fitRmsErrorDb: Double? = null
+    val fitRmsErrorDb: Double? = null,
+    /** Preamp is deliberately opt-in; filter boosts never change it automatically. */
+    val preampEnabled: Boolean = false
 ) {
     val isFlat: Boolean
-        get() = abs(preampDb) < 0.001 && filters.none {
+        get() = (!preampEnabled || abs(preampDb) < 0.001) && filters.none {
             it.enabled && (!it.type.hasGain || abs(it.gainDb) >= 0.05)
         }
 
@@ -102,7 +104,7 @@ data class PeqSettings(
                                 parsed.map { it.frequencyHz.toInt() },
                                 "Migrated legacy 10-band PEQ"
                             )
-                        } else PeqSettings(preampDb = PeqMath.autoPreampDb(parsed), filters = parsed).sanitized()
+                        } else PeqSettings(preampDb = 0.0, preampEnabled = false, filters = parsed).sanitized()
                     }
                 } else {
                     val parsed = GsonUtils.gson.fromJson(trimmed, PeqSettings::class.java)
@@ -211,7 +213,7 @@ object PeqMath {
         filters.sumOf { filterDb(it, frequency, sampleRate) }
 
     fun responseDb(settings: PeqSettings, frequency: Double, sampleRate: Double = DEFAULT_SAMPLE_RATE): Double =
-        settings.preampDb + filtersDb(settings.filters, frequency, sampleRate)
+        (if (settings.preampEnabled) settings.preampDb else 0.0) + filtersDb(settings.filters, frequency, sampleRate)
 
     /** AutoEQ negative preamp equal to the maximum positive boost, rounded down to 0.1 dB. */
     fun autoPreampDb(filters: List<PeqFilter>, grid: DoubleArray = LOG_GRID): Double {
@@ -259,8 +261,7 @@ object ParametricEqText {
             if (filters.size >= PeqSettings.MAX_FILTERS) break
         }
         if (filters.isEmpty()) return null
-        val resolvedPreamp = preamp ?: PeqMath.autoPreampDb(filters)
-        return PeqSettings(preampDb = resolvedPreamp, filters = filters, sourceName = sourceName).sanitized()
+        return PeqSettings(preampDb = preamp ?: 0.0, preampEnabled = preamp != null, filters = filters, sourceName = sourceName).sanitized()
     }
 
     fun format(settings: PeqSettings): String = buildString {

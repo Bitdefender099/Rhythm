@@ -704,6 +704,10 @@ fun PlayerScreen(
                 onClearQueue = {
                     onClearQueue()
                 },
+                onDislikeSong = { targetSong ->
+                    if (targetSong.id in musicViewModel.dislikedSongIds.value) musicViewModel.restoreDislikedSong(targetSong.id)
+                    else musicViewModel.dislikeSong(targetSong, queueForDelete = false)
+                },
                 onToggleShuffle = onToggleShuffle,
                 onToggleRepeat = onToggleRepeat,
                 sheetState = queueSheetState
