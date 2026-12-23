@@ -1288,17 +1288,25 @@ fun EqualizerScreen(
                                 TextButton(
                                     enabled = peqDraft.filters.size < 64 && !isOffloadEnforced && !isBitPerfectActive,
                                     onClick = {
+                                        // Search the full usable spectrum, preferring frequencies near 1 kHz.
+                                        // The previous >=1 kHz-only search had too few unique candidates and
+                                        // fell back to 1 kHz, creating duplicate bands once those were occupied.
                                         val occupied = peqDraft.filters.map { it.frequencyHz }
-                                        val nextFrequency = (0..120).asSequence()
+                                        val nextFrequency = (0..120)
                                             .map { 20.0 * Math.pow(2.0, it / 12.0) }
-                                            .firstOrNull { candidate -> candidate >= 1000.0 && occupied.none { kotlin.math.abs(it - candidate) < 1.0 } }
-                                            ?: 1000.0
-                                        val updated = peqDraft.copy(
-                                            filters = peqDraft.filters.toList() + chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(frequencyHz = nextFrequency),
-                                            sourceName = "Manual PEQ"
-                                        ).sanitized()
-                                        peqDraft = updated
-                                        viewModel.saveParametricEqSettings(updated)
+                                            .filter { it <= 20_000.0 }
+                                            .sortedBy { kotlin.math.abs(kotlin.math.ln(it / 1_000.0)) }
+                                            .firstOrNull { candidate ->
+                                                occupied.none { kotlin.math.abs(it - candidate) < 1.0 }
+                                            }
+                                        if (nextFrequency != null) {
+                                            val updated = peqDraft.copy(
+                                                filters = peqDraft.filters + chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(frequencyHz = nextFrequency),
+                                                sourceName = "Manual PEQ"
+                                            ).sanitized()
+                                            peqDraft = updated
+                                            viewModel.saveParametricEqSettings(updated)
+                                        }
                                     }
                                 ) { Text("Add band") }
                             }
