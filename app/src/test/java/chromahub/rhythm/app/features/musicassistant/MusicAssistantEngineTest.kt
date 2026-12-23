@@ -102,13 +102,26 @@ class MusicAssistantEngineTest {
             trackTitle = "Quiet track",
             artist = "Artist"
         )
+        state = MusicAssistantEngine.record(
+            state,
+            "track-d",
+            MusicAssistantSignalType.COMPLETED,
+            MusicAssistantProfile(name = "Classical", mood = "classical")
+        )
+        state = MusicAssistantEngine.record(state, "track-e", MusicAssistantSignalType.ACCEPTED, jazz)
+        state = MusicAssistantEngine.record(state, "track-e", MusicAssistantSignalType.SKIPPED, jazz)
 
         assertEquals("Warm jazz", MusicAssistantEngine.recommendedProfile(state, "track-a"))
         assertEquals("Warm jazz", MusicAssistantEngine.recommendedProfile(state, "track-new", "album-c"))
         assertEquals("Warm jazz", MusicAssistantEngine.recommendedProfile(state, "track-d", mood = "jazz"))
+        assertNull(MusicAssistantEngine.recommendedProfile(state, "track-e"))
         assertNull(MusicAssistantEngine.recommendedProfile(state, "track-b"))
-        assertEquals(3, MusicAssistantEngine.favoriteVibes(state)["jazz / warm"])
-        assertEquals(listOf("Quiet track - Artist"), MusicAssistantEngine.reviewCandidates(state))
+        assertEquals(2, MusicAssistantEngine.favoriteVibes(state)["jazz / warm"])
+        assertEquals(1, MusicAssistantEngine.favoriteVibes(state)["classical"])
+        assertEquals(
+            listOf("Quiet track - Artist", "track-e"),
+            MusicAssistantEngine.reviewCandidates(state)
+        )
     }
 
     @Test

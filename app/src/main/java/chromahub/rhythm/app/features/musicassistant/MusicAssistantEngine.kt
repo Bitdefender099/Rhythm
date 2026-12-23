@@ -284,24 +284,32 @@ object MusicAssistantEngine {
         } else emptyList()
         val scopedSignals = trackSignals.ifEmpty { albumSignals }
         if (scopedSignals.isNotEmpty()) {
-            val liked = scopedSignals.any {
-                it.type == MusicAssistantSignalType.LIKE || it.type == MusicAssistantSignalType.ACCEPTED
-            }
-            if (!liked || scopedSignals.any { it.type == MusicAssistantSignalType.DISLIKE }) return null
+            if (preferenceScore(scopedSignals) <= 0) return null
             scopedSignals.lastOrNull { it.type == MusicAssistantSignalType.ACCEPTED }?.let { return it.profileName }
         }
         if (mood.isNullOrBlank()) return null
-        return state.signals.lastOrNull {
-            it.type == MusicAssistantSignalType.ACCEPTED && it.mood.contains(mood, ignoreCase = true)
-        }?.profileName
+        return state.signals.asSequence()
+            .filter { it.mood.contains(mood, ignoreCase = true) }
+            .groupBy { it.trackId }
+            .mapNotNull { (_, signals) ->
+                val score = preferenceScore(signals)
+                val accepted = signals.lastOrNull { it.type == MusicAssistantSignalType.ACCEPTED }
+                if (score > 0 && accepted != null) accepted.profileName to score else null
+            }
+            .maxByOrNull { it.second }
+            ?.first
     }
 
     fun favoriteVibes(state: MusicAssistantState): Map<String, Int> =
         state.signals.asSequence()
-            .filter { it.type == MusicAssistantSignalType.LIKE || it.type == MusicAssistantSignalType.ACCEPTED }
-            .groupingBy { it.mood }
-            .eachCount()
-            .filterKeys { it.isNotBlank() && it != "balanced" }
+            .filter {
+                it.type == MusicAssistantSignalType.LIKE ||
+                    it.type == MusicAssistantSignalType.ACCEPTED ||
+                    it.type == MusicAssistantSignalType.COMPLETED
+            }
+            .groupBy { it.mood }
+            .mapValues { (_, signals) -> signals.map { it.trackId }.toSet().size }
+            .filter { (mood, count) -> mood.isNotBlank() && mood != "balanced" && count > 0 }
             .toSortedMap()
 
     fun reviewCandidates(state: MusicAssistantState): List<String> =
@@ -360,6 +368,15 @@ object MusicAssistantEngine {
         mood = profile.mood,
         timestampMs = System.currentTimeMillis()
     )).takeLast(1000)
+
+    private fun preferenceScore(signals: List<MusicAssistantSignal>): Int =
+        signals.count {
+            it.type == MusicAssistantSignalType.LIKE ||
+                it.type == MusicAssistantSignalType.ACCEPTED ||
+                it.type == MusicAssistantSignalType.COMPLETED
+        } - signals.count {
+            it.type == MusicAssistantSignalType.DISLIKE || it.type == MusicAssistantSignalType.SKIPPED
+        }
 
     private fun List<Float>.normalizedBands(): List<Float> =
         if (size == 10) map { it.takeIf(Float::isFinite)?.coerceIn(MIN_GAIN_DB, MAX_GAIN_DB) ?: 0f }
