@@ -64,6 +64,12 @@ class RhythmAudioSinkCoordinator(
         private val dlnaOutputEnabled = AtomicBoolean(false)
 
         fun setDlnaOutputEnabled(enabled: Boolean) {
+            // A late cleanup from an older HTTP client must not unmute local playback
+            // while a replacement GET still owns the active DLNA stream.
+            if (!enabled && DlnaPcmStreamServer.isClientStreaming) {
+                DlnaDiagnosticLog.record("Ignored stale DLNA unmute request; a newer HTTP GET is still active")
+                return
+            }
             val changed = dlnaOutputEnabled.getAndSet(enabled) != enabled
             activeSinks.forEach { it.applyNetworkMute(enabled) }
             if (changed) {
