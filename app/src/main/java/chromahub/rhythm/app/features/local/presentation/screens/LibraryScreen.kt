@@ -372,7 +372,8 @@ fun LibraryScreen(
     streamingDownloadingSongIds: Set<String> = emptySet(),
     onStreamingToggleDownload: ((Song) -> Unit)? = null,
     unifiedLibraryEnabled: Boolean = false,
-    streamingSongIds: Set<String> = emptySet()
+    streamingSongIds: Set<String> = emptySet(),
+    onOpenDislikeQueue: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val appSettings = remember { AppSettings.getInstance(context) }
@@ -1268,6 +1269,12 @@ fun LibraryScreen(
                                 ) else null
                             )
                         )
+                        IconButton(onClick = onOpenDislikeQueue) {
+                            Icon(
+                                imageVector = MaterialSymbolIcon("thumb_down"),
+                                contentDescription = "Disliked and pending delete"
+                            )
+                        }
                     }
 
                     if (currentTabId == "SONGS" || currentTabId == "ALBUMS" || currentTabId == "DATES") {

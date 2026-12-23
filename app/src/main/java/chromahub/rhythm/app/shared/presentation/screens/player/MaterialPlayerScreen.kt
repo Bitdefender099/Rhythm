@@ -303,6 +303,9 @@ fun MaterialPlayerScreen(
     onToggleShuffle: () -> Unit = {},
     onToggleRepeat: () -> Unit = {},
     onToggleFavorite: () -> Unit = {},
+    onDislikeClick: () -> Unit = {},
+    isDisliked: Boolean = false,
+    isQueuedForDelete: Boolean = false,
     onAddToPlaylist: () -> Unit = {},
     isShuffleEnabled: Boolean = false,
     repeatMode: Int = 0,
@@ -666,6 +669,9 @@ fun MaterialPlayerScreen(
         navController = navController,
         metrics = metrics,
         onToggleFavorite = onToggleFavorite,
+        onDislikeClick = onDislikeClick,
+        isDisliked = isDisliked,
+        isQueuedForDelete = isQueuedForDelete,
         onAddToPlaylist = onAddToPlaylist,
         onLyricsSeek = onLyricsSeek,
         actions = actions,
@@ -834,6 +840,9 @@ fun MaterialPlayerScreen(
                         navController = navController,
                         onQueueClick = onQueueClick,
                         onToggleFavorite = onToggleFavorite,
+                        onDislikeClick = onDislikeClick,
+                        isDisliked = isDisliked,
+                        isQueuedForDelete = isQueuedForDelete,
                         onToggleShuffle = onToggleShuffle,
                         onToggleRepeat = onToggleRepeat,
                         onAddToPlaylist = onAddToPlaylist,
@@ -1535,6 +1544,9 @@ private fun MaterialPlayerControlAndToolSheets(
     navController: NavController,
     metrics: MaterialPlayerLayoutMetrics,
     onToggleFavorite: () -> Unit,
+    onDislikeClick: () -> Unit,
+    isDisliked: Boolean,
+    isQueuedForDelete: Boolean,
     onAddToPlaylist: () -> Unit,
     onLyricsSeek: ((Long) -> Unit)?,
     actions: MaterialPlayerActions,
@@ -2092,6 +2104,9 @@ private fun MaterialPlayerActionBar(
     navController: NavController,
     onQueueClick: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onDislikeClick: () -> Unit,
+    isDisliked: Boolean,
+    isQueuedForDelete: Boolean,
     onToggleShuffle: () -> Unit,
     onToggleRepeat: () -> Unit,
     onAddToPlaylist: () -> Unit,
@@ -2237,7 +2252,7 @@ private fun MaterialPlayerActionBar(
                         weight = 1.25f,
                         height = 46.dp,
                         isFirst = isFirst,
-                        isLast = isLast,
+                        isLast = isLast && actionId != "FAVORITE",
                         type = RhythmButtonType.Tonal,
                         icon = actionIcon,
                         iconSize = barExpandedIconSize,
@@ -2251,6 +2266,27 @@ private fun MaterialPlayerActionBar(
                         contentColor = if (isActive) activeBarContent else barContentColor,
                         contentPadding = PaddingValues(horizontal = 10.dp)
                     )
+                    if (actionId == "FAVORITE") {
+                        RhythmDetailActionButton(
+                            onClick = {
+                                HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                                onDislikeClick()
+                            },
+                            onLongClick = openControlsOrderEditor,
+                            weight = 1.25f,
+                            height = 46.dp,
+                            isFirst = false,
+                            isLast = isLast,
+                            type = RhythmButtonType.Tonal,
+                            icon = MaterialSymbolIcon(if (isQueuedForDelete) "delete_forever" else "thumb_down", filled = isDisliked || isQueuedForDelete),
+                            iconSize = barExpandedIconSize,
+                            text = null,
+                            contentDescription = "Dislike",
+                            containerColor = if (isDisliked || isQueuedForDelete) activeBarContainer else barContainer,
+                            contentColor = if (isDisliked || isQueuedForDelete) activeBarContent else barContentColor,
+                            contentPadding = PaddingValues(horizontal = 10.dp)
+                        )
+                    }
                 }
             }
         }

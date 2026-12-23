@@ -281,6 +281,9 @@ fun ExpressivePlayerScreen(
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onDislikeClick: () -> Unit = {},
+    isDisliked: Boolean = false,
+    isQueuedForDelete: Boolean = false,
     onToggleShuffle: () -> Unit,
     onToggleRepeat: () -> Unit,
     onToggleLyrics: () -> Unit,
@@ -1587,10 +1590,19 @@ fun ExpressivePlayerScreen(
                                             onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onToggleFavorite() },
                                             weight = 1f,
                                             isFirst = false,
-                                            isLast = true,
+                                            isLast = false,
                                             containerColor = if (isFavorite) accentActiveContainer else controlsContainerColor,
                                             contentColor = if (isFavorite) accentActiveContent else when { needsDarkSurfaces -> ambientControlContent; useAccentBackground -> accentFg; else -> monoFg },
                                             icon = if (isFavorite) MaterialSymbolIcon("thumb_up", filled = true) else MaterialSymbolIcon("thumb_up", filled = false)
+                                        )
+                                        RhythmButtonWeighted(
+                                            onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onDislikeClick() },
+                                            weight = 1f,
+                                            isFirst = false,
+                                            isLast = true,
+                                            containerColor = if (isDisliked || isQueuedForDelete) accentActiveContainer else controlsContainerColor,
+                                            contentColor = if (isDisliked || isQueuedForDelete) accentActiveContent else when { needsDarkSurfaces -> ambientControlContent; useAccentBackground -> accentFg; else -> monoFg },
+                                            icon = MaterialSymbolIcon(if (isQueuedForDelete) "delete_forever" else "thumb_down", filled = isDisliked || isQueuedForDelete)
                                         )
                                     }
                                 }
@@ -1896,7 +1908,7 @@ fun ExpressivePlayerScreen(
                                                     weight = 1f,
                                                     height = 44.dp,
                                                     isFirst = isFirst,
-                                                    isLast = isLast,
+                                                    isLast = false,
                                                     type = RhythmButtonType.Tonal,
                                                     icon = if (isFavorite) MaterialSymbolIcon("thumb_up", filled = true) else MaterialSymbolIcon("thumb_up", filled = false),
                                                     iconSize = 20.dp,
@@ -1904,6 +1916,21 @@ fun ExpressivePlayerScreen(
                                                     contentDescription = stringResource(R.string.expressiveplayerscreen_favorite),
                                                     containerColor = if (isFavorite) accentActiveContainer else controlsContainerColor,
                                                     contentColor = if (isFavorite) accentActiveContent else defaultContentColor
+                                                )
+                                                RhythmDetailActionButton(
+                                                    onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onDislikeClick() },
+                                                    onLongClick = onButtonLongClick,
+                                                    weight = 1f,
+                                                    height = 44.dp,
+                                                    isFirst = false,
+                                                    isLast = isLast,
+                                                    type = RhythmButtonType.Tonal,
+                                                    icon = MaterialSymbolIcon(if (isQueuedForDelete) "delete_forever" else "thumb_down", filled = isDisliked || isQueuedForDelete),
+                                                    iconSize = 20.dp,
+                                                    text = null,
+                                                    contentDescription = "Dislike",
+                                                    containerColor = if (isDisliked || isQueuedForDelete) accentActiveContainer else controlsContainerColor,
+                                                    contentColor = if (isDisliked || isQueuedForDelete) accentActiveContent else defaultContentColor
                                                 )
                                             }
                                             "BOOKMARK" -> {
