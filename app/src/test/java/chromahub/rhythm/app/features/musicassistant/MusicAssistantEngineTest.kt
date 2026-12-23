@@ -72,14 +72,25 @@ class MusicAssistantEngineTest {
             preset = "Custom",
             equalizerEnabled = false
         )
-        val preview = MusicAssistantEngine.beginPreview(MusicAssistantState(optedIn = true), original)
+        val accepted = MusicAssistantEngine.acceptProfile(
+            MusicAssistantState(optedIn = true),
+            original,
+            "track-1"
+        )
+        val preview = MusicAssistantEngine.beginPreview(accepted, original)
         val persisted = MusicAssistantStateCodec.decode(MusicAssistantStateCodec.encode(preview))
         val bypassed = MusicAssistantEngine.bypassPreview(persisted)
 
         assertNotNull(persisted.previewSnapshot)
         assertEquals(original, persisted.previewSnapshot)
+        assertEquals(original, persisted.rollbackSnapshot)
+        assertEquals(preview, persisted)
         assertNull(bypassed.previewSnapshot)
         assertEquals(original, persisted.previewSnapshot)
+
+        val rolledBack = MusicAssistantEngine.completeRollback(bypassed, "track-1")
+        assertNull(rolledBack.rollbackSnapshot)
+        assertTrue(rolledBack.signals.any { it.type == MusicAssistantSignalType.REVERTED })
     }
 
     @Test

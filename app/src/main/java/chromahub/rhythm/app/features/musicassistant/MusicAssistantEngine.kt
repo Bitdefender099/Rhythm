@@ -236,6 +236,40 @@ object MusicAssistantEngine {
     fun bypassPreview(state: MusicAssistantState): MusicAssistantState =
         state.copy(previewSnapshot = null)
 
+    fun acceptProfile(
+        state: MusicAssistantState,
+        previousSettings: MusicAssistantSettingsSnapshot,
+        trackId: String?,
+        albumId: String? = null,
+        trackTitle: String = "",
+        artist: String = ""
+    ): MusicAssistantState = record(
+        state.copy(rollbackSnapshot = previousSettings, previewSnapshot = null),
+        trackId,
+        MusicAssistantSignalType.ACCEPTED,
+        albumId = albumId,
+        trackTitle = trackTitle,
+        artist = artist
+    )
+
+    fun completeRollback(
+        state: MusicAssistantState,
+        trackId: String?,
+        albumId: String? = null,
+        trackTitle: String = "",
+        artist: String = ""
+    ): MusicAssistantState {
+        if (state.rollbackSnapshot == null) return state
+        return record(
+            state.copy(rollbackSnapshot = null, previewSnapshot = null),
+            trackId,
+            MusicAssistantSignalType.REVERTED,
+            albumId = albumId,
+            trackTitle = trackTitle,
+            artist = artist
+        )
+    }
+
     fun record(
         state: MusicAssistantState,
         trackId: String?,

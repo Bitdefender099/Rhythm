@@ -370,10 +370,10 @@ fun MusicAssistantScreen(
                     appSettings.setEqualizerEnabled(true)
                     viewModel.applyEqualizerPreset("Music Assistant: ${state.draft.name}", state.draft.bandGainsDb)
                     update {
-                        MusicAssistantEngine.record(
-                            it.copy(rollbackSnapshot = previous, previewSnapshot = null),
+                        MusicAssistantEngine.acceptProfile(
+                            it,
+                            previous,
                             trackId,
-                            MusicAssistantSignalType.ACCEPTED,
                             albumId = currentSong?.albumId,
                             trackTitle = currentSong?.title.orEmpty(),
                             artist = currentSong?.artist.orEmpty()
@@ -399,10 +399,9 @@ fun MusicAssistantScreen(
                     if (snapshot != null) {
                         restoreSnapshot(snapshot)
                         update {
-                            MusicAssistantEngine.record(
-                                it.copy(rollbackSnapshot = null, previewSnapshot = null),
+                            MusicAssistantEngine.completeRollback(
+                                it,
                                 trackId,
-                                MusicAssistantSignalType.REVERTED,
                                 albumId = currentSong?.albumId,
                                 trackTitle = currentSong?.title.orEmpty(),
                                 artist = currentSong?.artist.orEmpty()
