@@ -90,6 +90,7 @@ object DlnaPcmStreamServer {
 
     val hasBoundedWavResource: Boolean get() = boundedWavResource != null
     val isActive: Boolean get() = active.get()
+    val isClientStreaming: Boolean get() = clientStreaming.get()
     val formatDescription: String get() = lastFormat
 
     /** Configure the HTTP representation from the exact protocol selected during Sink negotiation. */
@@ -622,7 +623,15 @@ object DlnaPcmStreamServer {
                 val copyBuffer = ByteArray(16 * 1024)
                 while (running.get() && active.get() && !connection.isClosed && activeStreamClient === connection) {
                     val count = fifoInput.read(copyBuffer)
-                    if (count < 0) break
+                    if (count < 0) {
+                        streamCloseReason = if (fifo.silenceTimedOut) {
+                            "silenceTimeoutMs=${fifo.configuredSilenceTimeoutMs} elapsed with no PCM writes"
+                        } else {
+                            "FIFO EOF after bridge close; likely remote socket close or stream replacement"
+                        }
+                        DlnaDiagnosticLog.record("PCM HTTP stream ended; reason=$streamCloseReason")
+                        break
+                    }
                     if (count == 0) {
                         Thread.sleep(5)
                         continue
@@ -652,8 +661,12 @@ object DlnaPcmStreamServer {
                 streamCloseReason = "HTTP stream ended normally"
                 DlnaDiagnosticLog.record("PCM HTTP stream client disconnected")
             } catch (error: Exception) {
-                streamCloseReason = "HTTP stream exception: " + error.message
-                DlnaDiagnosticLog.record("PCM HTTP streaming error", error)
+                streamCloseReason = if (connection.isClosed || error is java.net.SocketException) {
+                    "remote socket close: " + (error.message ?: error.javaClass.simpleName)
+                } else {
+                    "HTTP stream exception: " + (error.message ?: error.javaClass.simpleName)
+                }
+                DlnaDiagnosticLog.record("PCM HTTP streaming ended; reason=$streamCloseReason", error)
             } finally {
                 if (ownsStream) {
                     val shouldClosePipe = synchronized(this) {
