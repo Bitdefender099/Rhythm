@@ -32,7 +32,6 @@
     <!-- MediaRouter requires an opaque colorBackground even when the app uses transparent UI surfaces. -->
     <style name="Theme.Rhythm.MediaRouteButton" parent="Theme.Rhythm">
         <item name="android:colorBackground">@color/launcher_bg</item>
-        <item name="colorBackground">@color/launcher_bg</item>
         <item name="android:windowBackground">@color/launcher_bg</item>
         <item name="colorPrimary">@android:color/white</item>
         <item name="colorAccent">@android:color/white</item>
