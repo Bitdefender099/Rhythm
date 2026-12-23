@@ -313,14 +313,43 @@ object DlnaClient {
                             getTransportInfo.invokeAsync(mapOf("InstanceID" to "0"))["CurrentTransportState"]
                         }.getOrNull()
                         if (!state.isNullOrBlank()) {
-                            val stillMonitoring = DlnaAdaptiveLearning.onTransportStateObserved(state)
-                            DlnaDiagnosticLog.record("AVTransport observed state=$state for ${renderer.friendlyName}")
-                            // Keep polling after STOPPED/NO_MEDIA_PRESENT: Sony BDV can
-                            // briefly report STOPPED during URI probing. AdaptiveLearning
-                            // classifies it only after the no-GET grace window. Stop this
-                            // poller as soon as the attempt is completed or replaced.
-                            if (!stillMonitoring || state.equals("PLAYING", true)) return@launch
+                            DlnaAdaptiveLearning.onTransportStateObserved(state)
+                            DlnaDiagnosticLog.record("AVTransport initial poll state=$state for ${renderer.friendlyName}")
                         }
+                    }
+
+                    // Low-rate recovery for Sony BDV sound-mode stalls; only while a real GET is active.
+                    var hasObservedPlaying = false
+                    while (DlnaPcmStreamServer.isClientStreaming) {
+                        delay(5_000)
+                        if (!DlnaPcmStreamServer.isClientStreaming) break
+                        val state = runCatching {
+                            getTransportInfo.invokeAsync(mapOf("InstanceID" to "0"))["CurrentTransportState"]
+                        }.getOrNull()?.trim()?.uppercase() ?: continue
+                        DlnaDiagnosticLog.record("AVTransport watchdog state=$state for ${renderer.friendlyName}")
+                        if (state == "PLAYING") { hasObservedPlaying = true; continue }
+                        if (!DlnaAdaptiveLearning.shouldRecoverTransportStall(state, hasObservedPlaying)) continue
+                        DlnaDiagnosticLog.record("AVTransport watchdog recovery: Play-first; state=$state; renderer=${renderer.friendlyName}")
+                        val playAction = service.findAction("Play")
+                        if (playAction == null) { DlnaDiagnosticLog.record("AVTransport watchdog recovery skipped: Play action unavailable"); continue }
+                        runCatching { playAction.invoke(mapOf("InstanceID" to "0", "Speed" to "1")) }
+                            .onFailure { DlnaDiagnosticLog.record("AVTransport watchdog Play recovery failed", it) }
+                        delay(3_500)
+                        if (!DlnaPcmStreamServer.isClientStreaming) break
+                        val afterPlay = runCatching {
+                            getTransportInfo.invokeAsync(mapOf("InstanceID" to "0"))["CurrentTransportState"]
+                        }.getOrNull()?.trim()?.uppercase()
+                        if (afterPlay == "PLAYING") { DlnaDiagnosticLog.record("AVTransport watchdog recovered with Play only"); continue }
+                        // Reapply the URI only after Play-first has had a 3.5s grace period.
+                        delay(2_500)
+                        if (!DlnaPcmStreamServer.isClientStreaming) break
+                        DlnaDiagnosticLog.record("AVTransport watchdog fallback: Play did not recover; reapplying URI")
+                        runCatching {
+                            requireNotNull(service.findAction("SetAVTransportURI")) { "Renderer does not implement SetAVTransportURI" }
+                                .invoke(mapOf("InstanceID" to "0", "CurrentURI" to negotiatedUrl, "CurrentURIMetaData" to metadata))
+                            playAction.invoke(mapOf("InstanceID" to "0", "Speed" to "1"))
+                        }.onSuccess { DlnaDiagnosticLog.record("AVTransport watchdog SetAVTransportURI + Play fallback accepted") }
+                            .onFailure { DlnaDiagnosticLog.record("AVTransport watchdog URI/Play fallback failed", it) }
                     }
                 }
             }

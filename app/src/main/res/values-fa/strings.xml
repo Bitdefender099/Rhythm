@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_audio_effects">افکت‌ها و خروجی صدا</string>
+    <string name="equalizer">اکولایزر</string>
+    <string name="frequency_bands">باندهای فرکانسی</string>
+    <string name="settings_equalizer_title">اکولایزر</string>
+    <string name="settings_equalizer_desc">تنظیم باس، تریبل و افکت‌های صوتی</string>
+    <string name="player_chip_equalizer">اکولایزر</string>
+    <string name="settingsscreen_audio_equalizer">اکولایزر صدا</string>
+    <string name="equalizerscreen_autoeq_profiles">پروفایل‌های ⁨AutoEQ⁩</string>
+    <string name="equalizer_band_bass">باس</string>
+    <string name="equalizer_band_tilt">شیب فرکانسی</string>
+    <string name="equalizer_import_parametric">وارد کردن ⁨ParametricEQ.txt⁩</string>
+    <string name="equalizer_preset_flat">تخت</string>
+    <string name="equalizer_preset_rock">راک</string>
+    <string name="equalizer_preset_acoustic">آکوستیک</string>
+    <string name="equalizer_preset_bass">باس</string>
+    <string name="equalizer_preset_rnb">⁨R&amp;B⁩</string>
+    <string name="viper_label_equalizer_preset">پیش‌تنظیم اکولایزر</string>
+    <string name="equalizer_import_success">پروفایل ⁨ParametricEQ⁩ وارد شد</string>
+    <string name="equalizer_import_no_filters">فیلتر معتبر ⁨EqualizerAPO⁩ پیدا نشد</string>
+    <string name="replay_gain_preamp_tagged">⁨Preamp⁩ (دارای تگ)</string>
+    <string name="replay_gain_preamp_tagged_desc">میزان تقویت ⁨Preamp⁩ برای آهنگ‌های دارای تگ ⁨ReplayGain⁩.</string>
+    <string name="replay_gain_preamp_untagged">⁨Preamp⁩ (بدون تگ)</string>
+    <string name="replay_gain_preamp_untagged_desc">میزان تقویت ⁨Preamp⁩ برای آهنگ‌های بدون تگ ⁨ReplayGain⁩.</string>
+    <string name="viper_label_tilt_pivot">فرکانس ⁨Pivot⁩</string>
+    <string name="viper_label_bass_frequency">فرکانس باس (⁨Hz⁩)</string>
+    <string name="viper_label_cutoff_frequency">فرکانس قطع (⁨Hz⁩)</string>
+    <string name="viper_label_output_volume">سطح صدای خروجی (⁨dB⁩)</string>
+    <string name="season_visualization_title">ذرات فصلی</string>
+    <string name="season_visualization_description">نمایش ذرات ظریف فصلی روی پس‌زمینهٔ پخش‌کننده</string>
+    <string name="action_dislike">نپسندیدن</string>
+    <string name="settings_restore_action_short">بازیابی</string>
+    <string name="settings_section_volume_device">صدا و دستگاه</string>
+    <string name="settings_system_volume">صدای سیستم</string>
+    <string name="settings_system_volume_desc">استفاده از صدای سیستم به‌جای صدای داخل برنامه</string>
+    <string name="settings_stop_playback_on_zero_volume">توقف در صدای صفر</string>
+    <string name="settings_stop_playback_on_zero_volume_desc">با رسیدن صدا به صفر، پخش متوقف شود</string>
+    <string name="settings_crossfade">محو تدریجی بین آهنگ‌ها</string>
+    <string name="settings_crossfade_desc">انتقال نرم بین آهنگ‌ها</string>
+    <string name="settings_gapless_playback">پخش بدون فاصله</string>
+    <string name="settings_gapless_playback_desc">تعویض آهنگ بدون سکوت</string>
+</resources>

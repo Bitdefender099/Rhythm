@@ -665,9 +665,13 @@ object DlnaPcmStreamServer {
                         } else false
                     }
                     if (shouldClosePipe) {
-                        ownedPipe?.abort("HTTP client disconnected")
+                        ownedPipe?.abort(streamCloseReason)
                         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
                         DlnaAdaptiveLearning.onHttpStreamClosed(streamCloseReason)
+                    } else {
+                        // A newer GET owns the shared stream now; stale client cleanup must
+                        // never close its FIFO, clear its streaming flag, or unmute its sink.
+                        DlnaDiagnosticLog.record("Skipped stale HTTP client cleanup; newer GET owns stream; oldReason=$streamCloseReason")
                     }
                 }
             }

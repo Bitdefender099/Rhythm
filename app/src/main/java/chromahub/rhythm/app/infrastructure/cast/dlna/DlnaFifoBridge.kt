@@ -44,6 +44,8 @@ internal class DlnaFifoBridge(
     private val endpointsOpened = CountDownLatch(2)
     private val closed = AtomicBoolean(false)
     private val ring = CircularOutputBuffer(capacityBytes, silenceTimeoutMs)
+    val configuredSilenceTimeoutMs: Long get() = silenceTimeoutMs
+    val silenceTimedOut: Boolean get() = ring.silenceTimedOut
     private val writerThread: Thread
     @Volatile private var fifoOutput: FileOutputStream? = null
     @Volatile private var fifoInput: FileInputStream? = null
@@ -147,6 +149,8 @@ internal class DlnaFifoBridge(
         private var size = 0
         private var isClosed = false
         private var lastWriteAtMs = System.currentTimeMillis()
+        @Volatile var silenceTimedOut: Boolean = false
+            private set
 
         val output: OutputStream = object : OutputStream() {
             override fun write(value: Int) {
@@ -198,7 +202,10 @@ internal class DlnaFifoBridge(
                 try {
                     while (size == 0 && !isClosed) {
                         val silentFor = System.currentTimeMillis() - lastWriteAtMs
-                        if (silentFor >= silenceTimeoutMs) return -1
+                        if (silentFor >= silenceTimeoutMs) {
+                            silenceTimedOut = true
+                            return -1
+                        }
                         val waitFor = minOf(1000L, silenceTimeoutMs - silentFor)
                         changed.await(waitFor, TimeUnit.MILLISECONDS)
                     }

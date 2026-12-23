@@ -44,6 +44,7 @@ internal object DlnaAdaptiveLearning {
     @Volatile private var active:Attempt?=null
     private var timeout:Runnable?=null
     private val forcedFallbacks = mutableMapOf<String, Candidate>()
+    private var lastWatchdogRecoveryAtMs = 0L
 
     fun initialize(context:Context) { appContext=context.applicationContext }
 
@@ -85,6 +86,7 @@ internal object DlnaAdaptiveLearning {
             persist(previous.renderer, previous.model, previous.candidate, "disconnect", "superseded by a new renderer Play request")
             previous.completion.complete("superseded")
         }
+        lastWatchdogRecoveryAtMs = 0L
         val attempt=Attempt(renderer,model,candidate,SystemClock.elapsedRealtime())
         active=attempt
         schedule(NO_GET_MS) {
@@ -118,6 +120,20 @@ internal object DlnaAdaptiveLearning {
             if(a.state=="PLAYING" || a.state=="UNKNOWN")
                 finish("stream_established","post-DSP PCM bytes="+a.bytes+"; transport="+a.state)
         } else stallTimer(a)
+    }
+
+    /**
+     * Debounce transport recovery across watchdog ticks. Recovery is allowed only after
+     * this renderer was known to be PLAYING and then reports a stalled transport state.
+     */
+    @Synchronized fun shouldRecoverTransportStall(state: String, wasPlaying: Boolean): Boolean {
+        if (!wasPlaying || state.trim().uppercase() !in setOf("STOPPED", "PAUSED_PLAYBACK", "NO_MEDIA_PRESENT")) {
+            return false
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastWatchdogRecoveryAtMs < 15_000L) return false
+        lastWatchdogRecoveryAtMs = now
+        return true
     }
 
     @Synchronized fun onTransportStateObserved(state:String): Boolean {
