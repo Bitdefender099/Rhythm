@@ -1017,38 +1017,19 @@ fun PlayerScreen(
     if (showDislikeConfirmation && song != null) {
         AlertDialog(
             onDismissRequest = { showDislikeConfirmation = false },
-            title = { Text("Dislike this track?") },
-            text = {
-                Column {
-                    Text("${song.title} — ${song.artist}")
-                    if (isStreamingMode || song.uri.scheme != "content") {
-                        Text("This source cannot be deleted through MediaStore. You can still dislike it.")
-                    }
-                }
-            },
+            title = { Text(if (isDisliked) "Restore this track?" else "Dislike this track?") },
+            text = { Text("${song.title} — ${song.artist}") },
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(
-                        onClick = {
-                            showDislikeConfirmation = false
-                            musicViewModel.dislikeSong(song, queueForDelete = true)
-                        },
-                        enabled = !isStreamingMode && song.uri.scheme == "content"
-                    ) { Text("Queue for bulk delete") }
-                    Button(
-                        onClick = deleteCurrentTrack,
-                        enabled = !isStreamingMode && song.uri.scheme == "content"
-                    ) { Text("Delete now") }
+                Button(onClick = {
+                    showDislikeConfirmation = false
+                    if (isDisliked) musicViewModel.restoreDislikedSong(song.id)
+                    else musicViewModel.dislikeSong(song, queueForDelete = false)
+                }) {
+                    Text(if (isDisliked) "Restore" else "Dislike only")
                 }
             },
             dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = {
-                        showDislikeConfirmation = false
-                        musicViewModel.dislikeSong(song, queueForDelete = false)
-                    }) { Text("Dislike only") }
-                    TextButton(onClick = { showDislikeConfirmation = false }) { Text("Cancel") }
-                }
+                TextButton(onClick = { showDislikeConfirmation = false }) { Text("Cancel") }
             }
         )
     }

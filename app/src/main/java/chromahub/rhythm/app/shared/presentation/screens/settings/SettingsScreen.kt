@@ -256,6 +256,7 @@ fun SettingsScreen(
     var showLanguageSwitcher by remember { mutableStateOf(false) }
     var showFdroidWarningDialog by remember { mutableStateOf(false) }
     var showDlnaDialog by remember { mutableStateOf(false) }
+    var showVisualizationDialog by remember { mutableStateOf(false) }
     
     // Search state
     var searchQuery by remember { mutableStateOf("") }
@@ -363,8 +364,9 @@ fun SettingsScreen(
                     add(SettingItem(
                         MaterialSymbolIcon("equalizer"),
                         "Visualization",
-                        "Show or hide the player visualization overlay.",
+                        "Choose automatic or a fixed season for the player visualization.",
                         palette = SettingsPalettes.Purple,
+                        onClick = { showVisualizationDialog = true },
                         toggleState = seasonVisualizationMode != SeasonVisualizationMode.OFF,
                         onToggleChange = { enabled ->
                             appSettings.setSeasonVisualizationMode(
@@ -662,6 +664,32 @@ fun SettingsScreen(
         
         if (showDlnaDialog) {
             DlnaDiagnosticsDialog(onDismiss = { showDlnaDialog = false })
+        }
+
+        if (showVisualizationDialog) {
+            AlertDialog(
+                onDismissRequest = { showVisualizationDialog = false },
+                title = { Text("Visualization season") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SeasonVisualizationMode.entries.forEach { mode ->
+                            Button(
+                                onClick = {
+                                    appSettings.setSeasonVisualizationMode(mode)
+                                    showVisualizationDialog = false
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = mode != seasonVisualizationMode
+                            ) {
+                                Text(mode.persianLabel)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { showVisualizationDialog = false }) { Text("Close") }
+                }
+            )
         }
 
         if (showFdroidWarningDialog) {
