@@ -62,6 +62,7 @@ object LanguageHelper {
         LanguageOption("es", "Spanish", "Español", 74),
         LanguageOption("et", "Estonian", "Eesti", 6),
         LanguageOption("fr", "French", "Français", 72),
+        LanguageOption("fa", "Persian", "فارسی", 1),
         LanguageOption("fr-CA", "French (Canada)", "Français (Canada)", 66),
         LanguageOption("hi", "Hindi", "हिन्दी", 66),
         LanguageOption("hy", "Armenian", "Հայերեն", 1),
