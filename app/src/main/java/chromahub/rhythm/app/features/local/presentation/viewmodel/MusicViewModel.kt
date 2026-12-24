@@ -7066,7 +7066,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     
     fun dislikeSong(song: Song, queueForDelete: Boolean) {
         appSettings.smartEqLearning.recordSignal(
-            chromahub.rhythm.app.infrastructure.audio.peq.SmartEqTrackContext(song.id, song.title, song.artist, song.genre, ""),
+            chromahub.rhythm.app.infrastructure.audio.peq.SmartEqTrackContext(song.id, song.title, song.artist, song.genre.orEmpty(), ""),
             liked = false
         )
         viewModelScope.launch(Dispatchers.IO) {
@@ -7248,7 +7248,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             savePlaylists(immediate = true)
         } else {
             appSettings.smartEqLearning.recordSignal(
-                chromahub.rhythm.app.infrastructure.audio.peq.SmartEqTrackContext(song.id, song.title, song.artist, song.genre, ""),
+                chromahub.rhythm.app.infrastructure.audio.peq.SmartEqTrackContext(song.id, song.title, song.artist, song.genre.orEmpty(), ""),
                 liked = true
             )
             Log.d(TAG, "Adding song to favorites: ${song.title}")

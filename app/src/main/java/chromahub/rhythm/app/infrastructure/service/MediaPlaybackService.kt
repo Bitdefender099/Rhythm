@@ -2105,7 +2105,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                     val likedSong = currentMediaItem?.let(::convertMediaItemToSong)
                     if (likedSong != null) {
                         appSettings.smartEqLearning.recordSignal(
-                            SmartEqTrackContext(likedSong.id, likedSong.title, likedSong.artist, likedSong.genre, ""),
+                            SmartEqTrackContext(likedSong.id, likedSong.title, likedSong.artist, likedSong.genre.orEmpty(), ""),
                             liked = true
                         )
                     }
