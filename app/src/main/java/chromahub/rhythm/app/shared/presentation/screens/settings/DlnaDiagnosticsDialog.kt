@@ -59,7 +59,9 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
     var selectedUdn by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Discovered devices are shared with the in-player output picker.") }
-    val streaming = connectionState != DlnaConnectionState.DISCONNECTED
+    val streaming = connectionState == DlnaConnectionState.CONNECTING ||
+        connectionState == DlnaConnectionState.WAITING_FOR_RENDERER_GET ||
+        connectionState == DlnaConnectionState.STREAMING
     val selected = connectedRenderer ?: devices.firstOrNull { it.udn == selectedUdn }
 
     LaunchedEffect(devices, connectedRenderer) {
@@ -130,6 +132,7 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
                     DlnaConnectionState.CONNECTING -> Text("Connecting to receiver…")
                     DlnaConnectionState.WAITING_FOR_RENDERER_GET -> Text("AVTransport accepted; waiting for the receiver to open its HTTP GET. Playback is not confirmed yet.")
                     DlnaConnectionState.STREAMING -> Text("Receiver HTTP GET is active; processed PCM is streaming.")
+                    DlnaConnectionState.FAILED -> Text("Connection failed: the receiver did not open or maintain the HTTP stream. Select the receiver and try again.")
                     DlnaConnectionState.DISCONNECTED -> Unit
                 }
                 if (devices.isEmpty() && isDiscovering) Text("Searching for DLNA devices…")

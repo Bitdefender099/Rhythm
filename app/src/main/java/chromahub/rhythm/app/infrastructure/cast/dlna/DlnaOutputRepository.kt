@@ -6,6 +6,7 @@ package chromahub.rhythm.app.infrastructure.cast.dlna
 
 import android.content.Context
 import android.net.wifi.WifiManager
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,12 +20,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class DlnaConnectionState {
     DISCONNECTED,
     CONNECTING,
     WAITING_FOR_RENDERER_GET,
-    STREAMING
+    STREAMING,
+    FAILED
 }
 
 /**
@@ -100,13 +103,37 @@ object DlnaOutputRepository {
             _connectedRenderer.value = renderer
             _connectionState.value = DlnaConnectionState.WAITING_FOR_RENDERER_GET
             streamMonitorJob = streamMonitorScope.launch {
-                while (isActive && _connectedRenderer.value?.udn == renderer.udn) {
-                    _connectionState.value = if (DlnaPcmStreamServer.isClientStreaming) {
-                        DlnaConnectionState.STREAMING
-                    } else {
-                        DlnaConnectionState.WAITING_FOR_RENDERER_GET
+                val connected = withTimeoutOrNull(20_000L) {
+                    while (isActive && _connectedRenderer.value?.udn == renderer.udn) {
+                        if (DlnaPcmStreamServer.isClientStreaming) return@withTimeoutOrNull true
+                        delay(250)
                     }
-                    delay(250)
+                    false
+                } ?: false
+                if (!isActive || _connectedRenderer.value?.udn != renderer.udn) return@launch
+                if (!connected) {
+                    _connectedRenderer.value = null
+                    _connectionState.value = DlnaConnectionState.FAILED
+                    withContext(Dispatchers.IO) {
+                        runCatching { DlnaClient.stop(renderer) }
+                        DlnaPcmStreamServer.stop()
+                    }
+                    DlnaDiagnosticLog.record("DLNA connection timed out: AVTransport accepted but no renderer HTTP GET arrived within 20 seconds")
+                    return@launch
+                }
+                _connectionState.value = DlnaConnectionState.STREAMING
+                while (isActive && _connectedRenderer.value?.udn == renderer.udn) {
+                    if (!DlnaPcmStreamServer.isClientStreaming) {
+                        _connectedRenderer.value = null
+                        _connectionState.value = DlnaConnectionState.FAILED
+                        withContext(Dispatchers.IO) {
+                            runCatching { DlnaClient.stop(renderer) }
+                            DlnaPcmStreamServer.stop()
+                        }
+                        DlnaDiagnosticLog.record("DLNA stream ended after HTTP GET was established")
+                        return@launch
+                    }
+                    delay(500)
                 }
             }
             DlnaDiagnosticLog.record("Shared DLNA AVTransport accepted; waiting for renderer HTTP GET: ${renderer.friendlyName}")
