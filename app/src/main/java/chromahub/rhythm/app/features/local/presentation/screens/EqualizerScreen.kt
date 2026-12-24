@@ -820,8 +820,8 @@ fun EqualizerScreen(
                         ) {
                             Text(
                                 text = when {
-                                    isOffloadEnforced -> "Disabled (Lite Mode)"
-                                    isBitPerfectActive -> "Disabled (Bit-Perfect Mode)"
+                                    isOffloadEnforced -> stringResource(R.string.equalizer_status_disabled_lite_mode)
+                                    isBitPerfectActive -> stringResource(R.string.equalizer_status_disabled_bitperfect_mode)
                                     isEqualizerEnabled -> stringResource(R.string.common_active)
                                     else -> stringResource(R.string.common_disabled)
                                 },

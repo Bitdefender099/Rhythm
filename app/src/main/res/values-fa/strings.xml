@@ -823,4 +823,12 @@
     <string name="equalizer_frequency_readout">فرکانس · %1$s هرتز</string>
     <string name="equalizer_gain_readout">بهره · %1$s دسی‌بل</string>
     <string name="equalizer_q_readout">ضریب Q / پهنای باند · %1$s</string>
+    <string name="content_desc_more_options">گزینه‌های بیشتر</string>
+    <string name="common_active">فعال</string>
+    <string name="common_disabled">غیرفعال</string>
+    <string name="replay_gain_offload_warning">در صورت فعال‌بودن، واگذاری پردازش صدا را خاموش می‌کند</string>
+    <string name="settings_bass_boost">تقویت بیس</string>
+    <string name="common_unavailable">در دسترس نیست</string>
+    <string name="equalizer_status_disabled_lite_mode">غیرفعال (حالت سبک)</string>
+    <string name="equalizer_status_disabled_bitperfect_mode">غیرفعال (حالت بیت‌پرفکت)</string>
 </resources>

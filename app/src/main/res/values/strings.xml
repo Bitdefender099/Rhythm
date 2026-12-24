@@ -3574,4 +3574,6 @@
     <string name="equalizer_frequency_readout">Frequency · %1$s Hz</string>
     <string name="equalizer_gain_readout">Gain · %1$s dB</string>
     <string name="equalizer_q_readout">Q / Bandwidth · %1$s</string>
+    <string name="equalizer_status_disabled_lite_mode">Disabled (Lite Mode)</string>
+    <string name="equalizer_status_disabled_bitperfect_mode">Disabled (Bit-Perfect Mode)</string>
 </resources>
