@@ -167,9 +167,9 @@ private fun rememberSeasonPaths() = remember {
             val x = sin(a).toFloat(); val y = -cos(a).toFloat()
             moveTo(0f, 0f); lineTo(x * 0.48f, y * 0.48f)
             moveTo(x * 0.27f, y * 0.27f)
-            lineTo(x * 0.27f + cos(a) * 0.1f, y * 0.27f + sin(a) * 0.1f)
+            lineTo((x * 0.27f + cos(a) * 0.1f).toFloat(), (y * 0.27f + sin(a) * 0.1f).toFloat())
             moveTo(x * 0.27f, y * 0.27f)
-            lineTo(x * 0.27f - cos(a) * 0.1f, y * 0.27f - sin(a) * 0.1f)
+            lineTo((x * 0.27f - cos(a) * 0.1f).toFloat(), (y * 0.27f - sin(a) * 0.1f).toFloat())
         }
     }
     SeasonPaths(leaf, veins, snowflake)
