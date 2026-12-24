@@ -1294,13 +1294,14 @@ Slider(
                                         // The previous >=1 kHz-only search had too few unique candidates and
                                         // fell back to 1 kHz, creating duplicate bands once those were occupied.
                                         val occupied = peqDraft.filters.map { it.frequencyHz }
-                                        val nextFrequency = (0..120)
-                                            .map { 20.0 * Math.pow(2.0, it / 12.0) }
-                                            .filter { it <= 20_000.0 }
+                                        // Use a dense logarithmic candidate grid so even imported/custom
+                                        // frequencies cannot exhaust the choices before the 64-band limit.
+                                        val nextFrequency = (0..4095)
+                                            .map { 10.0 * Math.pow(2400.0, it / 4095.0) }
                                             .sortedBy { kotlin.math.abs(kotlin.math.ln(it / 1_000.0)) }
                                             .firstOrNull { candidate ->
-                                                occupied.none { kotlin.math.abs(it - candidate) < 1.0 }
-                                            }
+                                                occupied.none { kotlin.math.abs(it - candidate) < 0.01 }
+                                            } ?: 1_000.0
                                         if (nextFrequency != null) {
                                             val updated = viewModel.appendParametricEqFilter(
                                                 fallbackSettings = peqDraft,

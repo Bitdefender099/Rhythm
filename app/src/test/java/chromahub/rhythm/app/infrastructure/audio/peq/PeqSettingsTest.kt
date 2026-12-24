@@ -23,6 +23,10 @@ class PeqSettingsTest {
         assertEquals(PeqSettings.MAX_FILTERS, settings.filters.map { it.id }.toSet().size)
         assertNotEquals(originalId, settings.filters[1].id)
 
+        val restored = PeqSettings.fromJson(PeqSettings.toJson(settings))
+        assertEquals(PeqSettings.MAX_FILTERS, restored?.filters?.size)
+        assertEquals(settings.filters.map { it.id }, restored?.filters?.map { it.id })
+
         val atLimit = settings.appendFilter(PeqFilter(frequencyHz = 2000.0))
         assertEquals(PeqSettings.MAX_FILTERS, atLimit.filters.size)
         assertEquals(settings.filters.map { it.id }, atLimit.filters.map { it.id })
