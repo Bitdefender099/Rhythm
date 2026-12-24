@@ -10702,6 +10702,27 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         appSettings.setEqualizerBandLevels(gainsDb.take(64).map { it.coerceIn(-15f, 15f) }.joinToString(","))
     }
 
+    /**
+     * Appends one PEQ band against the latest persisted snapshot so rapid Add taps
+     * cannot reuse a stale UI list or replace a previously appended band.
+     */
+    @Synchronized
+    fun appendParametricEqFilter(
+        fallbackSettings: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings,
+        filter: chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter
+    ): chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings {
+        val stored = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(
+            appSettings.presetsPrefs.parametricEqJson.value
+        )
+        val base = stored ?: fallbackSettings
+        val updated = base.appendFilter(filter)
+        if (updated.filters.size > base.filters.size) {
+            saveParametricEqSettings(updated)
+        }
+        return updated
+    }
+
+    @Synchronized
     fun saveParametricEqSettings(settings: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings) {
         val clean = settings.sanitized()
         selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC)

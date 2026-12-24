@@ -1302,12 +1302,13 @@ Slider(
                                                 occupied.none { kotlin.math.abs(it - candidate) < 1.0 }
                                             }
                                         if (nextFrequency != null) {
-                                            val updated = peqDraft.copy(
-                                                filters = peqDraft.filters + chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(frequencyHz = nextFrequency),
-                                                sourceName = "Manual PEQ"
-                                            ).sanitized()
+                                            val updated = viewModel.appendParametricEqFilter(
+                                                fallbackSettings = peqDraft,
+                                                filter = chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(
+                                                    frequencyHz = nextFrequency
+                                                )
+                                            )
                                             peqDraft = updated
-                                            viewModel.saveParametricEqSettings(updated)
                                         }
                                     }
                                 ) { Text("Add band") }
@@ -1317,6 +1318,7 @@ Slider(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 peqDraft.filters.forEachIndexed { index, filter ->
+                                    key(filter.id) {
                                     Surface(
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         shape = RoundedCornerShape(14.dp),
@@ -1394,6 +1396,7 @@ Slider(
                                                 }
                                             )
                                         }
+                                    }
                                     }
                                 }
                             }

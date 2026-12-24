@@ -9,6 +9,7 @@ import chromahub.rhythm.app.util.GsonUtils
 import com.google.gson.reflect.TypeToken
 import com.google.gson.JsonParser
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -45,7 +46,9 @@ data class PeqFilter(
     val frequencyHz: Double = 1000.0,
     val gainDb: Double = 0.0,
     val q: Double = 0.7071,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    /** Stable identity for Compose rows; generated independently of filter position/frequency. */
+    val id: String = UUID.randomUUID().toString()
 )
 
 data class PeqSettings(
@@ -66,14 +69,41 @@ data class PeqSettings(
         filters = filters
             .filter { it.frequencyHz.isFinite() && it.q.isFinite() && it.gainDb.isFinite() }
             .take(MAX_FILTERS)
-            .map {
-                it.copy(
-                    frequencyHz = it.frequencyHz.coerceIn(10.0, 24_000.0),
-                    gainDb = it.gainDb.coerceIn(-24.0, 24.0),
-                    q = it.q.coerceIn(0.05, 16.0)
-                )
+            .let { source ->
+                val usedIds = HashSet<String>(source.size)
+                source.map { filter ->
+                    var stableId = filter.id
+                    if (stableId.isBlank() || !usedIds.add(stableId)) {
+                        do {
+                            stableId = UUID.randomUUID().toString()
+                        } while (!usedIds.add(stableId))
+                    }
+                    filter.copy(
+                        frequencyHz = filter.frequencyHz.coerceIn(10.0, 24_000.0),
+                        gainDb = filter.gainDb.coerceIn(-24.0, 24.0),
+                        q = filter.q.coerceIn(0.05, 16.0),
+                        id = stableId
+                    )
+                }
             }
     )
+
+    /** Returns a new settings snapshot with exactly one uniquely identified filter appended. */
+    fun appendFilter(filter: PeqFilter): PeqSettings {
+        val current = sanitized()
+        if (current.filters.size >= MAX_FILTERS) return current
+        val usedIds = current.filters.mapTo(HashSet()) { it.id }
+        var newId = filter.id
+        if (newId.isBlank() || newId in usedIds) {
+            do {
+                newId = UUID.randomUUID().toString()
+            } while (newId in usedIds)
+        }
+        return current.copy(
+            filters = current.filters + filter.copy(id = newId),
+            sourceName = "Manual PEQ"
+        ).sanitized()
+    }
 
     companion object {
         const val MAX_FILTERS = 64
