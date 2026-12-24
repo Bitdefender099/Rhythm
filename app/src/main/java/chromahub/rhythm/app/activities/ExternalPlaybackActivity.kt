@@ -9,7 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import chromahub.rhythm.app.R
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -87,7 +87,7 @@ import java.util.Locale
  * Compact bottom sheet activity for playing external audio files.
  * Provides a minimal, focused UI without jumping to the main app.
  */
-class ExternalPlaybackActivity : ComponentActivity() {
+class ExternalPlaybackActivity : AppCompatActivity() {
     private val TAG = "ExternalPlaybackActivity"
     private val musicViewModel: MusicViewModel by viewModels()
     private val themeViewModel: ThemeViewModel by viewModels()
