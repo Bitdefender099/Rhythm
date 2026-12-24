@@ -111,7 +111,6 @@ import androidx.compose.runtime.derivedStateOf
 import chromahub.rhythm.app.R
 import chromahub.rhythm.app.shared.data.model.AppSettings
 import chromahub.rhythm.app.shared.data.model.Song
-import chromahub.rhythm.app.shared.data.repository.DislikeDeleteRepository
 import chromahub.rhythm.app.shared.presentation.components.common.M3PlaceholderType
 import chromahub.rhythm.app.shared.presentation.components.common.DragDropLazyColumn
 import chromahub.rhythm.app.shared.presentation.components.common.ExpressiveCookieEmptyState
@@ -252,7 +251,6 @@ fun QueueBottomSheet(
     onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
     onAddSongsClick: () -> Unit = {},
     onClearQueue: () -> Unit = {},
-    onDislikeSong: (Song) -> Unit = {},
     onToggleShuffle: () -> Unit = {},
     onToggleRepeat: () -> Unit = {},
     sheetState: SheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
@@ -260,7 +258,6 @@ fun QueueBottomSheet(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val appSettings = remember(context) { AppSettings.getInstance(context) }
-    val dislikedIds by remember(context) { DislikeDeleteRepository.getInstance(context).dislikedIds }.collectAsState()
     val hidePlayedQueueSongs by appSettings.hidePlayedQueueSongs.collectAsState()
     val gestureQueueSwipeToRemove by appSettings.gestureQueueSwipeToRemove.collectAsState()
     val showAlreadyPlayedSongsInQueue = !hidePlayedQueueSongs
@@ -573,8 +570,6 @@ fun QueueBottomSheet(
                                         isRemoving = { false },
                                         enableSwipeToRemove = false,
                                         onSongClickAtIndex = {},
-                                        isDisliked = false,
-                                        onDislikeSong = {},
                                         onRequestRemove = { _, _ -> },
                                         modifier = Modifier
                                     )
@@ -625,8 +620,6 @@ fun QueueBottomSheet(
                                             isRemoving = { key -> removingQueueKeys[key] == true },
                                             enableSwipeToRemove = gestureQueueSwipeToRemove,
                                             onSongClickAtIndex = onSongClickAtIndex,
-                                            isDisliked = (row as? QueueListRow.Song)?.row?.song?.id?.let { it in dislikedIds } == true,
-                                            onDislikeSong = onDislikeSong,
                                             dragHandleModifier = handleModifier,
                                             onRequestRemove = { targetRow, itemKey ->
                                                 dismissQueueRow(itemKey) { removeQueueSong(targetRow.entryId) }
@@ -911,8 +904,6 @@ private fun QueueItem(
     isDragging: Boolean,
     onSongClick: () -> Unit,
     onRemove: () -> Unit,
-    isDisliked: Boolean,
-    onDislike: () -> Unit,
     modifier: Modifier = Modifier,
     showDragHandle: Boolean = true,
     dragHandleModifier: Modifier = Modifier
@@ -1172,8 +1163,6 @@ private fun DismissibleQueueItem(
     endPadding: Dp,
     isRemoving: Boolean,
     onSongClickAtIndex: (Int) -> Unit,
-    isDisliked: Boolean,
-    onDislikeSong: (Song) -> Unit,
     onRequestRemove: () -> Unit,
     modifier: Modifier = Modifier,
     dragHandleModifier: Modifier = Modifier,
@@ -1245,8 +1234,6 @@ private fun DismissibleQueueItem(
                         onSongClickAtIndex(queuePosition)
                     },
                     onRemove = onRequestRemove,
-                    isDisliked = isDisliked,
-                    onDislike = { onDislikeSong(song) },
                     showDragHandle = showDragHandle,
                     dragHandleModifier = dragHandleModifier
                 )
@@ -1263,8 +1250,6 @@ private fun QueueListRowContent(
     endPadding: Dp,
     isRemoving: (String) -> Boolean,
     onSongClickAtIndex: (Int) -> Unit,
-    isDisliked: Boolean,
-    onDislikeSong: (Song) -> Unit,
     onRequestRemove: (QueueSongRow, String) -> Unit,
     modifier: Modifier = Modifier,
     dragHandleModifier: Modifier = Modifier,
@@ -1293,8 +1278,6 @@ private fun QueueListRowContent(
                 endPadding = endPadding,
                 isRemoving = isRemoving(itemKey),
                 onSongClickAtIndex = onSongClickAtIndex,
-                isDisliked = isDisliked,
-                onDislikeSong = onDislikeSong,
                 onRequestRemove = { onRequestRemove(songRow, itemKey) },
                 enableSwipeToRemove = enableSwipeToRemove,
                 modifier = modifier

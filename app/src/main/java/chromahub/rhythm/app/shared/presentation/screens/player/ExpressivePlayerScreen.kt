@@ -1602,7 +1602,8 @@ fun ExpressivePlayerScreen(
                                             isLast = true,
                                             containerColor = if (isDisliked || isQueuedForDelete) accentActiveContainer else controlsContainerColor,
                                             contentColor = if (isDisliked || isQueuedForDelete) accentActiveContent else when { needsDarkSurfaces -> ambientControlContent; useAccentBackground -> accentFg; else -> monoFg },
-                                            icon = MaterialSymbolIcon(if (isQueuedForDelete) "delete_forever" else "thumb_down", filled = isDisliked || isQueuedForDelete)
+                                            icon = MaterialSymbolIcon(if (isQueuedForDelete) "delete_forever" else "thumb_down", filled = isDisliked || isQueuedForDelete),
+                                            contentDescription = stringResource(R.string.action_dislike)
                                         )
                                     }
                                 }
@@ -1857,32 +1858,44 @@ fun ExpressivePlayerScreen(
                                 }
                             }
 
-                            LaunchedEffect(activeButtons, playerMergeControlsToBottom) {
+                            val visibleActionButtons = remember(activeButtons, playerMergeControlsToBottom) {
+                                if (!playerMergeControlsToBottom) {
+                                    activeButtons
+                                } else {
+                                    val buttons = activeButtons.filterNot { it == "DISLIKE" }.toMutableList()
+                                    val favoriteIndex = buttons.indexOf("FAVORITE")
+                                    if (favoriteIndex >= 0) buttons.add(favoriteIndex + 1, "DISLIKE")
+                                    else buttons.addAll(listOf("FAVORITE", "DISLIKE"))
+                                    buttons
+                                }
+                            }
+
+                            LaunchedEffect(visibleActionButtons, playerMergeControlsToBottom) {
                                 onVisibleBottomButtonsChange(
                                     if (playerMergeControlsToBottom) {
-                                        activeButtons.toSet()
+                                        visibleActionButtons.toSet()
                                     } else {
-                                        activeButtons.toSet() + setOf("LYRICS", "FAVORITE")
+                                        visibleActionButtons.toSet() + setOf("LYRICS", "FAVORITE")
                                     }
                                 )
                             }
 
-                            val isCompactButtons = playerMergeControlsToBottom || activeButtons.size > 3
+                            val isCompactButtons = playerMergeControlsToBottom || visibleActionButtons.size > 3
                             val onButtonLongClick = {
                                 HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
                                 onEditBottomButtons()
                             }
 
                             if (isCompactButtons) {
-                                val pillMaxWidth = (activeButtons.size * 56 + 24).dp.coerceIn(200.dp, 400.dp)
+                                val pillMaxWidth = (visibleActionButtons.size * 56 + 24).dp.coerceIn(200.dp, 400.dp)
                                 RhythmGroupedButton(
                                     size = RhythmButtonSize.Small,
                                     isFillMaxWidth = false,
                                     modifier = Modifier.widthIn(max = pillMaxWidth)
                                 ) {
-                                    activeButtons.forEachIndexed { index, buttonId ->
+                                    visibleActionButtons.forEachIndexed { index, buttonId ->
                                         val isFirst = index == 0
-                                        val isLast = index == activeButtons.size - 1
+                                        val isLast = index == visibleActionButtons.size - 1
                                         when (buttonId) {
                                             "LYRICS" -> {
                                                 RhythmDetailActionButton(
@@ -1916,6 +1929,23 @@ fun ExpressivePlayerScreen(
                                                     contentDescription = stringResource(R.string.expressiveplayerscreen_favorite),
                                                     containerColor = if (isFavorite) accentActiveContainer else controlsContainerColor,
                                                     contentColor = if (isFavorite) accentActiveContent else defaultContentColor
+                                                )
+                                            }
+                                            "DISLIKE" -> {
+                                                RhythmDetailActionButton(
+                                                    onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onDislikeClick() },
+                                                    onLongClick = onButtonLongClick,
+                                                    weight = 1f,
+                                                    height = 44.dp,
+                                                    isFirst = isFirst,
+                                                    isLast = isLast,
+                                                    type = RhythmButtonType.Tonal,
+                                                    icon = MaterialSymbolIcon(if (isQueuedForDelete) "delete_forever" else "thumb_down", filled = isDisliked || isQueuedForDelete),
+                                                    iconSize = 20.dp,
+                                                    text = null,
+                                                    contentDescription = stringResource(R.string.action_dislike),
+                                                    containerColor = if (isDisliked || isQueuedForDelete) accentActiveContainer else controlsContainerColor,
+                                                    contentColor = if (isDisliked || isQueuedForDelete) accentActiveContent else defaultContentColor
                                                 )
                                             }
                                             "BOOKMARK" -> {
@@ -2193,9 +2223,9 @@ fun ExpressivePlayerScreen(
                                         else -> MaterialTheme.typography.titleMedium
                                     }.copy(fontWeight = FontWeight.Bold)
 
-                                    activeButtons.forEachIndexed { index, buttonId ->
+                                    visibleActionButtons.forEachIndexed { index, buttonId ->
                                         val isFirst = index == 0
-                                        val isLast = index == activeButtons.size - 1
+                                        val isLast = index == visibleActionButtons.size - 1
                                         when (buttonId) {
                                             "BOOKMARK" -> {
                                                 RhythmDetailActionButton(
@@ -2312,6 +2342,22 @@ fun ExpressivePlayerScreen(
                                                     contentDescription = stringResource(R.string.expressiveplayerscreen_favorite),
                                                     containerColor = if (isFavorite) accentActiveContainer else controlsContainerColor,
                                                     contentColor = if (isFavorite) accentActiveContent else defaultContentColor
+                                                )
+                                            }
+                                            "DISLIKE" -> {
+                                                RhythmDetailActionButton(
+                                                    onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onDislikeClick() },
+                                                    onLongClick = onButtonLongClick,
+                                                    weight = 0.6f,
+                                                    height = 44.dp,
+                                                    isFirst = isFirst,
+                                                    isLast = isLast,
+                                                    type = RhythmButtonType.Tonal,
+                                                    icon = MaterialSymbolIcon(if (isQueuedForDelete) "delete_forever" else "thumb_down", filled = isDisliked || isQueuedForDelete),
+                                                    iconSize = 20.dp,
+                                                    contentDescription = stringResource(R.string.action_dislike),
+                                                    containerColor = if (isDisliked || isQueuedForDelete) accentActiveContainer else controlsContainerColor,
+                                                    contentColor = if (isDisliked || isQueuedForDelete) accentActiveContent else defaultContentColor
                                                 )
                                             }
                                             "SHUFFLE" -> {

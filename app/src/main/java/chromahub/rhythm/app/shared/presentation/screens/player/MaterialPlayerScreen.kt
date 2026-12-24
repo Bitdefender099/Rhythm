@@ -2280,8 +2280,8 @@ private fun MaterialPlayerActionBar(
                             type = RhythmButtonType.Tonal,
                             icon = MaterialSymbolIcon(if (isQueuedForDelete) "delete_forever" else "thumb_down", filled = isDisliked || isQueuedForDelete),
                             iconSize = barExpandedIconSize,
-                            text = null,
-                            contentDescription = "Dislike",
+                            text = stringResource(R.string.action_dislike),
+                            contentDescription = stringResource(R.string.action_dislike),
                             containerColor = if (isDisliked || isQueuedForDelete) activeBarContainer else barContainer,
                             contentColor = if (isDisliked || isQueuedForDelete) activeBarContent else barContentColor,
                             contentPadding = PaddingValues(horizontal = 10.dp)

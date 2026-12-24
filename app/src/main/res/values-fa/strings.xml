@@ -30,6 +30,8 @@
     <string name="season_visualization_title">ذرات فصلی</string>
     <string name="season_visualization_description">نمایش ذرات ظریف فصلی روی پس‌زمینهٔ پخش‌کننده</string>
     <string name="action_dislike">نپسندیدن</string>
+    <string name="action_like">پسندیدن</string>
+    <string name="action_unlike">لغو پسندیدن</string>
     <string name="settings_restore_action_short">بازیابی</string>
     <string name="settings_section_volume_device">صدا و دستگاه</string>
     <string name="settings_system_volume">صدای سیستم</string>
