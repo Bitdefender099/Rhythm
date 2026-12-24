@@ -86,6 +86,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -101,9 +102,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentActivity
 import androidx.mediarouter.app.MediaRouteButton
@@ -986,7 +989,8 @@ private fun PlaybackQuickSettingsCard(
                                 steps = 8,
                                 valueRange = 1f..10f
                             )
-                            Slider(
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(
                                 state = crossfadeSliderState,
                                 onValueChange = {
                                     HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
@@ -998,6 +1002,7 @@ private fun PlaybackQuickSettingsCard(
                                     inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
                                 )
                             )
+}
                         }
                     }
                 )
@@ -1238,7 +1243,8 @@ private fun PlaybackPitchCard(
                     steps = 54,
                     valueRange = 0.25f..3.0f
                 )
-                Slider(
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(
                     state = pitchSliderState,
                     onValueChange = { newValue ->
                         selectedPitch = newValue
@@ -1253,6 +1259,7 @@ private fun PlaybackPitchCard(
                         inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                 )
+}
             }
             
             Spacer(modifier = Modifier.height(12.dp))
@@ -1414,7 +1421,8 @@ private fun AudioEffectsCard(
                                 value = bassBoostStrength.toFloat(),
                                 valueRange = 0f..1000f
                             )
-                            Slider(
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(
                                 state = bassBoostSliderState,
                                 onValueChange = { onBassBoostStrengthChange(it.roundToInt()) },
                                 modifier = Modifier.fillMaxWidth(),
@@ -1427,6 +1435,7 @@ private fun AudioEffectsCard(
                                     HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
                                 }
                             )
+}
                         }
                     }
                 },
@@ -1475,7 +1484,8 @@ private fun AudioEffectsCard(
                                 value = virtualizerStrength.toFloat(),
                                 valueRange = 0f..1000f
                             )
-                            Slider(
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(
                                 state = virtualizerSliderState,
                                 onValueChange = { onVirtualizerStrengthChange(it.roundToInt()) },
                                 modifier = Modifier.fillMaxWidth(),
@@ -1488,6 +1498,7 @@ private fun AudioEffectsCard(
                                     HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
                                 }
                             )
+}
                         }
                     }
                 },
