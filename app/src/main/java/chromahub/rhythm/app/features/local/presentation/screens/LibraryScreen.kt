@@ -1272,7 +1272,7 @@ fun LibraryScreen(
                         IconButton(onClick = onOpenDislikeQueue) {
                             Icon(
                                 imageVector = MaterialSymbolIcon("thumb_down"),
-                                contentDescription = "Disliked and pending delete"
+                                contentDescription = "Deletion Queue"
                             )
                         }
                     }

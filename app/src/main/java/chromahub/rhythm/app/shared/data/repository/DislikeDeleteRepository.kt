@@ -33,7 +33,7 @@ enum class DeleteReminderPreference {
 
     companion object {
         fun fromName(value: String?): DeleteReminderPreference =
-            entries.firstOrNull { it.name == value } ?: OFF
+            entries.firstOrNull { it.name == value } ?: MONTHLY
     }
 }
 
@@ -106,6 +106,14 @@ class DislikeDeleteRepository private constructor(context: Context) {
         }
     }
 
+    fun shouldShowMonthlyReminder(now: Long = System.currentTimeMillis()): Boolean = synchronized(lock) {
+        val lastCheck = prefs.getLong(KEY_LAST_REMINDER_CHECK, 0L)
+        val intervalMs = 30L * 24L * 60L * 60L * 1000L
+        if (lastCheck > 0L && now - lastCheck < intervalMs) return@synchronized false
+        prefs.edit { putLong(KEY_LAST_REMINDER_CHECK, now) }
+        _pendingDeleteQueue.value.isNotEmpty()
+    }
+
     fun setReminderPreference(preference: DeleteReminderPreference) {
         prefs.edit { putString(KEY_REMINDER, preference.name) }
         _reminderPreference.value = preference
@@ -123,6 +131,7 @@ class DislikeDeleteRepository private constructor(context: Context) {
         const val PREFS_NAME = "rhythm_dislike_delete"
         const val KEY_TRACKS = "disliked_tracks_json"
         const val KEY_REMINDER = "delete_reminder_preference"
+        const val KEY_LAST_REMINDER_CHECK = "last_delete_reminder_check_at"
 
         @Volatile
         private var instance: DislikeDeleteRepository? = null

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +60,8 @@ fun DislikeDeleteQueueScreen(
     val pendingTracks by musicViewModel.pendingDeleteQueue.collectAsState()
     val reminder by musicViewModel.deleteReminderPreference.collectAsState()
     val pendingResultIds = remember { mutableStateListOf<String>() }
+    val selectedIds = remember { mutableStateListOf<String>() }
+    val selectedTracks = pendingTracks.filter { it.mediaId in selectedIds }
     var feedback by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
     var inaccessibleResultCount by remember { mutableStateOf(0) }
@@ -111,7 +114,7 @@ fun DislikeDeleteQueueScreen(
     }
 
     fun requestDeleteAll() {
-        if (deleting || pendingTracks.isEmpty()) return
+        if (deleting || selectedTracks.isEmpty()) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             feedback = "Bulk MediaStore deletion requires Android 11 or newer."
             return
@@ -122,7 +125,7 @@ fun DislikeDeleteQueueScreen(
             val validIds = mutableListOf<String>()
             val missingIds = mutableListOf<String>()
             var inaccessible = 0
-            pendingTracks.forEach { track ->
+            selectedTracks.forEach { track ->
                 val uri = runCatching { Uri.parse(track.uri) }.getOrNull()
                 if (uri == null || uri.scheme != "content") {
                     inaccessible++
@@ -211,26 +214,32 @@ fun DislikeDeleteQueueScreen(
                 "Pending delete: ${pendingTracks.size}   •   Disliked: ${dislikedTracks.size}",
                 style = MaterialTheme.typography.titleMedium
             )
-            Text("Reminder", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    DeleteReminderPreference.OFF to "Off",
-                    DeleteReminderPreference.EVERY_10_DAYS to "Every 10 days",
-                    DeleteReminderPreference.MONTHLY to "Monthly"
-                ).forEach { (value, label) ->
-                    FilterChip(
-                        selected = reminder == value,
-                        onClick = { musicViewModel.setDeleteReminderPreference(value) },
-                        label = { Text(label) }
-                    )
-                }
-            }
-            Button(
-                onClick = ::requestDeleteAll,
-                enabled = pendingTracks.isNotEmpty() && !deleting,
-                modifier = Modifier.fillMaxWidth()
+            Text(
+                "A quiet reminder appears about once a month while this queue is non-empty.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(if (deleting) "Preparing…" else "Delete all queued (${pendingTracks.size})")
+                TextButton(
+                    onClick = {
+                        if (selectedIds.size == pendingTracks.size) selectedIds.clear()
+                        else {
+                            selectedIds.clear()
+                            selectedIds.addAll(pendingTracks.map { it.mediaId })
+                        }
+                    },
+                    enabled = pendingTracks.isNotEmpty() && !deleting
+                ) { Text(if (selectedIds.size == pendingTracks.size) "Deselect all" else "Select all") }
+                Button(
+                    onClick = ::requestDeleteAll,
+                    enabled = selectedTracks.isNotEmpty() && !deleting,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (deleting) "Preparing…" else "Delete selected (${selectedTracks.size})")
+                }
             }
             feedback?.let { Text(it, color = MaterialTheme.colorScheme.secondary) }
             HorizontalDivider()
@@ -244,12 +253,30 @@ fun DislikeDeleteQueueScreen(
                 } else {
                     items(pendingTracks, key = { it.mediaId }) { track ->
                         ListItem(
+                            leadingContent = {
+                                Checkbox(
+                                    checked = track.mediaId in selectedIds,
+                                    onCheckedChange = { checked ->
+                                        if (checked) {
+                                            if (track.mediaId !in selectedIds) selectedIds.add(track.mediaId)
+                                        } else {
+                                            selectedIds.remove(track.mediaId)
+                                        }
+                                    }
+                                )
+                            },
                             headlineContent = { Text(track.title, maxLines = 1) },
                             supportingContent = { Text("${track.artist} • ${track.album}", maxLines = 1) },
                             trailingContent = {
                                 Row {
-                                    TextButton(onClick = { musicViewModel.removeFromPendingDeleteQueue(track.mediaId) }) { Text("Remove") }
-                                    TextButton(onClick = { musicViewModel.restoreDislikedSong(track.mediaId) }) { Text("Restore") }
+                                    TextButton(onClick = {
+                                        selectedIds.remove(track.mediaId)
+                                        musicViewModel.removeFromPendingDeleteQueue(track.mediaId)
+                                    }) { Text("Remove") }
+                                    TextButton(onClick = {
+                                        selectedIds.remove(track.mediaId)
+                                        musicViewModel.restoreDislikedSong(track.mediaId)
+                                    }) { Text("Restore") }
                                 }
                             }
                         )

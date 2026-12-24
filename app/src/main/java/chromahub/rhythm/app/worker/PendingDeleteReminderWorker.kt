@@ -27,9 +27,10 @@ class PendingDeleteReminderWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val pendingCount = DislikeDeleteRepository.getInstance(applicationContext)
-            .pendingDeleteQueue.value.size
-        if (pendingCount == 0) return Result.success()
+        val repository = DislikeDeleteRepository.getInstance(applicationContext)
+        val pendingCount = repository.pendingDeleteQueue.value.size
+        val reminderDue = repository.shouldShowMonthlyReminder()
+        if (pendingCount == 0 || !reminderDue) return Result.success()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

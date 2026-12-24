@@ -1917,21 +1917,6 @@ fun ExpressivePlayerScreen(
                                                     containerColor = if (isFavorite) accentActiveContainer else controlsContainerColor,
                                                     contentColor = if (isFavorite) accentActiveContent else defaultContentColor
                                                 )
-                                                RhythmDetailActionButton(
-                                                    onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onDislikeClick() },
-                                                    onLongClick = onButtonLongClick,
-                                                    weight = 1f,
-                                                    height = 44.dp,
-                                                    isFirst = false,
-                                                    isLast = isLast,
-                                                    type = RhythmButtonType.Tonal,
-                                                    icon = MaterialSymbolIcon(if (isQueuedForDelete) "delete_forever" else "thumb_down", filled = isDisliked || isQueuedForDelete),
-                                                    iconSize = 20.dp,
-                                                    text = null,
-                                                    contentDescription = "Dislike",
-                                                    containerColor = if (isDisliked || isQueuedForDelete) accentActiveContainer else controlsContainerColor,
-                                                    contentColor = if (isDisliked || isQueuedForDelete) accentActiveContent else defaultContentColor
-                                                )
                                             }
                                             "BOOKMARK" -> {
                                                 RhythmDetailActionButton(

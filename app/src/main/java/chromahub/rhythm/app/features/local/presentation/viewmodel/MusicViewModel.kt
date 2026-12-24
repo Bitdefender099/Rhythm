@@ -1264,6 +1264,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         Log.d(TAG, "Initializing MusicViewModel")
+        setDeleteReminderPreference(DeleteReminderPreference.MONTHLY)
         startLibrarySetupCompletionMonitor()
         
         // Single coroutine for main initialization to ensure proper ordering
@@ -7148,20 +7149,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         dislikeDeleteRepository.setReminderPreference(preference)
         try {
             val workManager = WorkManager.getInstance(getApplication<Application>())
-            workManager.cancelUniqueWork(PendingDeleteReminderWorker.WORK_NAME)
             val intervalDays = when (preference) {
                 DeleteReminderPreference.OFF -> null
                 DeleteReminderPreference.EVERY_10_DAYS -> 10L
                 DeleteReminderPreference.MONTHLY -> 30L
             }
-            if (intervalDays != null) {
+            if (intervalDays == null) {
+                workManager.cancelUniqueWork(PendingDeleteReminderWorker.WORK_NAME)
+            } else {
                 val request = PeriodicWorkRequestBuilder<PendingDeleteReminderWorker>(
                     intervalDays,
                     TimeUnit.DAYS
                 ).build()
                 workManager.enqueueUniquePeriodicWork(
                     PendingDeleteReminderWorker.WORK_NAME,
-                    ExistingPeriodicWorkPolicy.UPDATE,
+                    ExistingPeriodicWorkPolicy.KEEP,
                     request
                 )
             }

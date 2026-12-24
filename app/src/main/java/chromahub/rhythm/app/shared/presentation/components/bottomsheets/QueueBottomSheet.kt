@@ -1120,20 +1120,6 @@ private fun QueueItem(
                 Spacer(modifier = Modifier.width(8.dp))
             }
             
-            ExpressiveFilledTonalIconButton(
-                onClick = {
-                    HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                    onDislike()
-                },
-                colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = if (isDisliked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = if (isDisliked) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                ),
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(imageVector = MaterialSymbolIcon("thumb_down", filled = isDisliked), contentDescription = if (isDisliked) "Restore disliked track" else "Dislike track", modifier = Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(6.dp))
             // Remove button with hover effect
             var isPressed by remember { mutableStateOf(false) }
             val buttonScale by animateFloatAsState(
