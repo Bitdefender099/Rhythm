@@ -592,8 +592,8 @@ fun LibraryScreen(
 
     val sortedAlbums by rememberOffMain(emptyList<Album>(), albums, sortOrder) {
         when (sortOrder) {
-            MusicViewModel.SortOrder.TITLE_ASC -> albums.sortedBy { it.title.lowercase() }
-            MusicViewModel.SortOrder.TITLE_DESC -> albums.sortedByDescending { it.title.lowercase() }
+            MusicViewModel.SortOrder.TITLE_ASC -> albums.sortedByLowercase { it.title }
+            MusicViewModel.SortOrder.TITLE_DESC -> albums.sortedByLowercase(descending = true) { it.title }
             MusicViewModel.SortOrder.ARTIST_ASC,
             MusicViewModel.SortOrder.ARTIST_YEAR_ASC -> chromahub.rhythm.app.core.domain.library.AlbumSortPolicy.sortAlbumsByArtistThenYear(albums, ascending = true)
             MusicViewModel.SortOrder.ARTIST_DESC,
@@ -613,8 +613,8 @@ fun LibraryScreen(
     val sortedArtists by rememberOffMain(emptyList<Artist>(), artists, artistSortOption) {
         val baseList = artists.distinctBy { it.id }
         when (artistSortOption) {
-            ArtistSortOption.NAME_ASC -> baseList.sortedBy { it.name.lowercase() }
-            ArtistSortOption.NAME_DESC -> baseList.sortedByDescending { it.name.lowercase() }
+            ArtistSortOption.NAME_ASC -> baseList.sortedByLowercase { it.name }
+            ArtistSortOption.NAME_DESC -> baseList.sortedByLowercase(descending = true) { it.name }
             ArtistSortOption.TRACK_COUNT_DESC -> baseList.sortedByDescending { it.numberOfTracks }
             ArtistSortOption.ALBUM_COUNT_DESC -> baseList.sortedByDescending { it.numberOfAlbums }
         }
@@ -633,15 +633,15 @@ fun LibraryScreen(
             val names = ArtistSeparator.splitArtistNames(artistField, delimitersStr, artistSeparatorEnabled)
             for (name in names) {
                 if (name.equals("<unknown>", ignoreCase = true)) continue
-                val key = name.lowercase()
+                val key = chromahub.rhythm.app.util.PersianTextNormalizer.matchKey(name)
                 artistSongsMap.getOrPut(key) { mutableListOf() }.add(song)
-                artistAlbumsMap.getOrPut(key) { java.util.HashSet() }.add(song.album.trim().lowercase())
+                artistAlbumsMap.getOrPut(key) { java.util.HashSet() }.add(chromahub.rhythm.app.util.PersianTextNormalizer.matchKey(song.album))
                 if (!artistNameMap.containsKey(key)) {
                     artistNameMap[key] = name
                 }
             }
         }
-        val artistByName = artists.associateBy { it.name.lowercase() }
+        val artistByName = artists.associateBy { chromahub.rhythm.app.util.PersianTextNormalizer.matchKey(it.name) }
         artistSongsMap.map { (key, songsOfArtist) ->
             val existing = artistByName[key]
             Artist(

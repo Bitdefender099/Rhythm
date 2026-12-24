@@ -20,6 +20,7 @@ import chromahub.rhythm.app.shared.data.model.Song
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.Locale
+import chromahub.rhythm.app.util.PersianTextNormalizer
 
 /**
  * Pure and Room-backed query helpers split from [MusicRepositoryImpl] for clean pagination,
@@ -67,14 +68,14 @@ class LibraryQueryDelegate(
             val parent = path.substringBeforeLast('/', "")
             if (parent.isBlank()) return null
             val normalized = DISC_FOLDER_REGEX.replace(parent, "")
-            return normalized.lowercase(Locale.ROOT).takeIf { it.isNotBlank() }
+            return PersianTextNormalizer.matchKey(normalized).takeIf { it.isNotBlank() }
         }
 
         fun isGenericRootDirectory(folderPath: String): Boolean {
             val trimmed = folderPath.trimEnd('/').lowercase(Locale.ROOT)
             if (trimmed.isEmpty()) return false
             val externalRoot = runCatching {
-                Environment.getExternalStorageDirectory()?.path?.trimEnd('/')?.lowercase(Locale.ROOT)
+                Environment.getExternalStorageDirectory()?.path?.trimEnd('/')?.let(PersianTextNormalizer::matchKey)
             }.getOrNull()?.takeIf { it.isNotEmpty() }
             if (externalRoot != null) {
                 if (trimmed == externalRoot) return true
@@ -111,7 +112,7 @@ class LibraryQueryDelegate(
         }
 
         fun getAlbumGroupingKey(song: Song): String {
-            val normAlbum = song.album.trim().lowercase(Locale.ROOT).ifBlank { "unknown album" }
+            val normAlbum = PersianTextNormalizer.matchKey(song.album).ifBlank { "unknown album" }
             val rootAlbumFolder = getRootAlbumFolder(song.path)
             val isGeneric = rootAlbumFolder != null && isGenericRootDirectory(rootAlbumFolder)
             if (rootAlbumFolder != null && !isGeneric) {
@@ -119,11 +120,11 @@ class LibraryQueryDelegate(
             }
             val normAlbumArtist = song.albumArtist?.trim()
                 ?.takeIf { it.isNotBlank() && !it.equals("<unknown>", ignoreCase = true) }
-                ?.lowercase(Locale.ROOT)
+                ?.let(PersianTextNormalizer::matchKey)
             if (normAlbumArtist != null) {
                 return "albumartist_${normAlbumArtist}|${normAlbum}"
             }
-            val primaryArtist = extractPrimaryArtist(song.artist).lowercase(Locale.ROOT)
+            val primaryArtist = PersianTextNormalizer.matchKey(extractPrimaryArtist(song.artist))
             if (primaryArtist.isNotBlank() && primaryArtist != "unknown artist") {
                 return "artist_${primaryArtist}|${normAlbum}"
             }

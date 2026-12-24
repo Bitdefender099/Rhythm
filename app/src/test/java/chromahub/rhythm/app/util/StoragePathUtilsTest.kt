@@ -165,6 +165,13 @@ class StoragePathUtilsTest {
     }
 
     @Test
+    fun persianFolderMatchingPreservesExactUnicodeAndZwnjWithoutFalseBlacklist() {
+        val selected = setOf("/storage/emulated/0/Music/علی کاظم/می\u200Cروم")
+        assertTrue(StoragePathUtils.isPathInFolders("/storage/emulated/0/Music/علی کاظم/می\u200Cروم/song.mp3", selected))
+        assertFalse(StoragePathUtils.isPathInFolders("/storage/emulated/0/Music/علي كاظم/می\u200Cروم/song.mp3", selected))
+    }
+
+    @Test
     fun isAudioFile_recognizesAudioExtensions() {
         assertTrue(StoragePathUtils.isAudioFile("song.mp3"))
         assertTrue(StoragePathUtils.isAudioFile("song.FLAC"))
@@ -172,6 +179,9 @@ class StoragePathUtilsTest {
         assertTrue(StoragePathUtils.isAudioFile("audio.m4a"))
         assertTrue(StoragePathUtils.isAudioFile("audio.wav"))
         assertTrue(StoragePathUtils.isAudioFile("audio.ogg"))
+        assertTrue(StoragePathUtils.isAudioFile("concert.aif"))
+        assertTrue(StoragePathUtils.isAudioFile("master.wv"))
+        assertTrue(StoragePathUtils.isAudioFile("disc.m4b"))
 
         assertFalse(StoragePathUtils.isAudioFile("cover.jpg"))
         assertFalse(StoragePathUtils.isAudioFile("lyrics.lrc"))
