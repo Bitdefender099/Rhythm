@@ -1224,7 +1224,8 @@ fun EqualizerScreen(
                                         modifier = Modifier.width(48.dp).height(184.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Slider(
+                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(
                                             value = displayedGains[index],
                                             onValueChange = { value ->
                                                 val next = displayedGains.toMutableList()
@@ -1238,6 +1239,7 @@ fun EqualizerScreen(
                                                 .requiredSize(width = 176.dp, height = 48.dp)
                                                 .graphicsLayer { rotationZ = -90f }
                                         )
+}
                                     }
                                     Text(
                                         text = label,
@@ -1696,7 +1698,9 @@ private fun ManualPreampControls(
             Spacer(Modifier.width(8.dp))
             TunerAnimatedSwitch(checked = preampEnabled, onCheckedChange = onEnabledChange, enabled = canEdit)
         }
-        Slider(value = value.coerceIn(-24f, 12f), onValueChange = onValueChange, valueRange = -24f..12f, enabled = canEdit && preampEnabled)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(value = value.coerceIn(-24f, 12f), onValueChange = onValueChange, valueRange = -24f..12f, enabled = canEdit && preampEnabled)
+}
     }
 }
 
@@ -1715,11 +1719,17 @@ private fun PeqFilterSliderControls(
     }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("Frequency · ${String.format(Locale.ROOT, "%.0f Hz", 20.0 * Math.pow(1000.0, frequencyProgress.toDouble()))}", style = MaterialTheme.typography.labelMedium)
-        Slider(value = frequencyProgress, onValueChange = { frequencyProgress = it }, onValueChangeFinished = { onUpdate(filter.copy(frequencyHz = 20.0 * Math.pow(1000.0, frequencyProgress.toDouble()))) }, valueRange = 0f..1f, enabled = enabled)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(value = frequencyProgress, onValueChange = { frequencyProgress = it }, onValueChangeFinished = { onUpdate(filter.copy(frequencyHz = 20.0 * Math.pow(1000.0, frequencyProgress.toDouble()))) }, valueRange = 0f..1f, enabled = enabled)
+}
         Text("Gain · ${String.format(Locale.ROOT, "%+.1f dB", gain)}", style = MaterialTheme.typography.labelMedium)
-        Slider(value = gain, onValueChange = { gain = it }, onValueChangeFinished = { onUpdate(filter.copy(gainDb = gain.toDouble())) }, valueRange = -15f..15f, enabled = enabled && filter.type.hasGain)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(value = gain, onValueChange = { gain = it }, onValueChangeFinished = { onUpdate(filter.copy(gainDb = gain.toDouble())) }, valueRange = -15f..15f, enabled = enabled && filter.type.hasGain)
+}
         Text("Q / Bandwidth · ${String.format(Locale.ROOT, "%.2f", 0.1 * Math.pow(160.0, qProgress.toDouble()))}", style = MaterialTheme.typography.labelMedium)
-        Slider(value = qProgress, onValueChange = { qProgress = it }, onValueChangeFinished = { onUpdate(filter.copy(q = 0.1 * Math.pow(160.0, qProgress.toDouble()))) }, valueRange = 0f..1f, enabled = enabled)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(value = qProgress, onValueChange = { qProgress = it }, onValueChangeFinished = { onUpdate(filter.copy(q = 0.1 * Math.pow(160.0, qProgress.toDouble()))) }, valueRange = 0f..1f, enabled = enabled)
+}
     }
 }
 
@@ -1833,7 +1843,8 @@ private fun ExpressiveEffectCard(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(110.dp)
             ) {
-                ArcProgressSlider(
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+ArcProgressSlider(
                     value = value,
                     onValueChange = onValueChange,
                     modifier = Modifier.fillMaxSize(),
@@ -1844,6 +1855,7 @@ private fun ExpressiveEffectCard(
                     thumbColor = if (isEnabled) activeColor else MaterialTheme.colorScheme.outline,
                     waveAmplitude = 2.dp
                 )
+}
 
                 val percentage = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start) * 100).toInt()
                 Text(
