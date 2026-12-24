@@ -30,7 +30,7 @@ import chromahub.rhythm.app.shared.data.model.shouldRunSeasonAnimation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withFrameNanos
+import androidx.compose.runtime.withFrameNanos
 import java.util.GregorianCalendar
 import java.util.Locale
 import java.util.TimeZone
