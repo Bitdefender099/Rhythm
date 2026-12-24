@@ -2,81 +2,52 @@
  * SPDX-FileCopyrightText: 2024-2026 Anjishnu Nandi <https://github.com/cromaguy>
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-
 package chromahub.rhythm.app.shared.presentation.components.player
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.runtime.withFrameNanos
 import chromahub.rhythm.app.shared.data.model.JalaliSeason
 import chromahub.rhythm.app.shared.data.model.SeasonVisualizationMode
 import chromahub.rhythm.app.shared.data.model.gregorianToJalali
 import chromahub.rhythm.app.shared.data.model.resolvedSeason
 import chromahub.rhythm.app.shared.data.model.shouldRunSeasonAnimation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.delay
-import kotlin.math.PI
-import kotlin.math.exp
-import kotlin.math.min
-import kotlin.math.sin
-import kotlin.random.Random
+import kotlinx.coroutines.withFrameNanos
 import java.util.GregorianCalendar
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.random.Random
 
-private data class SeasonPalette(
-    val far: Color,
-    val near: Color,
-    val detail: Color,
-    val ground: Color
+private data class Particle(
+    val x: Float, val y: Float, val depth: Float, val size: Float,
+    val speed: Float, val phase: Float, val rotation: Float, val kind: Int
 )
 
-private data class ParticleSeed(
-    val x: Float,
-    val y: Float,
-    val size: Float,
-    val speed: Float,
-    val phase: Float,
-    val rotation: Float
-)
-
-private data class SeasonPaths(
-    val petal: Path,
-    val petalVein: Path,
-    val leaf: Path,
-    val leafBorder: Path,
-    val leafStem: Path,
-    val leafMidrib: Path,
-    val leafVeins: Path,
-    val snowflake: Path
-)
+private data class SeasonPaths(val leaf: Path, val leafVeins: Path, val snowflake: Path)
 
 @Composable
 fun SeasonParticleOverlay(
@@ -87,413 +58,319 @@ fun SeasonParticleOverlay(
     amplitudeProvider: StateFlow<Float>? = null
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var lifecycleStarted by remember(lifecycle) {
-        mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-    }
-    var autoJalaliMonth by remember { mutableIntStateOf(currentJalaliMonth()) }
-
+    var started by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    var month by remember { mutableIntStateOf(currentJalaliMonth()) }
     DisposableEffect(lifecycle, mode) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START,
-                Lifecycle.Event.ON_RESUME -> {
-                    lifecycleStarted = true
-                    if (mode == SeasonVisualizationMode.AUTO) autoJalaliMonth = currentJalaliMonth()
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
+                    started = true
+                    if (mode == SeasonVisualizationMode.AUTO) month = currentJalaliMonth()
                 }
-                Lifecycle.Event.ON_STOP -> lifecycleStarted = false
+                Lifecycle.Event.ON_STOP -> started = false
                 else -> Unit
             }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-
-    LaunchedEffect(mode, lifecycleStarted) {
-        if (mode == SeasonVisualizationMode.AUTO && lifecycleStarted) {
-            autoJalaliMonth = currentJalaliMonth()
-            while (isActive) {
-                delay(AUTO_SEASON_REFRESH_MS)
-                autoJalaliMonth = currentJalaliMonth()
-            }
+    LaunchedEffect(mode, started) {
+        if (mode == SeasonVisualizationMode.AUTO && started) {
+            month = currentJalaliMonth()
+            while (isActive) { delay(30L * 60L * 1000L); month = currentJalaliMonth() }
         }
     }
 
-    val currentSeason = resolvedSeason(mode, autoJalaliMonth)
-    val externalAmplitude by (amplitudeProvider?.collectAsState(initial = 0f)
+    val season = resolvedSeason(mode, month)
+    val suppliedEnergy by (amplitudeProvider?.collectAsState(initial = 0f)
         ?: remember { mutableFloatStateOf(0f) })
-    val latestExternalAmplitude by rememberUpdatedState(externalAmplitude)
-    var smoothedAmplitude by remember { mutableFloatStateOf(0f) }
-    var animationNanos by remember { mutableLongStateOf(0L) }
-    val shouldAnimate = shouldRunSeasonAnimation(mode, lifecycleStarted, isPlaying, hasActiveTrack)
+    val latestEnergy by rememberUpdatedState(suppliedEnergy.coerceIn(0f, 1f))
+    val animate = shouldRunSeasonAnimation(mode, started, isPlaying, hasActiveTrack)
+    var clock by remember { mutableLongStateOf(0L) }
+    var energy by remember { mutableFloatStateOf(0f) }
+    var physics by remember { mutableStateOf(SeasonParticlePhysics.State()) }
 
-    LaunchedEffect(shouldAnimate, amplitudeProvider) {
-        if (!shouldAnimate) {
-            smoothedAmplitude = 0f
-            animationNanos = 0L
+    LaunchedEffect(animate, amplitudeProvider) {
+        if (!animate) {
+            clock = 0L
+            energy = 0f
+            physics = SeasonParticlePhysics.State()
             return@LaunchedEffect
         }
-        var previousFrame = 0L
-        var elapsedNanos = 0L
+        var previous = 0L
+        var elapsed = 0L
         while (isActive) {
             val frame = withFrameNanos { it }
-            val deltaNanos = if (previousFrame == 0L) 0L else (frame - previousFrame).coerceIn(0L, MAX_FRAME_DELTA_NANOS)
-            previousFrame = frame
-            elapsedNanos += deltaNanos
-            animationNanos = elapsedNanos
-            val seconds = elapsedNanos / NANOS_PER_SECOND
-            val fallbackTarget = (0.18 + 0.035 * sin(seconds * 1.8)).toFloat().coerceIn(0f, 1f)
-            val target: Float = if (amplitudeProvider == null) {
-                fallbackTarget
-            } else {
-                latestExternalAmplitude.coerceIn(0f, 1f)
-            }
-            val smoothing = (1.0 - exp(-deltaNanos.toDouble() / SMOOTHING_NANOS)).toFloat()
-            smoothedAmplitude += (target - smoothedAmplitude) * smoothing
+            val dtNanos = if (previous == 0L) 0L else (frame - previous).coerceIn(0L, 50_000_000L)
+            previous = frame
+            elapsed += dtNanos
+            clock = elapsed
+            val seconds = elapsed / 1_000_000_000.0
+            val target = if (amplitudeProvider == null) {
+                // Low-cost idle envelope; real playback energy can be supplied by the visualizer StateFlow.
+                (0.12f + 0.025f * sin(seconds * 1.7)).coerceIn(0f, 1f)
+            } else latestEnergy
+            val smoothing = (1f - kotlin.math.exp(-dtNanos / 360_000_000f)).coerceIn(0f, 1f)
+            energy += (target - energy) * smoothing
+            val bands = SeasonParticlePhysics.Bands(
+                bass = (energy * 0.92f).coerceIn(0f, 1f),
+                mid = (energy * (0.72f + 0.18f * sin(seconds * 1.1).toFloat())).coerceIn(0f, 1f),
+                treble = (energy * (0.58f + 0.3f * abs(sin(seconds * 2.6)).toFloat())).coerceIn(0f, 1f)
+            )
+            physics = SeasonParticlePhysics.step(physics, dtNanos / 1_000_000_000f, bands)
         }
     }
 
-    if (currentSeason != null && mode != SeasonVisualizationMode.OFF && hasActiveTrack) {
+    if (season != null && mode != SeasonVisualizationMode.OFF && hasActiveTrack) {
         val paths = rememberSeasonPaths()
-        val farParticles = remember { createParticles(seed = 21, count = 12, sizeRange = 0.014f..0.022f, speedRange = 0.012f..0.026f) }
-        val nearParticles = remember { createParticles(seed = 77, count = 10, sizeRange = 0.021f..0.034f, speedRange = 0.027f..0.052f) }
-        val groundParticles = remember { createGroundParticles(count = 12) }
-        val farStroke = remember { Stroke(width = 0.025f, cap = StrokeCap.Round) }
-        val nearStroke = remember { Stroke(width = 0.035f, cap = StrokeCap.Round) }
-
-        Crossfade(
-            targetState = currentSeason,
-            animationSpec = tween(durationMillis = 1_100),
-            label = "seasonParticleCrossfade"
-        ) { season ->
-            val palette = remember(season) { paletteFor(season) }
-            Canvas(modifier = modifier.fillMaxSize()) {
-                val elapsedSeconds = animationNanos / NANOS_PER_SECOND
-                drawSeasonGlassEffects(
-                    season = season,
-                    elapsedSeconds = elapsedSeconds,
-                    amplitude = if (season == JalaliSeason.WINTER) 0f else smoothedAmplitude,
-                    canvasSize = size
+        val snow = remember { particles(29, 46) }
+        val rain = remember { particles(41, 28) }
+        val leaves = remember { particles(73, 22) }
+        val motes = remember { particles(97, 24) }
+        Crossfade(season, animationSpec = tween(900), label = "seasonParticleCrossfade") { selected ->
+            Canvas(modifier.fillMaxSize()) {
+                val seconds = clock / 1_000_000_000.0
+                val bands = SeasonParticlePhysics.Bands(
+                    physics.bass, physics.mid, physics.treble
                 )
-                if (season != JalaliSeason.WINTER) {
-                    drawSeasonGround(season, groundParticles, paths, palette, size)
-                    drawParticles(season, farParticles, paths, palette, elapsedSeconds, smoothedAmplitude, size, 0.42f, farStroke)
-                    drawParticles(season, nearParticles, paths, palette, elapsedSeconds, smoothedAmplitude, size, 0.82f, nearStroke)
+                when (selected) {
+                    JalaliSeason.WINTER -> drawWinter(snow, paths, seconds, bands, physics.snow, size)
+                    JalaliSeason.SPRING -> drawSpring(rain, leaves, paths, seconds, bands, physics.puddle, size)
+                    JalaliSeason.AUTUMN -> drawAutumn(leaves, paths, seconds, bands, size)
+                    JalaliSeason.SUMMER -> drawSummer(motes, seconds, bands, size)
                 }
             }
         }
     }
 }
 
-@Composable
-private fun rememberSeasonPaths(): SeasonPaths = remember {
-    val petal = Path().apply {
-        moveTo(0f, -0.5f)
-        cubicTo(0.39f, -0.35f, 0.42f, 0.25f, 0f, 0.5f)
-        cubicTo(-0.42f, 0.25f, -0.39f, -0.35f, 0f, -0.5f)
-        close()
-    }
-    val petalVein = Path().apply {
-        moveTo(0f, -0.36f)
-        cubicTo(0.025f, -0.08f, -0.025f, 0.18f, 0f, 0.39f)
-        moveTo(0f, -0.04f)
-        lineTo(0.19f, -0.18f)
-        moveTo(0f, 0.08f)
-        lineTo(-0.18f, -0.06f)
-    }
+private fun rememberSeasonPaths() = remember {
     val leaf = Path().apply {
         moveTo(0f, -0.5f)
-        cubicTo(0.42f, -0.34f, 0.48f, 0.18f, 0f, 0.5f)
-        cubicTo(-0.43f, 0.3f, -0.4f, -0.22f, 0f, -0.5f)
+        cubicTo(0.38f, -0.34f, 0.47f, 0.16f, 0f, 0.5f)
+        cubicTo(-0.44f, 0.28f, -0.4f, -0.2f, 0f, -0.5f)
         close()
     }
-    val leafBorder = Path().apply {
-        moveTo(0f, -0.43f)
-        cubicTo(0.34f, -0.28f, 0.39f, 0.15f, 0f, 0.43f)
-        cubicTo(-0.35f, 0.25f, -0.34f, -0.19f, 0f, -0.43f)
-    }
-    val leafStem = Path().apply {
-        moveTo(0f, 0.38f)
-        cubicTo(-0.03f, 0.49f, -0.08f, 0.56f, -0.14f, 0.62f)
-    }
-    val leafMidrib = Path().apply {
-        moveTo(0f, -0.43f)
-        cubicTo(0.02f, -0.14f, -0.02f, 0.20f, 0f, 0.43f)
-    }
-    val leafVeins = Path().apply {
-        for (pair in 0..3) {
-            val y = -0.25f + pair * 0.12f
-            val endX = 0.16f - pair * 0.025f
-            val endY = y - 0.09f
-            moveTo(0f, y)
-            cubicTo(0.05f, y - 0.01f, endX * 0.65f, endY, endX, endY)
-            moveTo(0f, y)
-            cubicTo(-0.05f, y - 0.01f, -endX * 0.65f, endY, -endX, endY)
+    val veins = Path().apply {
+        moveTo(0f, -0.43f); cubicTo(0.02f, -0.1f, -0.02f, 0.18f, 0f, 0.43f)
+        for (i in 0..3) {
+            val y = -0.25f + i * 0.13f
+            val x = 0.16f - i * 0.025f
+            moveTo(0f, y); cubicTo(x * 0.3f, y - 0.06f, x * 0.7f, y - 0.09f, x, y - 0.1f)
+            moveTo(0f, y); cubicTo(-x * 0.3f, y - 0.06f, -x * 0.7f, y - 0.09f, -x, y - 0.1f)
         }
     }
     val snowflake = Path().apply {
-        for (arm in 0..5) {
-            val angle = arm * 60.0 * PI / 180.0
-            val dx = (sin(angle) * 0.47).toFloat()
-            val dy = (-kotlin.math.cos(angle) * 0.47).toFloat()
-            val bx = (sin(angle) * 0.27).toFloat()
-            val by = (-kotlin.math.cos(angle) * 0.27).toFloat()
-            val branchLength = 0.12f
-            val branchAngle = angle + PI / 3.0
-            val leftX = bx + (sin(branchAngle) * branchLength).toFloat()
-            val leftY = by - (kotlin.math.cos(branchAngle) * branchLength).toFloat()
-            val rightX = bx + (sin(angle - PI / 3.0) * branchLength).toFloat()
-            val rightY = by - (kotlin.math.cos(angle - PI / 3.0) * branchLength).toFloat()
-            moveTo(0f, 0f)
-            lineTo(dx, dy)
-            moveTo(bx, by)
-            lineTo(leftX, leftY)
-            moveTo(bx, by)
-            lineTo(rightX, rightY)
+        for (i in 0..5) {
+            val a = i * PI / 3.0
+            val x = sin(a).toFloat(); val y = -cos(a).toFloat()
+            moveTo(0f, 0f); lineTo(x * 0.48f, y * 0.48f)
+            moveTo(x * 0.27f, y * 0.27f)
+            lineTo(x * 0.27f + cos(a) * 0.1f, y * 0.27f + sin(a) * 0.1f)
+            moveTo(x * 0.27f, y * 0.27f)
+            lineTo(x * 0.27f - cos(a) * 0.1f, y * 0.27f - sin(a) * 0.1f)
         }
     }
-    SeasonPaths(petal, petalVein, leaf, leafBorder, leafStem, leafMidrib, leafVeins, snowflake)
+    SeasonPaths(leaf, veins, snowflake)
 }
 
-private fun createParticles(
-    seed: Int,
-    count: Int,
-    sizeRange: ClosedFloatingPointRange<Float>,
-    speedRange: ClosedFloatingPointRange<Float>
-): List<ParticleSeed> {
+private fun particles(seed: Int, count: Int): List<Particle> {
     val random = Random(seed)
     return List(count) {
-        ParticleSeed(
-            x = random.nextFloat(),
-            y = random.nextFloat(),
-            size = random.nextFloat() * (sizeRange.endInclusive - sizeRange.start) + sizeRange.start,
-            speed = random.nextFloat() * (speedRange.endInclusive - speedRange.start) + speedRange.start,
-            phase = random.nextFloat() * (2f * PI.toFloat()),
-            rotation = random.nextFloat() * 360f
-        )
+        Particle(random.nextFloat(), random.nextFloat(), 0.25f + random.nextFloat() * 0.75f,
+            0.004f + random.nextFloat() * 0.014f, 0.035f + random.nextFloat() * 0.13f,
+            random.nextFloat() * 6.28f, random.nextFloat() * 360f, it % 4)
     }
 }
 
-private fun createGroundParticles(count: Int): List<ParticleSeed> =
-    List(count) { index ->
-        ParticleSeed(
-            x = (index + 0.5f) / count,
-            y = 0.965f,
-            size = 0.014f + (index % 3) * 0.003f,
-            speed = 0f,
-            phase = index * 0.71f,
-            rotation = ((index * 37) % 80 - 40).toFloat()
-        )
-    }
-
-private fun paletteFor(season: JalaliSeason): SeasonPalette = when (season) {
-    JalaliSeason.SPRING -> SeasonPalette(
-        far = Color(0xFFFFB5CD),
-        near = Color(0xFFFF84AD),
-        detail = Color(0xFFFFE7EE),
-        ground = Color(0xFFFFABC4)
-    )
-    JalaliSeason.SUMMER -> SeasonPalette(
-        far = Color(0xFFFFD873),
-        near = Color(0xFFFFC04D),
-        detail = Color(0xFFFFF2C4),
-        ground = Color.Transparent
-    )
-    JalaliSeason.AUTUMN -> SeasonPalette(
-        far = Color(0xFFD98B55),
-        near = Color(0xFFB96838),
-        detail = Color(0xFFFFD0A0),
-        ground = Color(0xFFBC7447)
-    )
-    JalaliSeason.WINTER -> SeasonPalette(
-        far = Color(0xFFB8E4FF),
-        near = Color(0xFF8BCDF2),
-        detail = Color(0xFFE7F8FF),
-        ground = Color(0xFFC9EBFC)
-    )
-}
-
-private fun DrawScope.drawSeasonGround(
-    season: JalaliSeason,
-    particles: List<ParticleSeed>,
-    paths: SeasonPaths,
-    palette: SeasonPalette,
-    canvasSize: Size
+private fun DrawScope.drawWinter(
+    flakes: List<Particle>, paths: SeasonPaths, t: Double,
+    bands: SeasonParticlePhysics.Bands, snow: Float, canvas: Size
 ) {
-    if (season == JalaliSeason.SUMMER) return
-    for (particle in particles) {
-        val center = Offset(particle.x * canvasSize.width, particle.y * canvasSize.height)
-        val width = particle.size * min(canvasSize.width, canvasSize.height) * 1.35f
-        val height = particle.size * min(canvasSize.width, canvasSize.height) * 0.42f
-        val path = when (season) {
-            JalaliSeason.SPRING -> paths.petal
-            JalaliSeason.AUTUMN -> paths.leaf
-            JalaliSeason.WINTER -> null
-            JalaliSeason.SUMMER -> null
+    val unit = min(canvas.width, canvas.height)
+    val bass = bands.bass
+    // Frosted edge framing, deliberately limited to four thin strips.
+    val frost = Color(0xFFBCEBFF).copy(alpha = 0.08f + snow * 0.09f)
+    drawRect(frost, size = Size(canvas.width, canvas.height * 0.025f))
+    drawRect(frost, topLeft = Offset(0f, canvas.height * 0.975f), size = Size(canvas.width, canvas.height * 0.025f))
+    drawRect(frost, size = Size(canvas.width * 0.012f, canvas.height))
+    drawRect(frost, topLeft = Offset(canvas.width * 0.988f, 0f), size = Size(canvas.width * 0.012f, canvas.height))
+
+    flakes.forEach { p ->
+        val y = ((p.y + t.toFloat() * p.speed * (0.45f + p.depth)) % 1.12f) - 0.06f
+        val drift = sin(t.toFloat() * (0.45f + p.depth) + p.phase) * (0.009f + bass * 0.018f)
+        val x = (p.x + drift + 1f) % 1f
+        val radius = unit * p.size * (0.55f + p.depth * 1.7f)
+        val alpha = (0.25f + p.depth * 0.62f).coerceIn(0f, 1f)
+        val center = Offset(x * canvas.width, y * canvas.height)
+        drawCircle(Color(0xFFB7E7FF).copy(alpha = alpha * 0.22f), radius * 1.8f, center)
+        withTransform({ translate(center.x, center.y); rotate(p.rotation + sin(t.toFloat() + p.phase) * 30f); scale(radius, radius) }) {
+            drawPath(paths.snowflake, Color.White.copy(alpha = alpha), style = Stroke(width = 0.055f, cap = StrokeCap.Round))
         }
-        if (path == null) {
-            drawOval(
-                color = palette.ground.copy(alpha = 0.28f),
-                topLeft = Offset(center.x - width / 2f, center.y - height / 2f),
-                size = Size(width, height)
-            )
-        } else {
-            withTransform({
-                translate(center.x, center.y)
-                rotate(particle.rotation, pivot = Offset.Zero)
-                scale(width, height, pivot = Offset.Zero)
-            }) {
-                drawPath(path, palette.ground.copy(alpha = 0.29f))
+        drawCircle(Color.White.copy(alpha = alpha * 0.8f), radius * 0.1f, center)
+    }
+
+    val bankTop = canvas.height * (0.94f - snow * 0.10f)
+    val bank = Path().apply {
+        moveTo(0f, canvas.height); lineTo(0f, bankTop + unit * 0.008f)
+        for (i in 1..24) {
+            val x = canvas.width * i / 24f
+            val wave = sin(i * 0.54f + t.toFloat() * 2.0f) * unit * (0.0015f + bass * 0.007f)
+            lineTo(x, bankTop + wave)
+        }
+        lineTo(canvas.width, canvas.height); close()
+    }
+    drawPath(bank, Color(0xFFE8F7FF).copy(alpha = 0.94f))
+    val agitation = Path().apply {
+        moveTo(0f, bankTop)
+        for (i in 1..24) {
+            val x = canvas.width * i / 24f
+            lineTo(x, bankTop + sin(i * 0.55f + t.toFloat() * 2.3f) * unit * (0.001f + bass * 0.008f))
+        }
+    }
+    drawPath(agitation, Color.White.copy(alpha = 0.85f), style = Stroke(width = unit * 0.002f))
+    // Fine branching frost cracks only emerge during strong accumulation/peaks.
+    if (snow > 0.42f || bass > 0.72f) {
+        repeat(3) { i ->
+            val x = canvas.width * (0.18f + i * 0.31f)
+            val y = canvas.height * 0.055f
+            val crack = Path().apply {
+                moveTo(x, y); lineTo(x + unit * 0.012f, y + unit * 0.028f)
+                lineTo(x - unit * 0.002f, y + unit * 0.047f)
+                moveTo(x + unit * 0.006f, y + unit * 0.018f)
+                lineTo(x + unit * 0.025f, y + unit * 0.024f)
+                moveTo(x + unit * 0.002f, y + unit * 0.039f)
+                lineTo(x - unit * 0.018f, y + unit * 0.052f)
             }
+            drawPath(crack, Color(0xFFDDF7FF).copy(alpha = 0.28f + bass * 0.2f), style = Stroke(width = unit * 0.0012f))
         }
     }
 }
 
-private fun DrawScope.drawParticles(
-    season: JalaliSeason,
-    particles: List<ParticleSeed>,
-    paths: SeasonPaths,
-    palette: SeasonPalette,
-    elapsedSeconds: Double,
-    amplitude: Float,
-    size: Size,
-    depthAlpha: Float,
-    stroke: Stroke
+private fun DrawScope.drawSpring(
+    rain: List<Particle>, leaves: List<Particle>, paths: SeasonPaths, t: Double,
+    bands: SeasonParticlePhysics.Bands, puddle: Float, canvas: Size
 ) {
-    val speedScale = 1f + amplitude * 0.45f
-    for (particle in particles) {
-        val y = (particle.y + elapsedSeconds.toFloat() * particle.speed * speedScale) % 1.12f - 0.06f
-        val edgeFade = min((y / 0.12f).coerceIn(0f, 1f), ((1f - y) / 0.12f).coerceIn(0f, 1f))
-        if (edgeFade <= 0f) continue
-        val sway = sin(elapsedSeconds.toFloat() * 0.48f + particle.phase) *
-            (0.006f + amplitude * 0.012f)
-        val centerX = (particle.x + sway) * size.width
-        val centerY = y * size.height
-        val pixelSize = particle.size * min(size.width, size.height)
-        val rotation = particle.rotation + sin(elapsedSeconds.toFloat() * 0.34f + particle.phase) *
-            (7f + amplitude * 9f)
-        val alpha = edgeFade * depthAlpha
-        val color = (if (depthAlpha < 0.5f) palette.far else palette.near).copy(alpha = alpha)
-        val center = Offset(centerX, centerY)
-        when (season) {
-            JalaliSeason.SPRING -> withTransform({
-                translate(centerX, centerY)
-                rotate(rotation, pivot = Offset.Zero)
-                scale(pixelSize * 0.78f, pixelSize, pivot = Offset.Zero)
-            }) {
-                drawPath(paths.petal, color)
-                drawPath(paths.petalVein, palette.detail.copy(alpha = alpha * 0.8f), style = stroke)
+    val unit = min(canvas.width, canvas.height)
+    rain.forEach { p ->
+        val y = ((p.y + t.toFloat() * (0.42f + p.speed * 3f)) % 1.08f) - 0.04f
+        val x = (p.x + sin(t.toFloat() + p.phase) * 0.035f) * canvas.width
+        val length = unit * (0.018f + p.depth * 0.027f)
+        drawLine(Color(0xFFB8E8F7).copy(alpha = 0.22f + p.depth * 0.4f),
+            Offset(x, y * canvas.height), Offset(x - length * 0.22f, y * canvas.height + length),
+            unit * (0.001f + p.depth * 0.0012f), cap = StrokeCap.Round)
+        if (y > 0.88f) {
+            val impact = (1f - (y - 0.88f) / 0.12f).coerceIn(0f, 1f)
+            drawOval(Color(0xFFD8FAFF).copy(alpha = impact * 0.35f),
+                Offset(x - length * 0.45f, canvas.height * 0.91f), Size(length * 0.9f, length * 0.22f),
+                style = Stroke(width = unit * 0.0012f))
+        }
+    }
+    // Distinct curved leaves: silhouette, central stem, and paired branching veins.
+    leaves.take(9).forEach { p ->
+        val y = ((p.y + t.toFloat() * p.speed * 0.24f) % 1.12f) - 0.06f
+        val x = (p.x + sin(t.toFloat() * 0.6f + p.phase) * 0.018f) * canvas.width
+        val s = unit * (0.009f + p.depth * 0.009f)
+        withTransform({ translate(x, y * canvas.height); rotate(p.rotation + sin(t.toFloat() + p.phase) * 16f); scale(s, s * 1.45f) }) {
+            drawPath(paths.leaf, Color(0xFF68B987).copy(alpha = 0.45f + p.depth * 0.35f))
+            drawPath(paths.leafVeins, Color(0xFFD7F7D8).copy(alpha = 0.75f), style = Stroke(width = 0.018f))
+        }
+    }
+    val surfaceY = canvas.height * (0.985f - puddle * 0.075f)
+    drawRect(Color(0xFF7CCBD8).copy(alpha = 0.11f + puddle * 0.13f),
+        Offset(0f, surfaceY), Size(canvas.width, canvas.height - surfaceY))
+    repeat(11) { i ->
+        val x = canvas.width * (i + 0.5f) / 11f
+        val phase = t.toFloat() * (1.4f + bands.bass * 3.2f) + i * 0.83f
+        val radius = unit * (0.006f + bands.bass * 0.009f) * (0.7f + 0.3f * sin(phase))
+        drawOval(Color(0xFFDCFAFF).copy(alpha = 0.16f + bands.mid * 0.13f),
+            Offset(x - radius * 1.8f, surfaceY - radius * 0.25f),
+            Size(radius * 3.6f, radius * 0.5f), style = Stroke(width = unit * 0.0014f))
+    }
+}
+
+private fun DrawScope.drawAutumn(
+    leaves: List<Particle>, paths: SeasonPaths, t: Double,
+    bands: SeasonParticlePhysics.Bands, canvas: Size
+) {
+    val unit = min(canvas.width, canvas.height)
+    val gust = (0.3f + bands.bass * 1.4f + bands.mid * 0.55f).coerceAtMost(2.1f)
+    leaves.forEachIndexed { index, p ->
+        val travel = t.toFloat() * p.speed * gust
+        val x = (p.x + travel * (0.45f + p.depth * 0.8f) + sin(t.toFloat() * 1.7f + p.phase) * 0.055f)
+        val y = (p.y + travel * (0.52f + p.depth * 0.2f) + sin(t.toFloat() * 0.7f + p.phase) * 0.025f)
+        val px = (x % 1.16f - 0.08f) * canvas.width
+        val py = (y % 1.18f - 0.08f) * canvas.height
+        val s = unit * (0.009f + p.depth * 0.013f)
+        val yaw = cos(t.toFloat() * (2.2f + p.depth) + p.phase) // foreshortening / 3D flip
+        val roll = p.rotation + sin(t.toFloat() * 1.1f + p.phase) * (45f + gust * 42f)
+        val color = when (index % 4) {
+            0 -> Color(0xFFC65B2D); 1 -> Color(0xFFE99A38)
+            2 -> Color(0xFFB94B27); else -> Color(0xFFD77A32)
+        }
+        withTransform({ translate(px, py); rotate(roll); scale(s * max(0.12f, abs(yaw)), s * (0.85f + p.depth * 0.6f)) }) {
+            drawPath(paths.leaf, color.copy(alpha = 0.68f + p.depth * 0.25f))
+            drawPath(paths.leafVeins, Color(0xFFFFD7A1).copy(alpha = 0.8f), style = Stroke(width = 0.018f))
+        }
+        // Glass glances: short, fading elliptical ripples at selected impacts.
+        if (index % 5 == 0 && abs(sin(t.toFloat() * 1.4f + p.phase)) > 0.93f) {
+            val r = s * (1.1f + bands.treble)
+            drawOval(Color(0xFFFFE4C4).copy(alpha = 0.2f),
+                Offset(px - r, py - r * 0.35f), Size(r * 2f, r * 0.7f),
+                style = Stroke(width = unit * 0.0015f))
+        }
+        // Curved gust trails suggest sliding/skidding motion toward the nearest edge.
+        if (gust > 0.95f && index % 4 == 0) {
+            val trail = Path().apply {
+                moveTo(px - s * 1.4f, py - s * 0.3f)
+                quadraticTo(px - s * 0.5f, py + s * 0.8f, px + s * 0.8f, py + s * 0.45f)
             }
-            JalaliSeason.SUMMER -> {
-                val haloRadius = pixelSize * (0.9f + amplitude * 0.22f)
-                drawCircle(color.copy(alpha = alpha * 0.18f), haloRadius, center)
-                drawCircle(color, pixelSize * 0.27f, center)
-                if (depthAlpha > 0.5f) {
-                    val sparkle = pixelSize * 0.7f
-                    drawLine(palette.detail.copy(alpha = alpha * 0.65f), Offset(centerX - sparkle, centerY), Offset(centerX + sparkle, centerY), strokeWidth = pixelSize * 0.07f)
-                    drawLine(palette.detail.copy(alpha = alpha * 0.65f), Offset(centerX, centerY - sparkle), Offset(centerX, centerY + sparkle), strokeWidth = pixelSize * 0.07f)
-                }
-            }
-            JalaliSeason.AUTUMN -> withTransform({
-                translate(centerX, centerY)
-                rotate(rotation, pivot = Offset.Zero)
-                scale(pixelSize * 0.86f, pixelSize, pivot = Offset.Zero)
-            }) {
-                drawPath(paths.leaf, color)
-                drawPath(paths.leafBorder, palette.detail.copy(alpha = alpha * 0.62f), style = stroke)
-                drawPath(paths.leafStem, palette.detail.copy(alpha = alpha * 0.82f), style = stroke)
-                drawPath(paths.leafMidrib, palette.detail.copy(alpha = alpha * 0.82f), style = stroke)
-                drawPath(paths.leafVeins, palette.detail.copy(alpha = alpha * 0.76f), style = stroke)
-            }
-            JalaliSeason.WINTER -> withTransform({
-                translate(centerX, centerY)
-                rotate(rotation, pivot = Offset.Zero)
-                scale(pixelSize, pixelSize, pivot = Offset.Zero)
-            }) {
-                drawPath(paths.snowflake, color, style = stroke)
-                drawCircle(palette.detail.copy(alpha = alpha), radius = 0.07f, center = Offset.Zero)
-            }
+            drawPath(trail, Color(0xFFFFD4A1).copy(alpha = 0.22f), style = Stroke(width = unit * 0.0014f))
         }
     }
 }
 
-/**
- * Bounded edge-only glass effects: fixed primitive counts, no full-screen blur or
- * per-frame bitmap allocation. Winter is intentionally independent of time and audio.
- */
-private fun DrawScope.drawSeasonGlassEffects(season: JalaliSeason, elapsedSeconds: Double, amplitude: Float, canvasSize: Size) {
-    val w=canvasSize.width; val h=canvasSize.height; val unit=min(w,h)
-    val bass=amplitude.coerceIn(0f,1f); val time=elapsedSeconds.toFloat()
-    when(season) {
-        JalaliSeason.AUTUMN -> {
-            for(i in 0 until 9) {
-                val x=((i*0.137f+0.09f)%1f)*w
-                val phase=(time*(0.17f+(i%3)*0.035f)+i*0.193f)%1f
-                val y=h*(0.08f+phase*0.72f); val len=unit*(0.025f+(i%3)*0.009f)
-                val alpha=0.045f+(i%2)*0.018f
-                drawLine(Color(0xFFFFD8BD).copy(alpha=alpha),Offset(x,y),Offset(x-unit*0.002f,y+len),unit*0.0018f)
-                drawCircle(Color(0xFFFFE9D9).copy(alpha=alpha*1.7f),unit*(0.0025f+(i%2)*0.0008f),Offset(x,y))
-            }
-            val poolY=h*(0.972f-bass*0.002f)
-            drawRect(Color(0xFF8EC6D8).copy(alpha=0.075f+bass*0.035f),Offset(0f,poolY),Size(w,h-poolY))
-            for(i in 0 until 7) {
-                val x=(i+0.5f)*w/7f; val phase=time*2.1f+i*0.83f
-                val radius=unit*(0.009f+bass*0.012f)*(0.72f+0.28f*sin(phase))
-                drawOval(Color(0xFFBDE8F1).copy(alpha=0.10f+bass*0.11f),Offset(x-radius*1.8f,poolY-radius*0.35f),Size(radius*3.6f,radius*(0.45f+bass*0.2f)),style=Stroke(width=unit*0.0015f))
+private fun DrawScope.drawSummer(motes: List<Particle>, t: Double, bands: SeasonParticlePhysics.Bands, canvas: Size) {
+    val unit = min(canvas.width, canvas.height)
+    val treble = bands.treble
+    // Atmospheric heat ribbons: narrow paths only, no full-screen blur.
+    repeat(5) { band ->
+        val base = canvas.height * (0.55f + band * 0.085f)
+        val path = Path().apply {
+            moveTo(0f, base)
+            for (step in 1..18) {
+                val x = canvas.width * step / 18f
+                val wave = sin(t.toFloat() * (0.7f + band * 0.12f) + step * 0.52f + band) *
+                    unit * (0.002f + bands.mid * 0.006f)
+                lineTo(x, base + wave)
             }
         }
-        JalaliSeason.WINTER -> {
-            val top=h*0.925f
-            val bank=Path().apply {
-                moveTo(0f,h); lineTo(0f,top+h*0.018f)
-                cubicTo(w*0.16f,top-h*0.008f,w*0.25f,top+h*0.022f,w*0.43f,top)
-                cubicTo(w*0.62f,top-h*0.015f,w*0.78f,top+h*0.019f,w,top-h*0.004f)
-                lineTo(w,h); close()
-            }
-            drawPath(bank,Color(0xFFEAF7FF).copy(alpha=0.88f))
-            drawPath(bank,Color.White.copy(alpha=0.56f),style=Stroke(width=unit*0.0022f))
-            drawRect(Color(0xFFBDE3F5).copy(alpha=0.075f),Offset(0f,0f),Size(w,h*0.055f))
-            drawRect(Color(0xFFBDE3F5).copy(alpha=0.08f),Offset(0f,0f),Size(w*0.018f,h))
-            drawRect(Color(0xFFBDE3F5).copy(alpha=0.08f),Offset(w*0.982f,0f),Size(w*0.018f,h))
-            for(i in 0 until 6) {
-                val x=w*(0.08f+i*0.167f); val y=h*(0.035f+(i%3)*0.012f)
-                drawLine(Color.White.copy(alpha=0.18f),Offset(x,y),Offset(x+unit*0.018f,y+unit*0.012f),unit*0.0014f)
-            }
-        }
-        JalaliSeason.SPRING -> {
-            val band=unit*(0.006f+bass*0.009f); val top=h-band
-            drawRect(Color(0xFFBDECF0).copy(alpha=0.075f+bass*0.035f),Offset(0f,top),Size(w,band))
-            drawLine(Color(0xFFE9FFFF).copy(alpha=0.20f+bass*0.10f),Offset(0f,top),Offset(w,top),unit*0.0018f)
-            for(i in 0 until 8) {
-                val x=w*((i*0.173f+0.061f)%1f); val y=h*(0.16f+(i%4)*0.13f)
-                val r=unit*(0.0035f+(i%3)*0.0012f)
-                drawCircle(Color(0xFFB9E9EC).copy(alpha=0.11f),r*1.8f,Offset(x,y))
-                drawCircle(Color(0xFFE8FFFF).copy(alpha=0.30f),r,Offset(x-r*0.22f,y-r*0.25f))
-            }
-            val shimmer=0.035f+0.025f*(0.5f+0.5f*sin(time*0.8f))
-            for(i in 0 until 5) {
-                val x=w*(i+0.5f)/5f
-                drawLine(Color.White.copy(alpha=shimmer),Offset(x,top),Offset(x+unit*0.018f,top-unit*0.004f),unit*0.002f)
-            }
-        }
-        JalaliSeason.SUMMER -> {
-            val quietFade=(bass/0.12f).coerceIn(0f,1f)
-            for(ribbon in 0 until 4) {
-                val baseY=h*(0.952f+ribbon*0.009f)
-                val path=Path().apply {
-                    moveTo(0f,baseY)
-                    for(step in 1..12) {
-                        val x=w*step/12f
-                        val wave=sin(time*(0.9f+ribbon*0.12f)+step*0.72f+ribbon)*unit*(0.0025f+bass*0.006f)
-                        lineTo(x,baseY+wave)
-                    }
-                }
-                drawPath(path,Color(0xFFFFD58A).copy(alpha=quietFade*(0.035f+bass*0.055f)*(1f-ribbon*0.13f)),style=Stroke(width=unit*(0.002f+bass*0.001f)))
-            }
-            for(i in 0 until 6) {
-                val x=w*(i+0.5f)/6f; val shimmer=(0.5f+0.5f*sin(time*1.15f+i*0.91f))*quietFade
-                drawLine(Color(0xFFFFE8B5).copy(alpha=shimmer*(0.035f+bass*0.07f)),Offset(x,h*0.94f),Offset(x+unit*0.012f,h*0.965f),unit*0.002f)
-            }
-        }
+        drawPath(path, Color(0xFFFFD88B).copy(alpha = 0.035f + bands.mid * 0.055f),
+            style = Stroke(width = unit * 0.0022f))
+    }
+    // Soft sunbeams and restrained bokeh.
+    val sun = Offset(canvas.width * 0.78f, canvas.height * 0.12f)
+    repeat(4) { i ->
+        val x = sun.x - unit * (0.09f + i * 0.035f)
+        drawLine(Color(0xFFFFE8B5).copy(alpha = 0.035f + treble * 0.035f),
+            Offset(x, sun.y), Offset(x - unit * 0.12f, canvas.height * 0.72f),
+            unit * (0.012f - i * 0.0018f))
+    }
+    repeat(7) { i ->
+        val phase = t.toFloat() * 0.6f + i * 0.91f
+        val r = unit * (0.008f + (i % 3) * 0.004f)
+        val x = canvas.width * ((i * 0.157f + 0.08f) % 1f)
+        val y = canvas.height * (0.12f + (i % 4) * 0.17f) + sin(phase) * unit * 0.012f
+        drawCircle(Color(0xFFFFE5AE).copy(alpha = 0.06f + treble * 0.11f), r * 2.2f, Offset(x, y))
+        drawCircle(Color.White.copy(alpha = 0.10f + treble * 0.18f), r * 0.55f, Offset(x - r * 0.25f, y - r * 0.25f))
+    }
+    motes.forEach { p ->
+        val x = ((p.x + sin(t.toFloat() * 0.35f + p.phase) * 0.035f + 1f) % 1f) * canvas.width
+        val y = ((p.y - t.toFloat() * p.speed * 0.22f + 1f) % 1f) * canvas.height
+        val pulse = 0.5f + 0.5f * sin(t.toFloat() * (1.8f + treble * 3f) + p.phase)
+        val r = unit * p.size * (0.6f + pulse * 0.65f)
+        drawCircle(Color(0xFFFFC85B).copy(alpha = 0.12f + treble * 0.32f), r, Offset(x, y))
+        drawCircle(Color(0xFFFFF1C8).copy(alpha = 0.18f + treble * 0.4f), r * 0.24f, Offset(x, y))
     }
 }
 
@@ -501,8 +378,3 @@ private fun currentJalaliMonth(): Int {
     val calendar = GregorianCalendar(TimeZone.getDefault(), Locale.ROOT)
     return gregorianToJalali(calendar).month
 }
-
-private const val AUTO_SEASON_REFRESH_MS = 30L * 60L * 1000L
-private const val MAX_FRAME_DELTA_NANOS = 50_000_000L
-private const val NANOS_PER_SECOND = 1_000_000_000.0
-private const val SMOOTHING_NANOS = 450_000_000.0
