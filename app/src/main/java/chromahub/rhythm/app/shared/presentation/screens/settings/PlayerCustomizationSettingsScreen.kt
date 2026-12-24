@@ -92,6 +92,12 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.LayoutDirection
+import android.text.TextUtils
+import android.view.View
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -174,12 +180,25 @@ import chromahub.rhythm.app.shared.presentation.screens.settings.SettingItem
 import chromahub.rhythm.app.shared.presentation.screens.settings.SettingGroup
 
 
+private fun SeasonVisualizationMode.displayLabel(locale: Locale): String {
+    if (locale.language.equals("fa", ignoreCase = true)) return persianLabel
+    return when (name) {
+        "AUTO" -> "Automatic"
+        "OFF" -> "Off"
+        else -> name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase(Locale.ROOT) }
+    }
+}
+
 // Player Customization Screen
 @Composable
 fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
     val context = LocalContext.current
     val appSettings = AppSettings.getInstance(context)
     val haptics = LocalHapticFeedback.current
+    val activeLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val visualizationLayoutDirection = if (
+        TextUtils.getLayoutDirectionFromLocale(activeLocale) == View.LAYOUT_DIRECTION_RTL
+    ) LayoutDirection.Rtl else LayoutDirection.Ltr
 
     // State variables
     val playerThemeId by appSettings.playerThemeId.collectAsState()
@@ -274,7 +293,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                                     Text(stringResource(R.string.season_visualization_description))
                                     Spacer(modifier = Modifier.height(12.dp))
                                     OutlinedButton(onClick = { showSeasonModeDialog = true }) {
-                                        Text("${seasonVisualizationMode.name} · ${seasonVisualizationMode.persianLabel}")
+                                        Text(seasonVisualizationMode.displayLabel(activeLocale))
                                     }
                                 }
                             }
@@ -766,41 +785,43 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
     }
 
     if (showSeasonModeDialog) {
-        AlertDialog(
-            onDismissRequest = { showSeasonModeDialog = false },
-            title = { Text(stringResource(R.string.season_visualization_title)) },
-            text = {
-                Column {
-                    SeasonVisualizationMode.entries.forEach { option ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    appSettings.setSeasonVisualizationMode(option)
-                                    showSeasonModeDialog = false
-                                }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = seasonVisualizationMode == option,
-                                onClick = {
-                                    appSettings.setSeasonVisualizationMode(option)
-                                    showSeasonModeDialog = false
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("${option.name} · ${option.persianLabel}")
+        CompositionLocalProvider(LocalLayoutDirection provides visualizationLayoutDirection) {
+            AlertDialog(
+                onDismissRequest = { showSeasonModeDialog = false },
+                title = { Text(stringResource(R.string.season_visualization_title)) },
+                text = {
+                    Column {
+                        SeasonVisualizationMode.entries.forEach { option ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        appSettings.setSeasonVisualizationMode(option)
+                                        showSeasonModeDialog = false
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = seasonVisualizationMode == option,
+                                    onClick = {
+                                        appSettings.setSeasonVisualizationMode(option)
+                                        showSeasonModeDialog = false
+                                    }
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(option.displayLabel(activeLocale))
+                            }
                         }
                     }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showSeasonModeDialog = false }) {
+                        Text(stringResource(android.R.string.cancel))
+                    }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showSeasonModeDialog = false }) {
-                    Text(stringResource(android.R.string.cancel))
-                }
-            }
-        )
+            )
+        }
     }
 
     if (showChipOrderBottomSheet) {
