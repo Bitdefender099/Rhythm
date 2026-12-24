@@ -15,12 +15,15 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import chromahub.rhythm.app.shared.presentation.components.common.ExpressiveButtonGroup
@@ -82,6 +85,7 @@ fun ViperSliderRow(
             value = clamped,
             valueRange = valueRange
         )
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Slider(
             state = sliderState,
             onValueChange = onValueChange,
@@ -93,6 +97,7 @@ fun ViperSliderRow(
             ),
             modifier = Modifier.fillMaxWidth()
         )
+        }
     }
 }
 
