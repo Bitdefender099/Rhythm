@@ -141,6 +141,8 @@ class RhythmPlayerEngine(
     private var playerBDeckEq: DeckEqAudioProcessor? = null
     private var playerAHapticsTap: MusicHapticsTapProcessor? = null
     private var playerBHapticsTap: MusicHapticsTapProcessor? = null
+    private var playerADlnaTap: DlnaPcmTapAudioProcessor? = null
+    private var playerBDlnaTap: DlnaPcmTapAudioProcessor? = null
     private lateinit var playerAReplayGain: ReplayGainAudioProcessor
     private lateinit var playerBReplayGain: ReplayGainAudioProcessor
     private var activeReplayGainProcessor: ReplayGainAudioProcessor? = null
@@ -425,8 +427,8 @@ class RhythmPlayerEngine(
         applyReplayGainSettingsOnProcessor(aReplayGain, appSettings.replayGain.value)
         applyReplayGainSettingsOnProcessor(bReplayGain, appSettings.replayGain.value)
 
-        playerA = buildPlayer(handleAudioFocus = false, bassProcessor = aBass, spatialProcessor = aSpatial, monoProcessor = aMono, replayGainProcessor = aReplayGain, viperProcessor = aViper, parametricEqProcessor = aPeq, downmixProcessor = aDownmix, sampleRateCapProcessor = aRateCap, deckEqProcessor = aDeckEq, hapticsTapProcessor = aHapticsTap, captureBoundedWav = true)
-        playerB = buildPlayer(handleAudioFocus = false, bassProcessor = bBass, spatialProcessor = bSpatial, monoProcessor = bMono, replayGainProcessor = bReplayGain, viperProcessor = bViper, parametricEqProcessor = bPeq, downmixProcessor = bDownmix, sampleRateCapProcessor = bRateCap, deckEqProcessor = bDeckEq, hapticsTapProcessor = bHapticsTap, captureBoundedWav = false)
+        playerA = buildPlayer(handleAudioFocus = false, bassProcessor = aBass, spatialProcessor = aSpatial, monoProcessor = aMono, replayGainProcessor = aReplayGain, viperProcessor = aViper, parametricEqProcessor = aPeq, downmixProcessor = aDownmix, sampleRateCapProcessor = aRateCap, deckEqProcessor = aDeckEq, hapticsTapProcessor = aHapticsTap, captureBoundedWav = true, onDlnaTapCreated = { playerADlnaTap = it })
+        playerB = buildPlayer(handleAudioFocus = false, bassProcessor = bBass, spatialProcessor = bSpatial, monoProcessor = bMono, replayGainProcessor = bReplayGain, viperProcessor = bViper, parametricEqProcessor = bPeq, downmixProcessor = bDownmix, sampleRateCapProcessor = bRateCap, deckEqProcessor = bDeckEq, hapticsTapProcessor = bHapticsTap, captureBoundedWav = false, onDlnaTapCreated = { playerBDlnaTap = it })
 
         val initVolume = if (appSettings.useSystemVolume.value) 1.0f else appSettings.appVolume.value
         userVolume = initVolume
@@ -547,7 +549,8 @@ class RhythmPlayerEngine(
         sampleRateCapProcessor: SampleRateCapAudioProcessor? = null,
         deckEqProcessor: DeckEqAudioProcessor? = null,
         hapticsTapProcessor: MusicHapticsTapProcessor? = null,
-        captureBoundedWav: Boolean = false
+        captureBoundedWav: Boolean = false,
+        onDlnaTapCreated: (DlnaPcmTapAudioProcessor) -> Unit = {}
     ): ExoPlayer {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 30_000, 1_500, 2_500)
@@ -599,6 +602,7 @@ class RhythmPlayerEngine(
                 enableAudioTrackPlaybackParams: Boolean
             ): androidx.media3.exoplayer.audio.AudioSink? {
                 val dlnaPcmTapProcessor = DlnaPcmTapAudioProcessor(captureBoundedWav)
+                onDlnaTapCreated(dlnaPcmTapProcessor)
                 val processors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
                 if (downmixProcessor != null) {
                     processors.add(downmixProcessor)
@@ -1146,6 +1150,16 @@ class RhythmPlayerEngine(
         playerBDeckEq = outgoingDeckEq
         playerAHapticsTap = incomingHapticsTap
         playerBHapticsTap = outgoingHapticsTap
+        val outgoingDlnaTap = playerADlnaTap
+        playerADlnaTap = playerBDlnaTap
+        playerBDlnaTap = outgoingDlnaTap
+        playerADlnaTap?.setCaptureBoundedWav(true)
+        playerBDlnaTap?.setCaptureBoundedWav(false)
+        if (DlnaPcmStreamServer.isActive && playerA.currentMediaItem != null) {
+            DlnaBoundedPcmCapture.beginTrack()
+        } else {
+            DlnaBoundedPcmCapture.cancelTrack()
+        }
         activeReplayGainProcessor = incomingReplayGain
 
         // Sync ReplayGain formats for the incoming player

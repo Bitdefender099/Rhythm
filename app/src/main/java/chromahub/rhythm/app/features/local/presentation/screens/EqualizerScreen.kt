@@ -1195,24 +1195,21 @@ fun EqualizerScreen(
                     }
                 }
 
+                val graphicResponseAt: (Double) -> Double = { frequency ->
+                    chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.graphicEqResponseDb(
+                        gainsDb = displayedGains,
+                        frequency = frequency,
+                        preampDb = displayedPreamp.toDouble(),
+                        preampEnabled = displayedPreampEnabled
+                    )
+                }
+                val graphicNodeFrequencies = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.toList()
                 FrequencyResponseCurve(
                     modifier = Modifier.fillMaxWidth(),
-                    nodeFrequenciesHz = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.toList(),
-                    nodeGainsDb = displayedGains.map { it.toDouble() },
-                    responseKey = displayedGains,
-                    responseAt = { frequency ->
-                        displayedGains.indices.sumOf { index ->
-                            chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.filterDb(
-                                chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(
-                                    type = chromahub.rhythm.app.infrastructure.audio.peq.PeqFilterType.PEAKING,
-                                    frequencyHz = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ[index],
-                                    gainDb = displayedGains[index].toDouble(),
-                                    q = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.BAND_Q,
-                                    enabled = kotlin.math.abs(displayedGains[index]) >= 0.05f
-                                ), frequency
-                            )
-                        }
-                    }
+                    nodeFrequenciesHz = graphicNodeFrequencies,
+                    nodeGainsDb = graphicNodeFrequencies.map(graphicResponseAt),
+                    responseKey = listOf(displayedGains, displayedPreamp, displayedPreampEnabled),
+                    responseAt = graphicResponseAt
                 )
 
                 Surface(
@@ -1227,6 +1224,7 @@ fun EqualizerScreen(
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
                         )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         androidx.compose.foundation.lazy.LazyRow(
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
@@ -1251,15 +1249,14 @@ fun EqualizerScreen(
                                     val externalValue = displayedGains[index]
                                     if (sliderState.value != externalValue) sliderState.value = externalValue
                                 }
-                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                    Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(text = String.format(Locale.ROOT, "%+.1f", displayedGains[index]), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
                                         VerticalSlider(state = sliderState, topToBottom = false, enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled, modifier = Modifier.width(48.dp).height(176.dp))
                                         Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                                         Text(text = if (frequency >= 1000.0) "kHz" else "Hz", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                     }
-                                }
                             }
+                        }
                         }
                     }
                 }
@@ -1268,7 +1265,9 @@ fun EqualizerScreen(
                     FrequencyResponseCurve(
                         modifier = Modifier.fillMaxWidth(),
                         nodeFrequenciesHz = peqDraft.filters.filter { it.enabled }.map { it.frequencyHz },
-                        nodeGainsDb = peqDraft.filters.filter { it.enabled }.map { it.gainDb },
+                        nodeGainsDb = peqDraft.filters.filter { it.enabled }.map { filter ->
+                            chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.responseDb(peqDraft, filter.frequencyHz)
+                        },
                         responseKey = peqDraft,
                         responseAt = { frequency ->
                             chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.responseDb(peqDraft, frequency)
@@ -1597,7 +1596,7 @@ fun EqualizerScreen(
                                 Text(stringResource(R.string.smart_eq_vocals_plain), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Slider(value = smartVocalClarity, onValueChange = { smartVocalClarity = it }, valueRange = -1f..1f)
                                 Text(stringResource(R.string.smart_eq_separation), style = MaterialTheme.typography.bodySmall)
-                                Text(stringResource(R.string.smart_eq_separation), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.smart_eq_separation_plain), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Slider(value = smartInstrumentSeparation, onValueChange = { smartInstrumentSeparation = it }, valueRange = -1f..1f)
                                 Text(stringResource(R.string.smart_eq_cymbals), style = MaterialTheme.typography.bodySmall)
                                 Slider(value = smartCymbals, onValueChange = { smartCymbals = it }, valueRange = -1f..1f)

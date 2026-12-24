@@ -40,6 +40,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaDiagnosticLog
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaOutputRepository
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaConnectionState
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -53,11 +54,12 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val devices by DlnaOutputRepository.devices.collectAsState()
     val connectedRenderer by DlnaOutputRepository.connectedRenderer.collectAsState()
+    val connectionState by DlnaOutputRepository.connectionState.collectAsState()
     val isDiscovering by DlnaOutputRepository.isDiscovering.collectAsState()
     var selectedUdn by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Discovered devices are shared with the in-player output picker.") }
-    val streaming = connectedRenderer != null
+    val streaming = connectionState != DlnaConnectionState.DISCONNECTED
     val selected = connectedRenderer ?: devices.firstOrNull { it.udn == selectedUdn }
 
     LaunchedEffect(devices, connectedRenderer) {
@@ -92,7 +94,7 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
             busy = true
             try {
                 DlnaOutputRepository.connect(context, renderer, "Rhythm DSP Stream")
-                status = "Playback command sent to ${renderer.friendlyName}. Continue playing music in Rhythm."
+                status = "Playback command accepted by ${renderer.friendlyName}; awaiting its HTTP GET."
             } catch (error: Exception) {
                 status = "Could not start stream: ${error.message ?: error.javaClass.simpleName}"
                 DlnaDiagnosticLog.record("Settings DLNA start stream failed", error)
@@ -124,6 +126,12 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(status)
+                when (connectionState) {
+                    DlnaConnectionState.CONNECTING -> Text("Connecting to receiver…")
+                    DlnaConnectionState.WAITING_FOR_RENDERER_GET -> Text("AVTransport accepted; waiting for the receiver to open its HTTP GET. Playback is not confirmed yet.")
+                    DlnaConnectionState.STREAMING -> Text("Receiver HTTP GET is active; processed PCM is streaming.")
+                    DlnaConnectionState.DISCONNECTED -> Unit
+                }
                 if (devices.isEmpty() && isDiscovering) Text("Searching for DLNA devices…")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = ::scan, enabled = !busy && !isDiscovering) { Text("Scan for devices") }

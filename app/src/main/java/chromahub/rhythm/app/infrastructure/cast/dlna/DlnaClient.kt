@@ -20,6 +20,7 @@ import net.mm2d.upnp.Device
 import net.mm2d.upnp.Service
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /** A DLNA MediaRenderer discovered through the UPnP control point. */
 data class DlnaRenderer(
@@ -48,6 +49,11 @@ object DlnaClient {
     private val callbackHandler = Handler(Looper.getMainLooper())
     private val endpointByUdn = ConcurrentHashMap<String, Service>()
     private val profileByUdn = ConcurrentHashMap<String, DlnaCapabilityProfile>()
+    private val sessionGeneration = AtomicLong(0L)
+    @Volatile private var activeRendererUdn: String? = null
+
+    private fun isCurrentSession(generation: Long, rendererUdn: String): Boolean =
+        sessionGeneration.get() == generation && activeRendererUdn == rendererUdn
 
     @Volatile private var controlPoint: ControlPoint? = null
 
@@ -189,8 +195,12 @@ object DlnaClient {
         album: String = "",
         trackNumber: Int? = null,
         allowAdaptiveFallback: Boolean = true,
-        adaptiveRetryCount: Int = 0
+        adaptiveRetryCount: Int = 0,
+        sessionToken: Long? = null
     ): Unit = withContext(Dispatchers.IO) {
+        val generation = sessionToken ?: sessionGeneration.incrementAndGet()
+        if (sessionToken != null && !isCurrentSession(generation, renderer.udn)) return@withContext
+        activeRendererUdn = renderer.udn
         require(mediaUrl.startsWith("http://") || mediaUrl.startsWith("https://")) {
             "Media URL must be HTTP(S)"
         }
@@ -275,6 +285,7 @@ object DlnaClient {
             if (allowAdaptiveFallback) {
                 CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                     val outcome = adaptiveOutcome.await()
+                    if (!isCurrentSession(generation, renderer.udn)) return@launch
                     if (outcome in setOf("silent_failure", "stall", "disconnect", "failure")) {
                         val retryLimit = minOf(3, (adaptiveCandidates.size - 1).coerceAtLeast(0))
                         val fallback = DlnaAdaptiveLearning.knownStableFallback(rendererKey, adaptiveCandidates, candidate)
@@ -298,7 +309,8 @@ object DlnaClient {
                                     album = album,
                                     trackNumber = trackNumber,
                                     allowAdaptiveFallback = true,
-                                    adaptiveRetryCount = adaptiveRetryCount + 1
+                                    adaptiveRetryCount = adaptiveRetryCount + 1,
+                                    sessionToken = generation
                                 )
                             } catch (fallbackError: Exception) {
                                 DlnaDiagnosticLog.record("Automatic adaptive retry command failed", fallbackError)
@@ -312,12 +324,14 @@ object DlnaClient {
                 }
             }
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                if (!isCurrentSession(generation, renderer.udn)) return@launch
                 val getTransportInfo = service.findAction("GetTransportInfo")
                 if (getTransportInfo == null) {
                     DlnaDiagnosticLog.record("AVTransport GetTransportInfo unavailable; playback state remains unverified")
                 } else {
                     repeat(6) {
                         delay(1_500)
+                        if (!isCurrentSession(generation, renderer.udn)) return@launch
                         val state = runCatching {
                             getTransportInfo.invokeAsync(mapOf("InstanceID" to "0"))["CurrentTransportState"]
                         }.getOrNull()
@@ -329,29 +343,31 @@ object DlnaClient {
 
                     // Low-rate recovery for Sony BDV sound-mode stalls; only while a real GET is active.
                     var hasObservedPlaying = false
-                    while (DlnaPcmStreamServer.isClientStreaming) {
+                    while (isCurrentSession(generation, renderer.udn) && DlnaPcmStreamServer.isClientStreaming) {
                         delay(5_000)
-                        if (!DlnaPcmStreamServer.isClientStreaming) break
+                        if (!isCurrentSession(generation, renderer.udn) || !DlnaPcmStreamServer.isClientStreaming) break
                         val state = runCatching {
                             getTransportInfo.invokeAsync(mapOf("InstanceID" to "0"))["CurrentTransportState"]
                         }.getOrNull()?.trim()?.uppercase() ?: continue
                         DlnaDiagnosticLog.record("AVTransport watchdog state=$state for ${renderer.friendlyName}")
+                        if (!isCurrentSession(generation, renderer.udn)) break
                         if (state == "PLAYING") { hasObservedPlaying = true; continue }
                         if (!DlnaAdaptiveLearning.shouldRecoverTransportStall(state, hasObservedPlaying)) continue
                         DlnaDiagnosticLog.record("AVTransport watchdog recovery: Play-first; state=$state; renderer=${renderer.friendlyName}")
                         val playAction = service.findAction("Play")
                         if (playAction == null) { DlnaDiagnosticLog.record("AVTransport watchdog recovery skipped: Play action unavailable"); continue }
+                        if (!isCurrentSession(generation, renderer.udn)) break
                         runCatching { playAction.invoke(mapOf("InstanceID" to "0", "Speed" to "1")) }
                             .onFailure { DlnaDiagnosticLog.record("AVTransport watchdog Play recovery failed", it) }
                         delay(3_500)
-                        if (!DlnaPcmStreamServer.isClientStreaming) break
+                        if (!isCurrentSession(generation, renderer.udn) || !DlnaPcmStreamServer.isClientStreaming) break
                         val afterPlay = runCatching {
                             getTransportInfo.invokeAsync(mapOf("InstanceID" to "0"))["CurrentTransportState"]
                         }.getOrNull()?.trim()?.uppercase()
                         if (afterPlay == "PLAYING") { DlnaDiagnosticLog.record("AVTransport watchdog recovered with Play only"); continue }
                         // Reapply the URI only after Play-first has had a 3.5s grace period.
                         delay(2_500)
-                        if (!DlnaPcmStreamServer.isClientStreaming) break
+                        if (!isCurrentSession(generation, renderer.udn) || !DlnaPcmStreamServer.isClientStreaming) break
                         DlnaDiagnosticLog.record("AVTransport watchdog fallback: Play did not recover; reapplying URI")
                         runCatching {
                             requireNotNull(service.findAction("SetAVTransportURI")) { "Renderer does not implement SetAVTransportURI" }
@@ -389,7 +405,8 @@ object DlnaClient {
                         album = album,
                         trackNumber = trackNumber,
                         allowAdaptiveFallback = true,
-                        adaptiveRetryCount = adaptiveRetryCount + 1
+                        adaptiveRetryCount = adaptiveRetryCount + 1,
+                        sessionToken = generation
                     )
                 } catch (fallbackError: Exception) {
                     DlnaDiagnosticLog.record("Automatic adaptive retry command failed", fallbackError)
@@ -401,6 +418,10 @@ object DlnaClient {
     }
 
     suspend fun stop(renderer: DlnaRenderer) = withContext(Dispatchers.IO) {
+        if (activeRendererUdn == renderer.udn) {
+            sessionGeneration.incrementAndGet()
+            activeRendererUdn = null
+        }
         val service = endpointByUdn[renderer.udn]
             ?: error("Renderer is no longer available; search for devices again")
         DlnaAdaptiveLearning.cancelPending("AVTransport Stop requested by user")

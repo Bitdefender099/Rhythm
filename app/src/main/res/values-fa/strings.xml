@@ -838,6 +838,7 @@
     <string name="assistant_desc">با کنترل‌های راهنمای اکولایزر، قدرت بیس، وضوح صداهای خواننده، تفکیک سازها و درخشش سنج‌ها را تنظیم کنید.</string>
     <string name="smart_eq_bass_plain">بیس را کوبنده‌تر، قوی‌تر و پرقدرت‌تر کنید، بدون اینکه صدا گل‌آلود شود.</string>
     <string name="smart_eq_vocals_plain">صدای خواننده را واضح‌تر و جلوتر بیاورید.</string>
-    <string name="smart_eq_separation">تفکیک سازها و فضای میان صداها را بهتر کنید.</string>
+    <string name="smart_eq_separation">تفکیک سازها</string>
+    <string name="smart_eq_separation_plain">تفکیک سازها و فضای میان صداها را بهتر کنید.</string>
     <string name="smart_eq_air_plain">به سنج‌ها و فرکانس‌های بالا هوا و درخشش بیشتری بدهید.</string>
 </resources>

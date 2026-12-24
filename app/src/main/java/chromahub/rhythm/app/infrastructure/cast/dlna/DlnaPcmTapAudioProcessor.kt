@@ -16,8 +16,13 @@ import java.nio.ByteOrder
  * normal local playback receives the original buffer unchanged.
  */
 class DlnaPcmTapAudioProcessor(
-    private val captureBoundedWav: Boolean = false
+    captureBoundedWav: Boolean = false
 ) : AudioProcessor {
+    @Volatile private var captureBoundedWavForMaster = captureBoundedWav
+
+    fun setCaptureBoundedWav(enabled: Boolean) {
+        captureBoundedWavForMaster = enabled
+    }
     private var inputFormat: AudioProcessor.AudioFormat = AudioProcessor.AudioFormat.NOT_SET
     private var pcmFormat: Format? = null
     private var outputBuffer: ByteBuffer = AudioProcessor.EMPTY_BUFFER
@@ -40,7 +45,7 @@ class DlnaPcmTapAudioProcessor(
         val format = pcmFormat
         if (DlnaPcmStreamServer.isActive && format != null && inputBuffer.hasRemaining()) {
             val postDsp = inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
-            if (captureBoundedWav) DlnaBoundedPcmCapture.appendPostDsp(postDsp.duplicate(), format)
+            if (captureBoundedWavForMaster) DlnaBoundedPcmCapture.appendPostDsp(postDsp.duplicate(), format)
             DlnaPcmStreamServer.capturePostDsp(postDsp, format)
         }
         // Forward a zero-copy slice and consume the input view as required by Media3's

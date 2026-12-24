@@ -6,13 +6,26 @@ package chromahub.rhythm.app.infrastructure.cast.dlna
 
 import android.content.Context
 import android.net.wifi.WifiManager
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+
+enum class DlnaConnectionState {
+    DISCONNECTED,
+    CONNECTING,
+    WAITING_FOR_RENDERER_GET,
+    STREAMING
+}
 
 /**
  * Single source of truth for DLNA discovery and the active renderer.
@@ -22,6 +35,11 @@ import kotlinx.coroutines.withTimeout
 object DlnaOutputRepository {
     private val discoveryMutex = Mutex()
     private val connectionMutex = Mutex()
+    private val streamMonitorScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var streamMonitorJob: Job? = null
+
+    private val _connectionState = MutableStateFlow(DlnaConnectionState.DISCONNECTED)
+    val connectionState: StateFlow<DlnaConnectionState> = _connectionState
 
     private val _devices = MutableStateFlow<List<DlnaRenderer>>(emptyList())
     val devices: StateFlow<List<DlnaRenderer>> = _devices
@@ -62,6 +80,9 @@ object DlnaOutputRepository {
         album: String = "",
         trackNumber: Int? = null
     ): String = connectionMutex.withLock {
+        streamMonitorJob?.cancel()
+        _connectedRenderer.value = null
+        _connectionState.value = DlnaConnectionState.CONNECTING
         try {
             val mediaUrl = withContext(Dispatchers.IO) {
                 DlnaPcmStreamServer.start(context.applicationContext)
@@ -77,11 +98,25 @@ object DlnaOutputRepository {
             )
             _devices.value = mergeDlnaRenderers(_devices.value, listOf(renderer), renderer)
             _connectedRenderer.value = renderer
-            DlnaDiagnosticLog.record("Shared DLNA connection selected: ${renderer.friendlyName}")
+            _connectionState.value = DlnaConnectionState.WAITING_FOR_RENDERER_GET
+            streamMonitorJob = streamMonitorScope.launch {
+                while (isActive && _connectedRenderer.value?.udn == renderer.udn) {
+                    _connectionState.value = if (DlnaPcmStreamServer.isClientStreaming) {
+                        DlnaConnectionState.STREAMING
+                    } else {
+                        DlnaConnectionState.WAITING_FOR_RENDERER_GET
+                    }
+                    delay(250)
+                }
+            }
+            DlnaDiagnosticLog.record("Shared DLNA AVTransport accepted; waiting for renderer HTTP GET: ${renderer.friendlyName}")
             mediaUrl
         } catch (error: Throwable) {
             withContext(Dispatchers.IO) { DlnaPcmStreamServer.stop() }
             _connectedRenderer.value = null
+            _connectionState.value = DlnaConnectionState.DISCONNECTED
+            streamMonitorJob?.cancel()
+            streamMonitorJob = null
             DlnaDiagnosticLog.record("Shared DLNA connection failed: ${renderer.friendlyName}", error)
             throw error
         }
@@ -93,7 +128,10 @@ object DlnaOutputRepository {
             if (renderer != null) runCatching { DlnaClient.stop(renderer) }
             withContext(Dispatchers.IO) { DlnaPcmStreamServer.stop() }
         } finally {
+            streamMonitorJob?.cancel()
+            streamMonitorJob = null
             _connectedRenderer.value = null
+            _connectionState.value = DlnaConnectionState.DISCONNECTED
             DlnaDiagnosticLog.record("Shared DLNA output disconnected")
         }
     }

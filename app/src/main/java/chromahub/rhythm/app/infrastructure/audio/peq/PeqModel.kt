@@ -242,6 +242,27 @@ object PeqMath {
     fun filtersDb(filters: List<PeqFilter>, frequency: Double, sampleRate: Double = DEFAULT_SAMPLE_RATE): Double =
         filters.sumOf { filterDb(it, frequency, sampleRate) }
 
+    /** Exact summed response of the 64-band graphic EQ, including its optional preamp. */
+    fun graphicEqResponseDb(
+        gainsDb: List<Float>,
+        frequency: Double,
+        preampDb: Double = 0.0,
+        preampEnabled: Boolean = false
+    ): Double {
+        val bandCount = minOf(gainsDb.size, GraphicEq64.CENTER_FREQUENCIES_HZ.size)
+        val preamp = if (preampEnabled) preampDb else 0.0
+        return preamp + (0 until bandCount).sumOf { index ->
+            val gain = gainsDb[index].toDouble()
+            filterDb(PeqFilter(
+                type = PeqFilterType.PEAKING,
+                frequencyHz = GraphicEq64.CENTER_FREQUENCIES_HZ[index],
+                gainDb = gain,
+                q = GraphicEq64.BAND_Q,
+                enabled = abs(gain) >= 0.05
+            ), frequency)
+        }
+    }
+
     fun responseDb(settings: PeqSettings, frequency: Double, sampleRate: Double = DEFAULT_SAMPLE_RATE): Double =
         (if (settings.preampEnabled) settings.preampDb else 0.0) + filtersDb(settings.filters, frequency, sampleRate)
 
