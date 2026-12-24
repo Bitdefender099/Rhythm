@@ -1593,7 +1593,8 @@ fun ExpressivePlayerScreen(
                                             isLast = false,
                                             containerColor = if (isFavorite) accentActiveContainer else controlsContainerColor,
                                             contentColor = if (isFavorite) accentActiveContent else when { needsDarkSurfaces -> ambientControlContent; useAccentBackground -> accentFg; else -> monoFg },
-                                            icon = if (isFavorite) MaterialSymbolIcon("thumb_up", filled = true) else MaterialSymbolIcon("thumb_up", filled = false)
+                                            icon = if (isFavorite) MaterialSymbolIcon("thumb_up", filled = true) else MaterialSymbolIcon("thumb_up", filled = false),
+                                            contentDescription = stringResource(R.string.action_like)
                                         )
                                         RhythmButtonWeighted(
                                             onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onDislikeClick() },

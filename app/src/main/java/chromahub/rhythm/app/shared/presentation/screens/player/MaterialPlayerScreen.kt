@@ -2215,11 +2215,13 @@ private fun MaterialPlayerActionBar(
                     val itemLabel = when (actionId) {
                         "DEVICE" -> deviceValue
                         "QUEUE" -> queueValue
+                        "FAVORITE" -> stringResource(R.string.action_like)
                         else -> descriptor.title
                     }
                     val itemDescription = when (actionId) {
                         "DEVICE" -> stringResource(R.string.expressiveplayerscreen_device)
                         "QUEUE" -> stringResource(R.string.bottomsheet_queue)
+                        "FAVORITE" -> stringResource(R.string.action_like)
                         else -> descriptor.title
                     }
                     val itemContainer = if (isActive) activeBarContainer else barContainer
