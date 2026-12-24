@@ -641,6 +641,7 @@ fun EqualizerScreen(
     var smartCymbals by rememberSaveable { mutableStateOf(0f) }
     var smartAir by rememberSaveable { mutableStateOf(0f) }
     var smartVocalClarity by rememberSaveable { mutableStateOf(0f) }
+    var smartInstrumentSeparation by rememberSaveable { mutableStateOf(0f) }
     var isGuidedTuningExpanded by rememberSaveable { mutableStateOf(false) }
 
     val importApoLauncher = rememberLauncherForActivityResult(
@@ -1561,14 +1562,20 @@ fun EqualizerScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(stringResource(R.string.smart_eq_tuning_title), style = MaterialTheme.typography.labelLarge)
                                 Text(stringResource(R.string.smart_eq_bass), style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.smart_eq_bass_plain), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Slider(value = smartBassCharacter, onValueChange = { smartBassCharacter = it }, valueRange = -1f..1f)
+                                Text(stringResource(R.string.smart_eq_vocals), style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.smart_eq_vocals_plain), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Slider(value = smartVocalClarity, onValueChange = { smartVocalClarity = it }, valueRange = -1f..1f)
+                                Text(stringResource(R.string.smart_eq_separation), style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.smart_eq_separation), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Slider(value = smartInstrumentSeparation, onValueChange = { smartInstrumentSeparation = it }, valueRange = -1f..1f)
                                 Text(stringResource(R.string.smart_eq_cymbals), style = MaterialTheme.typography.bodySmall)
                                 Slider(value = smartCymbals, onValueChange = { smartCymbals = it }, valueRange = -1f..1f)
                                 Text(stringResource(R.string.smart_eq_air), style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.smart_eq_air_plain), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Slider(value = smartAir, onValueChange = { smartAir = it }, valueRange = -1f..1f)
-                                Text(stringResource(R.string.smart_eq_vocals), style = MaterialTheme.typography.bodySmall)
-                                Slider(value = smartVocalClarity, onValueChange = { smartVocalClarity = it }, valueRange = -1f..1f)
-                                Button(onClick = { viewModel.applyGuidedSmartTuning(smartBassCharacter, smartCymbals, smartAir, smartVocalClarity) }, modifier = Modifier.fillMaxWidth(), enabled = !isOffloadEnforced && !isBitPerfectActive) {
+                                Button(onClick = { viewModel.applyGuidedSmartTuning(smartBassCharacter, smartCymbals, smartAir, smartVocalClarity, smartInstrumentSeparation) }, modifier = Modifier.fillMaxWidth(), enabled = !isOffloadEnforced && !isBitPerfectActive) {
                                     Text(stringResource(R.string.smart_eq_apply))
                                 }
                             }

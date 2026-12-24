@@ -10771,9 +10771,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         bassCharacter: Float,
         cymbals: Float,
         air: Float,
-        vocalClarity: Float
+        vocalClarity: Float,
+        instrumentSeparation: Float = 0f
     ) {
-        val clean = listOf(bassCharacter, cymbals, air, vocalClarity).map { it.coerceIn(-1f, 1f) }
+        val clean = listOf(bassCharacter, cymbals, air, vocalClarity, instrumentSeparation).map { it.coerceIn(-1f, 1f) }
         val baseSettings = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(
             appSettings.presetsPrefs.graphicEq64Json.value
         )
@@ -10799,7 +10800,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val cymbal = clean[1] * 3.5 * shape(frequency, 7_200.0, 0.48)
             val breath = clean[2] * 3.5 * shape(frequency, 14_000.0, 0.55)
             val vocal = clean[3] * (3.8 * shape(frequency, 2_400.0, 0.58) - 2.0 * shape(frequency, 360.0, 0.62))
-            (base[index] + bass + cymbal + breath + vocal).toFloat().coerceIn(-15f, 15f)
+            val separation = clean[4] * (2.2 * shape(frequency, 3_600.0, 0.72) - 1.0 * shape(frequency, 720.0, 0.82))
+            (base[index] + bass + cymbal + breath + vocal + separation).toFloat().coerceIn(-15f, 15f)
         }
         val graphic = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings(
             filters = curve.mapIndexed { index, gain ->
