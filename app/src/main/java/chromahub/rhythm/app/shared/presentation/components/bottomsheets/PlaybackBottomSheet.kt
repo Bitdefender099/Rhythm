@@ -707,7 +707,8 @@ private fun VolumeAndDeviceCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            VolumeSlider(
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+VolumeSlider(
                 value = localVolume,
                 onValueChange = { newVolume ->
                     localVolume = newVolume
@@ -727,6 +728,7 @@ private fun VolumeAndDeviceCard(
                 modifier = Modifier.fillMaxWidth(),
                 accentColor = MaterialTheme.colorScheme.primary
             )
+}
         }
     }
 }
