@@ -181,6 +181,7 @@ object SettingsRoutes {
     const val MINIPLAYER_CUSTOMIZATION = "miniplayer_customization_settings"
     const val EXTERNAL_PLAYER_CUSTOMIZATION = "tuner_external_player_customization_settings"
     const val EQUALIZER = "equalizer_settings"
+    const val ASSISTANT = "assistant_smart_tuning_settings"
     const val VIPER = "viper_settings"
     const val SLEEP_TIMER = "sleep_timer_settings"
     const val CRASH_LOG_HISTORY = "crash_log_history_settings"
@@ -393,6 +394,7 @@ fun SettingsScreen(
                 items = buildList {
                     // Equalizer is available in both LOCAL and STREAMING modes
                     add(SettingItem(RhythmIcons.Equalizer, context.getString(R.string.settings_equalizer_title), context.getString(R.string.settings_equalizer_desc), palette = SettingsPalettes.Coral, onClick = { onNavigateTo(SettingsRoutes.EQUALIZER) }))
+                    add(SettingItem(MaterialSymbolIcon("auto_awesome"), context.getString(R.string.assistant_title), context.getString(R.string.assistant_desc), palette = SettingsPalettes.Purple, onClick = { onNavigateTo(SettingsRoutes.ASSISTANT) }))
                     add(SettingItem(MaterialSymbolIcon("cast_connected"), "DLNA output", "Stream processed audio to a network player", palette = SettingsPalettes.Cyan, onClick = { showDlnaDialog = true }))
                     add(SettingItem(
                         icon = MaterialSymbolIcon("lyrics"),
@@ -941,7 +943,7 @@ fun SettingsScreenWrapper(
                     }
                 }
             }
-        } else if (route == SettingsRoutes.EQUALIZER) {
+        } else if (route == SettingsRoutes.EQUALIZER || route == SettingsRoutes.ASSISTANT) {
             navController.navigate(Screen.Equalizer.route)
         } else if (route == SettingsRoutes.VIPER) {
             navController.navigate(Screen.TunerViper.route)
@@ -967,7 +969,7 @@ fun SettingsScreenWrapper(
                 SettingsScreen(
                     onBackClick = handleBack,
                     onNavigateTo = { route ->
-                        if (route == SettingsRoutes.RHYTHM_STATS || route == SettingsRoutes.EQUALIZER || route == SettingsRoutes.VIPER || route == SettingsRoutes.SLEEP_TIMER) {
+                        if (route == SettingsRoutes.RHYTHM_STATS || route == SettingsRoutes.EQUALIZER || route == SettingsRoutes.ASSISTANT || route == SettingsRoutes.VIPER || route == SettingsRoutes.SLEEP_TIMER) {
                             onNavigateToSubsetting(route)
                         } else {
                             routeStack = listOf(route)

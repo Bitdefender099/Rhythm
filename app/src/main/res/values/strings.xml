@@ -3577,4 +3577,11 @@
     <string name="equalizer_q_readout">Q / Bandwidth · %1$s</string>
     <string name="equalizer_status_disabled_lite_mode">Disabled (Lite Mode)</string>
     <string name="equalizer_status_disabled_bitperfect_mode">Disabled (Bit-Perfect Mode)</string>
+    <string name="assistant_action">Assistant</string>
+    <string name="assistant_title">Assistant / Smart Tuning</string>
+    <string name="assistant_desc">Shape bass impact, vocal clarity, instrument separation, and airy cymbals with guided EQ controls.</string>
+    <string name="smart_eq_bass_plain">Make the bass punchier, stronger, and harder-hitting without muddying the sound.</string>
+    <string name="smart_eq_vocals_plain">Bring vocals forward with clearer presence and less masking.</string>
+    <string name="smart_eq_separation">Improve instrument separation and space between sounds.</string>
+    <string name="smart_eq_air_plain">Add air and shimmer to cymbals and high frequencies.</string>
 </resources>

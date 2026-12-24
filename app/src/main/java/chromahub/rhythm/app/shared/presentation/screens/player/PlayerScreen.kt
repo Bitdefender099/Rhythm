@@ -519,6 +519,7 @@ fun PlayerScreen(
                 showMoreSheet = true
             },
             onDeviceClick = { showDeviceOutputSheet = true },
+            onAssistantClick = { navController.navigate(Screen.MusicAssistant.route) },
             onQueueClick = { showQueueSheet = true },
             onPlaybackSpeed = { showPlaybackSpeedDialog = true },
             onPlaybackPitch = { showPlaybackPitchDialog = true },

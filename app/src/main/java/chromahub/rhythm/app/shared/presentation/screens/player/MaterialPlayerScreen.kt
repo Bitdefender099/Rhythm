@@ -2122,10 +2122,15 @@ private fun MaterialPlayerActionBar(
     val sleepTimerActive by musicViewModel.sleepTimerActive.collectAsState()
 
     val orderedTopActions = remember(materialTopActionOrder, materialHiddenTopActions) {
-        MaterialPlayerControlsPolicy.resolveBarActionIds(
+        val configured = MaterialPlayerControlsPolicy.resolveBarActionIds(
             order = materialTopActionOrder,
             hidden = materialHiddenTopActions
         )
+        if ("ASSISTANT" in configured) configured else {
+            val deviceIndex = configured.indexOf("DEVICE")
+            if (deviceIndex >= 0) configured.toMutableList().apply { add(deviceIndex + 1, "ASSISTANT") }
+            else configured + "ASSISTANT"
+        }
     }
 
     val deviceIcon = when {
@@ -2202,6 +2207,7 @@ private fun MaterialPlayerActionBar(
                         else -> false
                     }
                     val actionIcon = when (actionId) {
+                        "ASSISTANT" -> MaterialSymbolIcon("auto_awesome", filled = true)
                         "DEVICE" -> deviceIcon
                         "QUEUE" -> RhythmIcons.Queue
                         "FAVORITE" -> MaterialSymbolIcon("thumb_up", filled = isFavorite)
@@ -2213,12 +2219,14 @@ private fun MaterialPlayerActionBar(
                         else -> descriptor.icon
                     }
                     val itemLabel = when (actionId) {
+                        "ASSISTANT" -> stringResource(R.string.assistant_action)
                         "DEVICE" -> deviceValue
                         "QUEUE" -> queueValue
                         "FAVORITE" -> stringResource(R.string.action_like)
                         else -> descriptor.title
                     }
                     val itemDescription = when (actionId) {
+                        "ASSISTANT" -> stringResource(R.string.assistant_action)
                         "DEVICE" -> stringResource(R.string.expressiveplayerscreen_device)
                         "QUEUE" -> stringResource(R.string.bottomsheet_queue)
                         "FAVORITE" -> stringResource(R.string.action_like)
@@ -2234,6 +2242,7 @@ private fun MaterialPlayerActionBar(
                             }
                             HapticUtils.performHapticFeedback(context, haptic, feedback)
                             when (actionId) {
+                                "ASSISTANT" -> navController.navigate(Screen.MusicAssistant.route)
                                 "DEVICE" -> uiState.showDeviceOutputSheet = true
                                 "QUEUE" -> if (song != null) uiState.showQueueSheet = true else onQueueClick()
                                 "FAVORITE" -> onToggleFavorite()

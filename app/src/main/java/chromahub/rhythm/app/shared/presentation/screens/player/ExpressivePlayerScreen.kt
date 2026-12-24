@@ -58,6 +58,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -292,6 +293,7 @@ fun ExpressivePlayerScreen(
     onShowArtist: () -> Unit,
     onMoreClick: () -> Unit,
     onDeviceClick: () -> Unit,
+    onAssistantClick: () -> Unit = {},
     onQueueClick: () -> Unit,
     onBack: () -> Unit,
     location: PlaybackLocation?,
@@ -2771,6 +2773,8 @@ fun ExpressivePlayerScreen(
             },
             containerColor = topBarContainerColor,
             contentColor = topBarContentColor,
+            onDeviceClick = onDeviceClick,
+            onAssistantClick = onAssistantClick,
             // Accent and mono canvases are flat, so the bar only blends into the artwork backdrop.
             showScrim = isBackdropEnabled,
             // Collapses away with the sheet instead of floating over a half-expanded player.
@@ -2859,6 +2863,8 @@ private val ExpressiveTopBarHeight = 64.dp
 @Composable
 private fun ExpressiveTopBar(
     onBack: () -> Unit,
+    onDeviceClick: () -> Unit,
+    onAssistantClick: () -> Unit,
     containerColor: Color,
     contentColor: Color,
     modifier: Modifier = Modifier,
@@ -2903,23 +2909,20 @@ private fun ExpressiveTopBar(
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.padding(start = 12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(containerColor.copy(alpha = 1f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = RhythmIcons.Back,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = contentColor.copy(alpha = 1f),
-                        modifier = Modifier.size(25.dp)
-                    )
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack, modifier = Modifier.padding(start = 8.dp)) {
+                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(50)).background(containerColor.copy(alpha = 1f)), contentAlignment = Alignment.Center) {
+                            Icon(imageVector = RhythmIcons.Back, contentDescription = stringResource(R.string.cd_back), tint = contentColor.copy(alpha = 1f), modifier = Modifier.size(25.dp))
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = onDeviceClick, modifier = Modifier.size(48.dp)) {
+                        Icon(imageVector = RhythmIcons.Location, contentDescription = stringResource(R.string.expressiveplayerscreen_device), tint = contentColor, modifier = Modifier.size(23.dp))
+                    }
+                    IconButton(onClick = onAssistantClick, modifier = Modifier.size(48.dp).padding(end = 4.dp)) {
+                        Icon(imageVector = MaterialSymbolIcon("auto_awesome", filled = true), contentDescription = stringResource(R.string.assistant_action), tint = contentColor, modifier = Modifier.size(23.dp))
+                    }
                 }
             }
         }
