@@ -1195,6 +1195,26 @@ fun EqualizerScreen(
                     }
                 }
 
+                FrequencyResponseCurve(
+                    modifier = Modifier.fillMaxWidth(),
+                    nodeFrequenciesHz = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.toList(),
+                    nodeGainsDb = displayedGains.map { it.toDouble() },
+                    responseKey = displayedGains,
+                    responseAt = { frequency ->
+                        displayedGains.indices.sumOf { index ->
+                            chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.filterDb(
+                                chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(
+                                    type = chromahub.rhythm.app.infrastructure.audio.peq.PeqFilterType.PEAKING,
+                                    frequencyHz = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ[index],
+                                    gainDb = displayedGains[index].toDouble(),
+                                    q = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.BAND_Q,
+                                    enabled = kotlin.math.abs(displayedGains[index]) >= 0.05f
+                                ), frequency
+                            )
+                        }
+                    }
+                )
+
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     shape = RoundedCornerShape(20.dp),
@@ -1245,6 +1265,15 @@ fun EqualizerScreen(
                 }
 
                 } else {
+                    FrequencyResponseCurve(
+                        modifier = Modifier.fillMaxWidth(),
+                        nodeFrequenciesHz = peqDraft.filters.filter { it.enabled }.map { it.frequencyHz },
+                        nodeGainsDb = peqDraft.filters.filter { it.enabled }.map { it.gainDb },
+                        responseKey = peqDraft,
+                        responseAt = { frequency ->
+                            chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.responseDb(peqDraft, frequency)
+                        }
+                    )
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = RoundedCornerShape(20.dp),
@@ -1711,6 +1740,52 @@ fun EqualizerScreen(
 
 
 @Composable
+private fun FrequencyResponseCurve(
+    modifier: Modifier = Modifier,
+    nodeFrequenciesHz: List<Double>,
+    nodeGainsDb: List<Double>,
+    responseKey: Any,
+    responseAt: (Double) -> Double
+) {
+    val frequencies = remember { DoubleArray(121) { index -> 20.0 * Math.pow(1000.0, index / 120.0) } }
+    val response = remember(responseKey) {
+        frequencies.map { frequency -> responseAt(frequency).takeIf { it.isFinite() }?.toFloat() ?: 0f }
+    }
+    val nodes = remember(nodeFrequenciesHz, nodeGainsDb) {
+        nodeFrequenciesHz.zip(nodeGainsDb).filter { (frequency, gain) ->
+            frequency.isFinite() && gain.isFinite() && frequency in 20.0..20_000.0
+        }
+    }
+    val lineColor = MaterialTheme.colorScheme.primary
+    val axisColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
+    Surface(modifier = modifier.height(116.dp), color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(16.dp)) {
+        Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 12.dp)) {
+            val left = 2.dp.toPx()
+            val right = size.width - 2.dp.toPx()
+            val top = 4.dp.toPx()
+            val bottom = size.height - 4.dp.toPx()
+            fun xFor(frequency: Double) = left + (kotlin.math.ln(frequency.coerceIn(20.0, 20_000.0) / 20.0) / kotlin.math.ln(1000.0)).toFloat() * (right - left)
+            fun yFor(db: Float) = bottom - ((db.coerceIn(-18f, 18f) + 18f) / 36f) * (bottom - top)
+            val zeroY = yFor(0f)
+            drawLine(axisColor, Offset(left, zeroY), Offset(right, zeroY), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
+            val curve = Path()
+            response.forEachIndexed { index, gain ->
+                val point = Offset(left + (right - left) * index / (response.size - 1), yFor(gain))
+                if (index == 0) curve.moveTo(point.x, point.y) else curve.lineTo(point.x, point.y)
+            }
+            val fill = Path().apply { addPath(curve); lineTo(right, zeroY); lineTo(left, zeroY); close() }
+            drawPath(fill, Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.24f), lineColor.copy(alpha = 0.015f)), top, bottom))
+            drawPath(curve, lineColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+            nodes.forEach { (frequency, gain) ->
+                val point = Offset(xFor(frequency), yFor(gain.toFloat()))
+                drawCircle(MaterialTheme.colorScheme.surface, 4.dp.toPx(), point)
+                drawCircle(lineColor, 2.7.dp.toPx(), point)
+            }
+        }
+    }
+}
+
+@Composable
 private fun ManualPreampControls(
     value: Float,
     preampEnabled: Boolean,
@@ -1751,15 +1826,15 @@ private fun PeqFilterSliderControls(
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(stringResource(R.string.equalizer_frequency_readout, String.format(Locale.ROOT, "%.0f", 20.0 * Math.pow(1000.0, frequencyProgress.toDouble()))), style = MaterialTheme.typography.labelMedium)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-Slider(value = frequencyProgress, onValueChange = { frequencyProgress = it }, onValueChangeFinished = { onUpdate(filter.copy(frequencyHz = 20.0 * Math.pow(1000.0, frequencyProgress.toDouble()))) }, valueRange = 0f..1f, enabled = enabled)
+Slider(value = frequencyProgress, onValueChange = { frequencyProgress = it; onUpdate(filter.copy(frequencyHz = 20.0 * Math.pow(1000.0, it.toDouble()))) }, valueRange = 0f..1f, enabled = enabled)
 }
         Text(stringResource(R.string.equalizer_gain_readout, String.format(Locale.ROOT, "%+.1f", gain)), style = MaterialTheme.typography.labelMedium)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-Slider(value = gain, onValueChange = { gain = it }, onValueChangeFinished = { onUpdate(filter.copy(gainDb = gain.toDouble())) }, valueRange = -15f..15f, enabled = enabled && filter.type.hasGain)
+Slider(value = gain, onValueChange = { gain = it; onUpdate(filter.copy(gainDb = it.toDouble())) }, valueRange = -15f..15f, enabled = enabled && filter.type.hasGain)
 }
         Text(stringResource(R.string.equalizer_q_readout, String.format(Locale.ROOT, "%.2f", 0.1 * Math.pow(160.0, qProgress.toDouble()))), style = MaterialTheme.typography.labelMedium)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-Slider(value = qProgress, onValueChange = { qProgress = it }, onValueChangeFinished = { onUpdate(filter.copy(q = 0.1 * Math.pow(160.0, qProgress.toDouble()))) }, valueRange = 0f..1f, enabled = enabled)
+Slider(value = qProgress, onValueChange = { qProgress = it; onUpdate(filter.copy(q = 0.1 * Math.pow(160.0, it.toDouble()))) }, valueRange = 0f..1f, enabled = enabled)
 }
     }
     }
