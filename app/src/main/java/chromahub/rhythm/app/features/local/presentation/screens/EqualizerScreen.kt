@@ -42,6 +42,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.material3.*
@@ -1100,7 +1102,7 @@ fun EqualizerScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
-                    modifier = androidx.compose.foundation.horizontalScroll(Modifier.fillMaxWidth(), rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChip(
@@ -1236,14 +1238,17 @@ fun EqualizerScreen(
                                     frequency >= 1000.0 -> String.format(Locale.ROOT, "%.1fk", frequency / 1000.0)
                                     else -> String.format(Locale.ROOT, "%.0f", frequency)
                                 }
-                                val sliderState = rememberSliderState(value = displayedGains[index], valueRange = -15f..15f)
-                                sliderState.onValueChange = { value ->
-                                    val normalized = (kotlin.math.round(value * 10f) / 10f).coerceIn(-15f, 15f)
-                                    sliderState.value = normalized
-                                    val next = displayedGains.toMutableList()
-                                    next[index] = normalized
-                                    displayedGains = next
-                                    publishGraphicEq(next)
+                                val sliderState = rememberSliderState(value = displayedGains[index], trackRange = -15f..15f)
+                                LaunchedEffect(sliderState) {
+                                    snapshotFlow { sliderState.value }.collect { value ->
+                                        val normalized = (kotlin.math.round(value * 10f) / 10f).coerceIn(-15f, 15f)
+                                        if (normalized != displayedGains[index]) {
+                                            val next = displayedGains.toMutableList()
+                                            next[index] = normalized
+                                            displayedGains = next
+                                            publishGraphicEq(next)
+                                        }
+                                    }
                                 }
                                 SideEffect {
                                     val externalValue = displayedGains[index]
@@ -1757,6 +1762,7 @@ private fun FrequencyResponseCurve(
     }
     val lineColor = MaterialTheme.colorScheme.primary
     val axisColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
+    val surfaceColor = MaterialTheme.colorScheme.surface
     Surface(modifier = modifier.height(116.dp), color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(16.dp)) {
         Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 12.dp)) {
             val left = 2.dp.toPx()
@@ -1777,7 +1783,7 @@ private fun FrequencyResponseCurve(
             drawPath(curve, lineColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
             nodes.forEach { (frequency, gain) ->
                 val point = Offset(xFor(frequency), yFor(gain.toFloat()))
-                drawCircle(MaterialTheme.colorScheme.surface, 4.dp.toPx(), point)
+                drawCircle(surfaceColor, 4.dp.toPx(), point)
                 drawCircle(lineColor, 2.7.dp.toPx(), point)
             }
         }
