@@ -30,7 +30,7 @@ fun <T> rememberOffMain(initial: T, vararg keys: Any?, compute: () -> T): State<
  * `sortedBy { key(it).lowercase() }`, including stability.
  */
 fun <T> List<T>.sortedByLowercase(descending: Boolean = false, key: (T) -> String): List<T> {
-    val keyed = map { PersianTextNormalizer.matchKey(key(it)) to it }
+    val keyed = map { key(it).lowercase() to it }
     val sorted = if (descending) keyed.sortedByDescending { it.first } else keyed.sortedBy { it.first }
     return sorted.map { it.second }
 }
