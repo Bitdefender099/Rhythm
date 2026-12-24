@@ -33,7 +33,7 @@ enum class DeleteReminderPreference {
 
     companion object {
         fun fromName(value: String?): DeleteReminderPreference =
-            entries.firstOrNull { it.name == value } ?: MONTHLY
+            entries.firstOrNull { it.name == value } ?: OFF
     }
 }
 
