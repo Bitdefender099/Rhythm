@@ -1256,7 +1256,7 @@ fun EqualizerScreen(
                                 }
                                 Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(text = String.format(Locale.ROOT, "%+.1f", displayedGains[index]), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
-                                        VerticalSlider(state = sliderState, topToBottom = false, enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled, modifier = Modifier.width(48.dp).height(176.dp))
+                                        VerticalSlider(state = sliderState, onValueChange = { value -> sliderState.value = value }, topToBottom = false, enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled, modifier = Modifier.width(48.dp).height(176.dp))
                                         Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                                         Text(text = if (frequency >= 1000.0) "kHz" else "Hz", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                     }
