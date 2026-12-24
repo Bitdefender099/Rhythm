@@ -167,36 +167,18 @@ fun SeasonParticleOverlay(
         ) { season ->
             val palette = remember(season) { paletteFor(season) }
             Canvas(modifier = modifier.fillMaxSize()) {
-                drawSeasonGround(season, groundParticles, paths, palette, size)
-                if (season == JalaliSeason.WINTER) {
-                    drawOval(
-                        color = palette.ground.copy(alpha = 0.035f),
-                        topLeft = Offset(0f, size.height * 0.94f),
-                        size = Size(size.width, size.height * 0.10f)
-                    )
+                val elapsedSeconds = animationNanos / NANOS_PER_SECOND
+                drawSeasonGlassEffects(
+                    season = season,
+                    elapsedSeconds = elapsedSeconds,
+                    amplitude = if (season == JalaliSeason.WINTER) 0f else smoothedAmplitude,
+                    canvasSize = size
+                )
+                if (season != JalaliSeason.WINTER) {
+                    drawSeasonGround(season, groundParticles, paths, palette, size)
+                    drawParticles(season, farParticles, paths, palette, elapsedSeconds, smoothedAmplitude, size, 0.42f, farStroke)
+                    drawParticles(season, nearParticles, paths, palette, elapsedSeconds, smoothedAmplitude, size, 0.82f, nearStroke)
                 }
-                drawParticles(
-                    season = season,
-                    particles = farParticles,
-                    paths = paths,
-                    palette = palette,
-                    elapsedSeconds = animationNanos / NANOS_PER_SECOND,
-                    amplitude = smoothedAmplitude,
-                    size = size,
-                    depthAlpha = 0.42f,
-                    stroke = farStroke
-                )
-                drawParticles(
-                    season = season,
-                    particles = nearParticles,
-                    paths = paths,
-                    palette = palette,
-                    elapsedSeconds = animationNanos / NANOS_PER_SECOND,
-                    amplitude = smoothedAmplitude,
-                    size = size,
-                    depthAlpha = 0.82f,
-                    stroke = nearStroke
-                )
             }
         }
     }
@@ -429,6 +411,87 @@ private fun DrawScope.drawParticles(
             }) {
                 drawPath(paths.snowflake, color, style = stroke)
                 drawCircle(palette.detail.copy(alpha = alpha), radius = 0.07f, center = Offset.Zero)
+            }
+        }
+    }
+}
+
+/**
+ * Bounded edge-only glass effects: fixed primitive counts, no full-screen blur or
+ * per-frame bitmap allocation. Winter is intentionally independent of time and audio.
+ */
+private fun DrawScope.drawSeasonGlassEffects(season: JalaliSeason, elapsedSeconds: Double, amplitude: Float, canvasSize: Size) {
+    val w=canvasSize.width; val h=canvasSize.height; val unit=min(w,h)
+    val bass=amplitude.coerceIn(0f,1f); val time=elapsedSeconds.toFloat()
+    when(season) {
+        JalaliSeason.AUTUMN -> {
+            for(i in 0 until 9) {
+                val x=((i*0.137f+0.09f)%1f)*w
+                val phase=(time*(0.17f+(i%3)*0.035f)+i*0.193f)%1f
+                val y=h*(0.08f+phase*0.72f); val len=unit*(0.025f+(i%3)*0.009f)
+                val alpha=0.045f+(i%2)*0.018f
+                drawLine(Color(0xFFFFD8BD).copy(alpha=alpha),Offset(x,y),Offset(x-unit*0.002f,y+len),unit*0.0018f)
+                drawCircle(Color(0xFFFFE9D9).copy(alpha=alpha*1.7f),unit*(0.0025f+(i%2)*0.0008f),Offset(x,y))
+            }
+            val poolY=h*(0.972f-bass*0.002f)
+            drawRect(Color(0xFF8EC6D8).copy(alpha=0.075f+bass*0.035f),Offset(0f,poolY),Size(w,h-poolY))
+            for(i in 0 until 7) {
+                val x=(i+0.5f)*w/7f; val phase=time*2.1f+i*0.83f
+                val radius=unit*(0.009f+bass*0.012f)*(0.72f+0.28f*sin(phase))
+                drawOval(Color(0xFFBDE8F1).copy(alpha=0.10f+bass*0.11f),Offset(x-radius*1.8f,poolY-radius*0.35f),Size(radius*3.6f,radius*(0.45f+bass*0.2f)),style=Stroke(width=unit*0.0015f))
+            }
+        }
+        JalaliSeason.WINTER -> {
+            val top=h*0.925f
+            val bank=Path().apply {
+                moveTo(0f,h); lineTo(0f,top+h*0.018f)
+                cubicTo(w*0.16f,top-h*0.008f,w*0.25f,top+h*0.022f,w*0.43f,top)
+                cubicTo(w*0.62f,top-h*0.015f,w*0.78f,top+h*0.019f,w,top-h*0.004f)
+                lineTo(w,h); close()
+            }
+            drawPath(bank,Color(0xFFEAF7FF).copy(alpha=0.88f))
+            drawPath(bank,Color.White.copy(alpha=0.56f),style=Stroke(width=unit*0.0022f))
+            drawRect(Color(0xFFBDE3F5).copy(alpha=0.075f),Offset(0f,0f),Size(w,h*0.055f))
+            drawRect(Color(0xFFBDE3F5).copy(alpha=0.08f),Offset(0f,0f),Size(w*0.018f,h))
+            drawRect(Color(0xFFBDE3F5).copy(alpha=0.08f),Offset(w*0.982f,0f),Size(w*0.018f,h))
+            for(i in 0 until 6) {
+                val x=w*(0.08f+i*0.167f); val y=h*(0.035f+(i%3)*0.012f)
+                drawLine(Color.White.copy(alpha=0.18f),Offset(x,y),Offset(x+unit*0.018f,y+unit*0.012f),unit*0.0014f)
+            }
+        }
+        JalaliSeason.SPRING -> {
+            val band=unit*(0.006f+bass*0.009f); val top=h-band
+            drawRect(Color(0xFFBDECF0).copy(alpha=0.075f+bass*0.035f),Offset(0f,top),Size(w,band))
+            drawLine(Color(0xFFE9FFFF).copy(alpha=0.20f+bass*0.10f),Offset(0f,top),Offset(w,top),unit*0.0018f)
+            for(i in 0 until 8) {
+                val x=w*((i*0.173f+0.061f)%1f); val y=h*(0.16f+(i%4)*0.13f)
+                val r=unit*(0.0035f+(i%3)*0.0012f)
+                drawCircle(Color(0xFFB9E9EC).copy(alpha=0.11f),r*1.8f,Offset(x,y))
+                drawCircle(Color(0xFFE8FFFF).copy(alpha=0.30f),r,Offset(x-r*0.22f,y-r*0.25f))
+            }
+            val shimmer=0.035f+0.025f*(0.5f+0.5f*sin(time*0.8f))
+            for(i in 0 until 5) {
+                val x=w*(i+0.5f)/5f
+                drawLine(Color.White.copy(alpha=shimmer),Offset(x,top),Offset(x+unit*0.018f,top-unit*0.004f),unit*0.002f)
+            }
+        }
+        JalaliSeason.SUMMER -> {
+            val quietFade=(bass/0.12f).coerceIn(0f,1f)
+            for(ribbon in 0 until 4) {
+                val baseY=h*(0.952f+ribbon*0.009f)
+                val path=Path().apply {
+                    moveTo(0f,baseY)
+                    for(step in 1..12) {
+                        val x=w*step/12f
+                        val wave=sin(time*(0.9f+ribbon*0.12f)+step*0.72f+ribbon)*unit*(0.0025f+bass*0.006f)
+                        lineTo(x,baseY+wave)
+                    }
+                }
+                drawPath(path,Color(0xFFFFD58A).copy(alpha=quietFade*(0.035f+bass*0.055f)*(1f-ribbon*0.13f)),style=Stroke(width=unit*(0.002f+bass*0.001f)))
+            }
+            for(i in 0 until 6) {
+                val x=w*(i+0.5f)/6f; val shimmer=(0.5f+0.5f*sin(time*1.15f+i*0.91f))*quietFade
+                drawLine(Color(0xFFFFE8B5).copy(alpha=shimmer*(0.035f+bass*0.07f)),Offset(x,h*0.94f),Offset(x+unit*0.012f,h*0.965f),unit*0.002f)
             }
         }
     }
