@@ -10,6 +10,9 @@ import chromahub.rhythm.app.ui.theme.ActiveItemShape
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 
 import android.content.Context
+import android.content.res.Configuration
+import android.os.Build
+import android.os.LocaleList
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -103,9 +106,19 @@ object LanguageHelper {
     fun setLanguage(context: Context, languageCode: String) {
         // AppCompat applies the locale to all AppCompat activities immediately
         // and persists it across process death and app restarts.
-        AppCompatDelegate.setApplicationLocales(
-            LocaleListCompat.forLanguageTags(languageCode)
-        )
+        val locales = LocaleListCompat.forLanguageTags(languageCode)
+        AppCompatDelegate.setApplicationLocales(locales)
+
+        // AppCompat locale wrapping covers AppCompat activities. Refresh the
+        // process Application resources too, because services and Glance widgets
+        // commonly resolve strings from applicationContext on API 26–32.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            val appResources = context.applicationContext.resources
+            val configuration = Configuration(appResources.configuration)
+            configuration.setLocales(LocaleList.forLanguageTags(locales.toLanguageTags()))
+            @Suppress("DEPRECATION")
+            appResources.updateConfiguration(configuration, appResources.displayMetrics)
+        }
     }
 }
 

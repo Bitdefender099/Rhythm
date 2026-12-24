@@ -145,6 +145,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import chromahub.rhythm.app.ui.theme.RhythmTheme
 import chromahub.rhythm.app.util.HapticUtils
 import chromahub.rhythm.app.util.HapticType
@@ -669,7 +670,7 @@ fun SettingsScreen(
         if (showVisualizationDialog) {
             AlertDialog(
                 onDismissRequest = { showVisualizationDialog = false },
-                title = { Text("Visualization season") },
+                title = { Text(stringResource(R.string.season_visualization_title)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SeasonVisualizationMode.entries.forEach { mode ->
@@ -687,7 +688,7 @@ fun SettingsScreen(
                     }
                 },
                 confirmButton = {
-                    Button(onClick = { showVisualizationDialog = false }) { Text("Close") }
+                    Button(onClick = { showVisualizationDialog = false }) { Text(stringResource(R.string.ui_close)) }
                 }
             )
         }
