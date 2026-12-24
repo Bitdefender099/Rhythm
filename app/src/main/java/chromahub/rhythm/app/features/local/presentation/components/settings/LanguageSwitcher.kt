@@ -9,10 +9,7 @@ import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
 import chromahub.rhythm.app.ui.theme.ActiveItemShape
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 
-import android.app.LocaleManager
 import android.content.Context
-import android.os.Build
-import android.os.LocaleList
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -87,16 +84,14 @@ object LanguageHelper {
     )
     
     fun getCurrentLanguage(context: Context): String {
-        val locale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val localeManager = context.getSystemService(Context.LOCALE_SERVICE) as? LocaleManager
-            localeManager?.applicationLocales?.get(0) ?: Locale.getDefault()
+        // AppCompat is the single source of truth across Android versions.
+        // It delegates to LocaleManager on Android 13+ and restores persisted
+        // application locales on older versions via autoStoreLocales metadata.
+        val locales = AppCompatDelegate.getApplicationLocales()
+        val locale = if (locales.isEmpty) {
+            context.resources.configuration.locales[0] ?: Locale.getDefault()
         } else {
-            val locales = AppCompatDelegate.getApplicationLocales()
-            if (locales.isEmpty) {
-                Locale.getDefault()
-            } else {
-                locales.get(0) ?: Locale.getDefault()
-            }
+            locales.get(0) ?: Locale.getDefault()
         }
 
         return LocaleResolutionPolicy.resolveBestMatchingLanguageCode(
@@ -104,16 +99,13 @@ object LanguageHelper {
             supportedCodes = supportedLanguages.map { it.code }
         )
     }
-    
+
     fun setLanguage(context: Context, languageCode: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val localeManager = context.getSystemService(Context.LOCALE_SERVICE) as? LocaleManager
-            localeManager?.applicationLocales = LocaleList.forLanguageTags(languageCode)
-        } else {
-            val locale = Locale.forLanguageTag(languageCode)
-            val localeList = LocaleListCompat.create(locale)
-            AppCompatDelegate.setApplicationLocales(localeList)
-        }
+        // AppCompat applies the locale to all AppCompat activities immediately
+        // and persists it across process death and app restarts.
+        AppCompatDelegate.setApplicationLocales(
+            LocaleListCompat.forLanguageTags(languageCode)
+        )
     }
 }
 
