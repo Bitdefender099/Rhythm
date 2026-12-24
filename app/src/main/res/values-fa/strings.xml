@@ -40,4 +40,14 @@
     <string name="settings_crossfade_desc">انتقال نرم بین آهنگ‌ها</string>
     <string name="settings_gapless_playback">پخش بدون فاصله</string>
     <string name="settings_gapless_playback_desc">تعویض آهنگ بدون سکوت</string>
+<string name="home">خانه</string>
+    <string name="library">کتابخانه</string>
+    <string name="search">جست‌وجو</string>
+    <string name="unknown_artist">هنرمند ناشناس</string>
+    <string name="play_pause">پخش / مکث</string>
+    <string name="settings_language">زبان برنامه</string>
+    <string name="settings_language_desc">زبان نمایش بخش‌های برنامه را انتخاب کنید</string>
+    <string name="languageswitcher_select_language">انتخاب زبان</string>
+    <string name="cd_search">جست‌وجو</string>
+    <string name="streaming_selected">انتخاب‌شده</string>
 </resources>
