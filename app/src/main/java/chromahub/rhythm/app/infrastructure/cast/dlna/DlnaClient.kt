@@ -229,7 +229,7 @@ object DlnaClient {
                 }
             }
         }
-        val candidate = DlnaAdaptiveLearning.chooseCandidate(rendererKey, adaptiveCandidates)
+        val candidate = DlnaAdaptiveLearning.chooseCandidate(rendererKey, adaptiveCandidates, modelKey)
             ?: DlnaAdaptiveLearning.Candidate(
                 profile?.pcmProtocolInfo ?: "http-get:*:$mimeType:*", 48_000,
                 DlnaAdaptiveLearning.CLOSE_DELIMITED

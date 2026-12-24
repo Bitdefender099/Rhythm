@@ -579,6 +579,22 @@ object DlnaPcmStreamServer {
                     )
                     return
                 }
+                // Some renderers issue overlapping probe GETs after playback has begun. Do not
+                // replace a healthy PLAYING FIFO/socket with a short-lived probe connection.
+                val establishedStreamActive = synchronized(this) {
+                    clientStreaming.get() && DlnaAdaptiveLearning.isPlayingStreamEstablished
+                }
+                if (establishedStreamActive) {
+                    output.write(
+                        "HTTP/1.1 409 Conflict\r\nRetry-After: 1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+                            .toByteArray(Charsets.US_ASCII)
+                    )
+                    output.flush()
+                    DlnaDiagnosticLog.record(
+                        "PCM HTTP probe GET ignored; established PLAYING FIFO retained; client=${connection.inetAddress.hostAddress}"
+                    )
+                    return
+                }
                 val previousState = synchronized(this) {
                     val oldClient = activeStreamClient
                     val oldPipe = activeFifoBridge

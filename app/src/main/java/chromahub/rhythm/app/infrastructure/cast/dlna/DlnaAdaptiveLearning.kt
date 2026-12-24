@@ -42,13 +42,19 @@ internal object DlnaAdaptiveLearning {
     private val handler=Handler(Looper.getMainLooper())
     @Volatile private var appContext:Context?=null
     @Volatile private var active:Attempt?=null
+    @Volatile private var lastAttemptEstablished = false
+    @Volatile private var establishedPlayingStream = false
     private var timeout:Runnable?=null
+
+    /** True only after a successful live PCM attempt has reached AVTransport PLAYING. */
+    val isPlayingStreamEstablished: Boolean
+        get() = establishedPlayingStream
     private val forcedFallbacks = mutableMapOf<String, Candidate>()
     private var lastWatchdogRecoveryAtMs = 0L
 
     fun initialize(context:Context) { appContext=context.applicationContext }
 
-    @Synchronized fun chooseCandidate(renderer:String, candidates:List<Candidate>):Candidate? {
+    @Synchronized fun chooseCandidate(renderer:String, candidates:List<Candidate>, model: String = ""):Candidate? {
         if(candidates.isEmpty()) return null
         forcedFallbacks.remove(renderer)?.let { forced ->
             if (forced in candidates) {
@@ -57,7 +63,17 @@ internal object DlnaAdaptiveLearning {
             }
         }
         val prefs=appContext?.getSharedPreferences(PREFS,Context.MODE_PRIVATE) ?: return candidates.first()
-        val ranked=candidates.mapIndexed { i,c -> Triple(c,stats(prefs,renderer,c),i) }
+        val sonyPrefersChunkedAfterSilentFailure = modelIsSony(model) &&
+            candidates.any { it.transferMethod == CHUNKED } &&
+            candidates.any { it.transferMethod == CLOSE_DELIMITED &&
+                stats(prefs, renderer, it).silent > 0 }
+        val orderedCandidates = if (sonyPrefersChunkedAfterSilentFailure) {
+            candidates.sortedBy { if (it.transferMethod == CHUNKED) 0 else 1 }
+        } else candidates
+        if (sonyPrefersChunkedAfterSilentFailure) {
+            DlnaDiagnosticLog.record("Sony BDV adaptive transport: prior silent failure on close-delimited; preferring http-chunked WAV")
+        }
+        val ranked=orderedCandidates.mapIndexed { i,c -> Triple(c,stats(prefs,renderer,c),i) }
         val first=ranked.first()
         val proven=ranked.filter { it.second.successes>0 &&
             it.second.successes>it.second.failures+it.second.stalls+it.second.disconnects+it.second.silent }
@@ -80,6 +96,8 @@ internal object DlnaAdaptiveLearning {
     }
 
     @Synchronized fun beginPlayAttempt(renderer:String,model:String,candidate:Candidate):CompletableDeferred<String> {
+        lastAttemptEstablished = false
+        establishedPlayingStream = false
         val previous = active
         cancelLocked()
         if (previous != null) {
@@ -137,8 +155,16 @@ internal object DlnaAdaptiveLearning {
     }
 
     @Synchronized fun onTransportStateObserved(state:String): Boolean {
-        val a=active ?: return false
-        a.state=state.trim().uppercase()
+        val normalizedState = state.trim().uppercase()
+        val a=active
+        if (a == null) {
+            if (lastAttemptEstablished && normalizedState == "PLAYING") {
+                establishedPlayingStream = true
+                DlnaDiagnosticLog.record("Adaptive evidence: established stream later reached PLAYING")
+            }
+            return false
+        }
+        a.state=normalizedState
         if (a.state in setOf("STOPPED", "NO_MEDIA_PRESENT") && !a.get &&
             SystemClock.elapsedRealtime() - a.start >= STOPPED_WITHOUT_GET_GRACE_MS) {
             finish(
@@ -215,6 +241,10 @@ internal object DlnaAdaptiveLearning {
     }
     @Synchronized private fun finish(outcome:String,reason:String) {
         val a=active ?: return
+        if (outcome == "stream_established") {
+            lastAttemptEstablished = true
+            if (a.state == "PLAYING") establishedPlayingStream = true
+        }
         cancelLocked()
         persist(a.renderer,a.model,a.candidate,outcome,reason)
         a.completion.complete(outcome)
@@ -243,6 +273,11 @@ internal object DlnaAdaptiveLearning {
         prefs.edit().putString(key,value.toString())
             .putString("model."+sha256(model),modelIndex.toString()).apply()
     }
+    private fun modelIsSony(model: String): Boolean {
+        val fingerprint = model.lowercase()
+        return "sony" in fingerprint || Regex("\\bb[dv]v\\b").containsMatchIn(fingerprint)
+    }
+
     private fun stats(prefs:android.content.SharedPreferences,renderer:String,c:Candidate):Stats {
         val j=runCatching{JSONObject(prefs.getString("profile."+renderer+"."+c.id,"{}").orEmpty())}
             .getOrDefault(JSONObject())
