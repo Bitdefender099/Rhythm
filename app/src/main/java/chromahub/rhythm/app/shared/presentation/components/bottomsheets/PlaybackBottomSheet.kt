@@ -11,6 +11,9 @@ import chromahub.rhythm.app.shared.presentation.components.icons.MaterialSymbolI
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.util.Log
+import android.view.ContextThemeWrapper
 import android.media.AudioManager
 import android.net.wifi.WifiManager
 import androidx.compose.animation.AnimatedVisibility
@@ -102,6 +105,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.fragment.app.FragmentActivity
 import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaMetadata
@@ -1647,6 +1651,23 @@ private fun QualitySelectionBottomSheet(
     }
 }
 
+/**
+ * Resolves the FragmentActivity that owns an Android view even when Compose or
+ * a theme wrapper supplies a ContextWrapper. MediaRouteButton requires this
+ * activity when its click listener opens the Cast route chooser.
+ */
+private fun Context.findFragmentActivity(): FragmentActivity? {
+    var current: Context? = this
+    repeat(32) {
+        val candidate = current ?: return null
+        if (candidate is FragmentActivity) return candidate
+        val next = (candidate as? ContextWrapper)?.baseContext ?: return null
+        if (next === candidate) return null
+        current = next
+    }
+    return null
+}
+
 @Composable
 private fun DlnaOutputCard(context: Context, currentSong: Song?) {
     val scope = rememberCoroutineScope()
@@ -1699,9 +1720,39 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                     AndroidView(
                         modifier = Modifier.size(48.dp),
                         factory = { viewContext ->
-                            MediaRouteButton(viewContext).also { button ->
-                                runCatching { CastButtonFactory.setUpMediaRouteButton(viewContext, button) }
-                                    .onFailure { castAvailable = false }
+                            // MediaRouteButton resolves its host Activity when clicked.
+                            // Give it a theme wrapper whose base is the real FragmentActivity,
+                            // rather than the arbitrary Context supplied by AndroidView.
+                            val hostActivity = viewContext.findFragmentActivity()
+                            val buttonContext = hostActivity?.let {
+                                ContextThemeWrapper(it, viewContext.theme)
+                            } ?: viewContext
+                            object : MediaRouteButton(buttonContext) {
+                                override fun performClick(): Boolean {
+                                    if (buttonContext.findFragmentActivity() == null) {
+                                        Log.w("RhythmCast", "Ignoring Cast click: no FragmentActivity in ContextWrapper chain")
+                                        return false
+                                    }
+                                    return try {
+                                        super.performClick()
+                                    } catch (error: IllegalStateException) {
+                                        Log.w("RhythmCast", "Cast chooser could not be opened for this Activity", error)
+                                        false
+                                    }
+                                }
+                            }.also { button ->
+                                if (hostActivity == null) {
+                                    button.isEnabled = false
+                                    castAvailable = false
+                                    status = "Google Cast requires an active FragmentActivity"
+                                } else {
+                                    runCatching {
+                                        CastButtonFactory.setUpMediaRouteButton(buttonContext, button)
+                                    }.onFailure {
+                                        castAvailable = false
+                                        status = it.message ?: "Google Cast is unavailable"
+                                    }
+                                }
                             }
                         }
                     )
