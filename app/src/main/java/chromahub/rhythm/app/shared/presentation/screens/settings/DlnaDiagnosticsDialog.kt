@@ -6,7 +6,6 @@ package chromahub.rhythm.app.shared.presentation.screens.settings
 
 import android.content.Context
 import android.content.res.Configuration
-import android.net.wifi.WifiManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,6 +21,8 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,13 +38,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaClient
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaDiagnosticLog
-import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
-import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaRenderer
-import kotlinx.coroutines.Dispatchers
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaOutputRepository
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
@@ -54,27 +51,27 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
     val englishContext = remember(context, englishConfiguration) { context.createConfigurationContext(englishConfiguration) }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
-    var devices by remember { mutableStateOf<List<DlnaRenderer>>(emptyList()) }
+    val devices by DlnaOutputRepository.devices.collectAsState()
+    val connectedRenderer by DlnaOutputRepository.connectedRenderer.collectAsState()
+    val isDiscovering by DlnaOutputRepository.isDiscovering.collectAsState()
     var selectedUdn by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Search for DLNA devices to get started.") }
-    var streaming by remember { mutableStateOf(DlnaPcmStreamServer.isActive) }
-    val selected = devices.firstOrNull { it.udn == selectedUdn }
+    var status by remember { mutableStateOf("Discovered devices are shared with the in-player output picker.") }
+    val streaming = connectedRenderer != null
+    val selected = connectedRenderer ?: devices.firstOrNull { it.udn == selectedUdn }
+
+    LaunchedEffect(devices, connectedRenderer) {
+        selectedUdn = connectedRenderer?.udn
+            ?: selectedUdn?.takeIf { id -> devices.any { it.udn == id } }
+            ?: devices.firstOrNull()?.udn
+    }
 
     fun scan() {
         scope.launch {
             busy = true
             status = "Searching for devices..."
-            var lock: WifiManager.MulticastLock? = null
             try {
-                val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-                lock = wifi?.createMulticastLock("Rhythm-DLNA-discovery")?.apply {
-                    setReferenceCounted(false)
-                    acquire()
-                }
-                val found = DlnaClient.discover(context)
-                devices = found
-                selectedUdn = found.firstOrNull()?.udn
+                val found = DlnaOutputRepository.discover(context)
                 status = if (found.isEmpty()) {
                     "No devices found. Make sure the phone and receiver are on the same Wi-Fi network."
                 } else {
@@ -82,9 +79,8 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
                 }
             } catch (error: Exception) {
                 status = "Discovery error: ${error.message ?: error.javaClass.simpleName}"
-                DlnaDiagnosticLog.record("UI discovery failed", error)
+                DlnaDiagnosticLog.record("Settings DLNA discovery failed", error)
             } finally {
-                runCatching { if (lock?.isHeld == true) lock?.release() }
                 busy = false
             }
         }
@@ -95,15 +91,11 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
         scope.launch {
             busy = true
             try {
-                val url = withContext(Dispatchers.IO) { DlnaPcmStreamServer.start(context) }
-                DlnaClient.play(renderer, url, "Rhythm DSP Stream", "audio/wav")
-                streaming = true
+                DlnaOutputRepository.connect(context, renderer, "Rhythm DSP Stream")
                 status = "Playback command sent to ${renderer.friendlyName}. Continue playing music in Rhythm."
             } catch (error: Exception) {
-                DlnaPcmStreamServer.stop()
-                streaming = false
                 status = "Could not start stream: ${error.message ?: error.javaClass.simpleName}"
-                DlnaDiagnosticLog.record("UI start stream failed", error)
+                DlnaDiagnosticLog.record("Settings DLNA start stream failed", error)
             } finally {
                 busy = false
             }
@@ -111,17 +103,14 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
     }
 
     fun stopStream() {
-        val renderer = selected
         scope.launch {
             busy = true
             try {
-                if (renderer != null) runCatching { DlnaClient.stop(renderer) }
-                DlnaPcmStreamServer.stop()
-                streaming = false
+                DlnaOutputRepository.disconnect()
                 status = "Stream stopped."
             } catch (error: Exception) {
                 status = "Error while stopping: ${error.message ?: error.javaClass.simpleName}"
-                DlnaDiagnosticLog.record("UI stop stream failed", error)
+                DlnaDiagnosticLog.record("Settings DLNA stop stream failed", error)
             } finally {
                 busy = false
             }
@@ -135,8 +124,9 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(status)
+                if (devices.isEmpty() && isDiscovering) Text("Searching for DLNA devices…")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = ::scan, enabled = !busy) { Text("Scan for devices") }
+                    Button(onClick = ::scan, enabled = !busy && !isDiscovering) { Text("Scan for devices") }
                     OutlinedButton(
                         onClick = { clipboard.setText(AnnotatedString(DlnaDiagnosticLog.snapshot())) },
                         enabled = DlnaDiagnosticLog.snapshot().isNotBlank()

@@ -13,6 +13,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import net.mm2d.upnp.ControlPoint
 import net.mm2d.upnp.ControlPointFactory
 import net.mm2d.upnp.Device
@@ -67,8 +68,8 @@ object DlnaClient {
             context?.let { DlnaAdaptiveLearning.initialize(it) }
             DlnaDiagnosticLog.record("mmupnp SSDP discovery started; search=ssdp:all; timeout=${timeoutMs}ms")
             val point = getControlPoint()
-            point.clearDeviceList()
-            endpointByUdn.clear()
+            // Keep existing UPnP services alive while refreshing the device list. Clearing
+            // this map during a live stream invalidates the selected renderer's AVTransport.
             point.search(null)
             delay(timeoutMs.toLong())
 
@@ -107,7 +108,15 @@ object DlnaClient {
                     device.modelNumber?.takeIf(String::isNotBlank)
                 ).joinToString(" / ")
                 val liveSink = try {
-                    connectionManager?.let { manager -> queryProtocolInfo(manager) }
+                    withTimeoutOrNull(2_000) {
+                        connectionManager?.let { manager -> queryProtocolInfo(manager) }
+                    }.also { result ->
+                        if (connectionManager != null && result == null) {
+                            DlnaDiagnosticLog.record("GetProtocolInfo timed out for ${device.friendlyName}; using cached profile")
+                        }
+                    }
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
                 } catch (error: Exception) {
                     DlnaDiagnosticLog.record(
                         "mmupnp GetProtocolInfo unavailable for ${device.friendlyName}",

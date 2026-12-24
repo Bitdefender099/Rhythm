@@ -15,7 +15,6 @@ import android.content.ContextWrapper
 import android.util.Log
 import android.view.ContextThemeWrapper
 import android.media.AudioManager
-import android.net.wifi.WifiManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -123,10 +122,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import chromahub.rhythm.app.R
 import chromahub.rhythm.app.infrastructure.cast.CastOutputManager
-import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaClient
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaDiagnosticLog
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaOutputRepository
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
-import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaRenderer
 import chromahub.rhythm.app.shared.data.model.PlaybackLocation
 import chromahub.rhythm.app.shared.data.model.AppSettings
 import chromahub.rhythm.app.shared.data.model.Song
@@ -1684,13 +1682,16 @@ private fun Context.findFragmentActivity(): FragmentActivity? {
 @Composable
 private fun DlnaOutputCard(context: Context, currentSong: Song?) {
     val scope = rememberCoroutineScope()
-    var renderers by remember { mutableStateOf<List<DlnaRenderer>>(emptyList()) }
-    var selectedRenderer by remember { mutableStateOf<DlnaRenderer?>(null) }
+    val renderers by DlnaOutputRepository.devices.collectAsState()
+    val connectedRenderer by DlnaOutputRepository.connectedRenderer.collectAsState()
+    val isDiscovering by DlnaOutputRepository.isDiscovering.collectAsState()
+    var selectedUdn by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var streaming by remember { mutableStateOf(DlnaPcmStreamServer.isActive) }
     var status by remember { mutableStateOf("") }
     val castSession by CastOutputManager.session.collectAsState()
     var castAvailable by remember { mutableStateOf(true) }
+    val selectedRenderer = connectedRenderer ?: renderers.firstOrNull { it.udn == selectedUdn }
+    val streaming = connectedRenderer != null || (castSession != null && DlnaPcmStreamServer.isActive)
 
     LaunchedEffect(context) {
         runCatching { CastOutputManager.initialize(context) }
@@ -1698,11 +1699,18 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                 castAvailable = false
                 status = it.message ?: "Google Cast is unavailable"
             }
-    }
-    LaunchedEffect(castSession) {
-        if (castSession == null && selectedRenderer == null && streaming) {
-            streaming = false
+        if (DlnaOutputRepository.devices.value.isEmpty() && !DlnaOutputRepository.isDiscovering.value) {
+            runCatching { DlnaOutputRepository.discover(context) }
+                .onFailure { error ->
+                    status = error.message ?: "Device search failed"
+                    DlnaDiagnosticLog.record("In-player initial DLNA discovery failed", error)
+                }
         }
+    }
+    LaunchedEffect(connectedRenderer, renderers) {
+        selectedUdn = connectedRenderer?.udn
+            ?: selectedUdn?.takeIf { id -> renderers.any { it.udn == id } }
+            ?: renderers.firstOrNull()?.udn
     }
 
     Card(
@@ -1723,9 +1731,7 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                     Text("Network audio", style = MaterialTheme.typography.titleMedium)
                     Text("DLNA / Google Cast • processed Rhythm audio", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (streaming) {
-                    AssistChip(onClick = {}, label = { Text("Streaming") })
-                }
+                if (streaming) AssistChip(onClick = {}, label = { Text("Streaming") })
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1733,22 +1739,15 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                     AndroidView(
                         modifier = Modifier.size(48.dp),
                         factory = { viewContext ->
-                            // MediaRouteButton resolves its host Activity when clicked.
-                            // Give it a theme wrapper whose base is the real FragmentActivity,
-                            // rather than the arbitrary Context supplied by AndroidView.
                             val hostActivity = viewContext.findFragmentActivity()
-                            val buttonContext = hostActivity?.let {
-                                ContextThemeWrapper(it, viewContext.theme)
-                            } ?: viewContext
+                            val buttonContext = hostActivity?.let { ContextThemeWrapper(it, viewContext.theme) } ?: viewContext
                             object : MediaRouteButton(buttonContext) {
                                 override fun performClick(): Boolean {
                                     if (buttonContext.findFragmentActivity() == null) {
                                         Log.w("RhythmCast", "Ignoring Cast click: no FragmentActivity in ContextWrapper chain")
                                         return false
                                     }
-                                    return try {
-                                        super.performClick()
-                                    } catch (error: IllegalStateException) {
+                                    return try { super.performClick() } catch (error: IllegalStateException) {
                                         Log.w("RhythmCast", "Cast chooser could not be opened for this Activity", error)
                                         false
                                     }
@@ -1759,36 +1758,29 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                                     castAvailable = false
                                     status = "Google Cast requires an active FragmentActivity"
                                 } else {
-                                    runCatching {
-                                        CastButtonFactory.setUpMediaRouteButton(buttonContext, button)
-                                    }.onFailure {
-                                        castAvailable = false
-                                        status = it.message ?: "Google Cast is unavailable"
-                                    }
+                                    runCatching { CastButtonFactory.setUpMediaRouteButton(buttonContext, button) }
+                                        .onFailure {
+                                            castAvailable = false
+                                            status = it.message ?: "Google Cast is unavailable"
+                                        }
                                 }
                             }
                         }
                     )
                 }
                 FilledTonalButton(
-                    enabled = !busy,
+                    enabled = !busy && !isDiscovering,
                     onClick = {
                         scope.launch {
                             busy = true
                             status = "Searching for DLNA devices…"
-                            val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-                            val lock = wifi?.createMulticastLock("Rhythm-DLNA-SSDP")?.apply {
-                                setReferenceCounted(false)
-                                acquire()
-                            }
                             try {
-                                renderers = DlnaClient.discover()
-                                status = if (renderers.isEmpty()) "No DLNA devices found" else "Select a device"
+                                val found = DlnaOutputRepository.discover(context)
+                                status = if (found.isEmpty()) "No DLNA devices found" else "${found.size} devices found"
                             } catch (error: Throwable) {
                                 status = error.message ?: "Device search failed"
-                                DlnaDiagnosticLog.record("Renderer discovery failed", error)
+                                DlnaDiagnosticLog.record("In-player renderer discovery failed", error)
                             } finally {
-                                runCatching { lock?.let { if (it.isHeld) it.release() } }
                                 busy = false
                             }
                         }
@@ -1796,22 +1788,27 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                 ) {
                     Icon(imageVector = MaterialSymbolIcon("search"), contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (busy) "Searching…" else "Find devices")
+                    Text(if (busy || isDiscovering) "Searching…" else "Rescan")
                 }
                 if (streaming) {
                     Button(
                         onClick = {
                             scope.launch {
                                 busy = true
-                                selectedRenderer?.let { renderer ->
-                                    runCatching { DlnaClient.stop(renderer) }
+                                try {
+                                    if (connectedRenderer != null) {
+                                        DlnaOutputRepository.disconnect()
+                                    } else {
+                                        runCatching { castSession?.remoteMediaClient?.stop() }
+                                        CastOutputManager.markOutputStopped()
+                                        withContext(Dispatchers.IO) { DlnaPcmStreamServer.stop() }
+                                    }
+                                    status = "Disconnected"
+                                } catch (error: Throwable) {
+                                    status = error.message ?: "Could not stop output"
+                                } finally {
+                                    busy = false
                                 }
-                                runCatching { castSession?.remoteMediaClient?.stop() }
-                                CastOutputManager.markOutputStopped()
-                                withContext(Dispatchers.IO) { DlnaPcmStreamServer.stop() }
-                                streaming = false
-                                status = "Disconnected"
-                                busy = false
                             }
                         },
                         enabled = !busy
@@ -1820,7 +1817,7 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
             }
 
             castSession?.let { session ->
-                if (!streaming) {
+                if (connectedRenderer == null && !streaming) {
                     FilledTonalButton(
                         enabled = !busy,
                         onClick = {
@@ -1840,9 +1837,7 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                                         .build()
                                     session.remoteMediaClient?.load(media, true)
                                         ?: throw IllegalStateException("Cast media session is unavailable")
-                                    selectedRenderer = null
                                     CastOutputManager.markOutputStarted()
-                                    streaming = true
                                     status = "Casting processed Rhythm audio"
                                 } catch (error: Throwable) {
                                     CastOutputManager.markOutputStopped()
@@ -1859,7 +1854,7 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                         Spacer(Modifier.width(8.dp))
                         Text("Play on " + (session.castDevice?.friendlyName ?: "Cast device"))
                     }
-                } else {
+                } else if (connectedRenderer == null) {
                     Text("Streaming to " + (session.castDevice?.friendlyName ?: "Cast device"), style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -1885,42 +1880,47 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(renderer.friendlyName, style = MaterialTheme.typography.bodyLarge)
-                            Text("DLNA renderer", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                if (connectedRenderer?.udn == renderer.udn) "Connected DLNA renderer" else "DLNA renderer",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Button(
-                            enabled = !busy && !streaming,
+                            enabled = !busy && connectedRenderer == null,
                             onClick = {
                                 scope.launch {
                                     busy = true
-                                    selectedRenderer = renderer
+                                    selectedUdn = renderer.udn
                                     status = "Connecting to ${renderer.friendlyName}…"
                                     try {
-                                        val uri = withContext(Dispatchers.IO) { DlnaPcmStreamServer.start(context) }
-                                        DlnaClient.play(
+                                        DlnaOutputRepository.connect(
+                                            context = context,
                                             renderer = renderer,
-                                            mediaUrl = uri,
                                             title = currentSong?.title ?: "Rhythm Live Output",
-                                            mimeType = "audio/wav",
                                             artist = currentSong?.artist.orEmpty(),
                                             album = currentSong?.album.orEmpty(),
                                             trackNumber = currentSong?.trackNumber
                                         )
-                                        streaming = true
                                         status = "Play command sent to ${renderer.friendlyName}; waiting for audio stream…"
                                     } catch (error: Throwable) {
-                                        withContext(Dispatchers.IO) { DlnaPcmStreamServer.stop() }
                                         status = error.message ?: "Could not start playback"
-                                        DlnaDiagnosticLog.record("DLNA output start failed", error)
+                                        DlnaDiagnosticLog.record("In-player DLNA output start failed", error)
                                     } finally {
                                         busy = false
                                     }
                                 }
                             }
-                        ) { Text(if (isSelected && streaming) "Connected" else "Play here") }
+                        ) { Text(if (connectedRenderer?.udn == renderer.udn) "Connected" else "Play here") }
                     }
                 }
             }
 
+            if (renderers.isEmpty() && (busy || isDiscovering)) {
+                Text("Searching for DLNA devices…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (renderers.isEmpty()) {
+                Text("No discovered DLNA devices. Tap Rescan to search again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (status.isNotBlank()) {
                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
