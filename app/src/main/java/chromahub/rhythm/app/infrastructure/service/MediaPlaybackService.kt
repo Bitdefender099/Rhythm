@@ -534,6 +534,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         const val ACTION_SKIP_NEXT = "chromahub.rhythm.app.action.SKIP_NEXT"
         const val ACTION_SKIP_PREVIOUS = "chromahub.rhythm.app.action.SKIP_PREVIOUS"
         const val ACTION_TOGGLE_FAVORITE = "chromahub.rhythm.app.action.TOGGLE_FAVORITE"
+        const val ACTION_DISLIKE_SKIP = "chromahub.rhythm.app.action.DISLIKE_SKIP"
         const val ACTION_TOGGLE_SHUFFLE = "chromahub.rhythm.app.action.TOGGLE_SHUFFLE"
         const val ACTION_TOGGLE_REPEAT = "chromahub.rhythm.app.action.TOGGLE_REPEAT"
         
@@ -2038,14 +2039,15 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         scheduleCustomLayoutUpdate(60)
     }
 
-    /** Lock-screen dislike is metadata-only: it never queues deletion or opens a MediaStore request. */
+    /** Dislike queues the current track for later deletion and advances without confirmation. */
     private fun setCurrentTrackDisliked(shouldDislike: Boolean) {
         val currentItem = player.currentMediaItem ?: return
         val mediaId = currentItem.mediaId.takeIf { it.isNotBlank() } ?: return
         if (shouldDislike) {
             val song = convertMediaItemToSong(currentItem) ?: return
             if (isCurrentSongFavorite()) toggleCurrentSongFavorite()
-            dislikeDeleteRepository.markDisliked(song, queueForDelete = false)
+            dislikeDeleteRepository.markDisliked(song, queueForDelete = true)
+            player.seekToNext()
         } else if (isCurrentSongDisliked()) {
             dislikeDeleteRepository.restoreToLibrary(mediaId)
         }
@@ -2543,6 +2545,10 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                     }
                 }
             }
+            ACTION_DISLIKE_SKIP -> {
+                Log.d(TAG, "Widget dislike-and-skip action")
+                setCurrentTrackDisliked(true)
+            }
             ACTION_TOGGLE_FAVORITE -> {
                 Log.d(TAG, "Widget toggle favorite action")
                 toggleCurrentSongFavorite()
@@ -2631,7 +2637,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         if (::player.isInitialized && !player.isPlaying) {
             when (intent?.action) {
                 ACTION_PLAY_PAUSE, ACTION_SKIP_NEXT, ACTION_SKIP_PREVIOUS,
-                ACTION_TOGGLE_FAVORITE, ACTION_TOGGLE_SHUFFLE, ACTION_TOGGLE_REPEAT -> {
+                ACTION_TOGGLE_FAVORITE, ACTION_DISLIKE_SKIP, ACTION_TOGGLE_SHUFFLE, ACTION_TOGGLE_REPEAT -> {
                     try {
                         startForegroundWithNotification(
                             getString(chromahub.rhythm.app.R.string.service_rhythm_music),
