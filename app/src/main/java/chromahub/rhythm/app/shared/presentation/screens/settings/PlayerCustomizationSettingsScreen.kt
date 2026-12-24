@@ -918,7 +918,8 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                     steps = 39,
                     valueRange = 0f..40f
                 )
-                Slider(
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(
                     state = radiusSliderState,
                     onValueChange = { tempRadius = it.roundToInt() },
                     onValueChangeFinished = {
@@ -930,6 +931,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                         activeTrackColor = MaterialTheme.colorScheme.primary
                     )
                 )
+}
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -998,7 +1000,8 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                     steps = 39,
                     valueRange = 0.0f..1.0f
                 )
-                Slider(
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(
                     state = intensitySliderState,
                     onValueChange = { tempIntensity = it },
                     onValueChangeFinished = {
@@ -1010,6 +1013,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                         activeTrackColor = MaterialTheme.colorScheme.primary
                     )
                 )
+}
 
                 Row(
                     modifier = Modifier
