@@ -7,7 +7,7 @@ package chromahub.rhythm.app.shared.presentation.components.player
 /** Deterministic, allocation-light state integration for seasonal environmental effects. */
 internal object SeasonParticlePhysics {
     data class Bands(val bass: Float = 0f, val mid: Float = 0f, val treble: Float = 0f) {
-        fun bounded() = Bands(bass.coerceIn(0f, 1f), mid.coerceIn(0f, 1f), treble.coerceIn(0f, 1f))
+        fun bounded() = Bands(safe(bass), safe(mid), safe(treble))
     }
 
     data class State(
@@ -37,6 +37,8 @@ internal object SeasonParticlePhysics {
             gust = gust
         )
     }
+
+    private fun safe(value: Float): Float = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
 
     private fun approach(current: Float, target: Float, amount: Float): Float =
         current + (target - current) * amount.coerceIn(0f, 1f)

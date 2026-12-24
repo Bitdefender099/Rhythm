@@ -108,7 +108,7 @@ fun SeasonParticleOverlay(
             val seconds = elapsed / 1_000_000_000.0
             val target = if (amplitudeProvider == null) {
                 // Low-cost idle envelope; real playback energy can be supplied by the visualizer StateFlow.
-                (0.12f + 0.025f * sin(seconds * 1.7)).coerceIn(0f, 1f)
+                (0.12 + 0.025 * sin(seconds * 1.7)).toFloat().coerceIn(0f, 1f)
             } else latestEnergy
             val smoothing = (1f - kotlin.math.exp(-dtNanos / 360_000_000f)).coerceIn(0f, 1f)
             energy += (target - energy) * smoothing
@@ -144,6 +144,7 @@ fun SeasonParticleOverlay(
     }
 }
 
+@Composable
 private fun rememberSeasonPaths() = remember {
     val leaf = Path().apply {
         moveTo(0f, -0.5f)
