@@ -5097,6 +5097,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         extras.putString(QueueTimelinePolicy.EXTRA_ORIGINAL_TITLE, song.title)
         extras.putString(QueueTimelinePolicy.EXTRA_ORIGINAL_ARTIST, song.artist)
         extras.putString(QueueTimelinePolicy.EXTRA_ORIGINAL_ALBUM, song.album)
+        extras.putString(QueueTimelinePolicy.EXTRA_ORIGINAL_GENRE, song.genre)
         return extras
     }
 
@@ -7064,6 +7065,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     
     fun dislikeSong(song: Song, queueForDelete: Boolean) {
+        appSettings.smartEqLearning.recordSignal(
+            chromahub.rhythm.app.infrastructure.audio.peq.SmartEqTrackContext(song.id, song.title, song.artist, song.genre, ""),
+            liked = false
+        )
         viewModelScope.launch(Dispatchers.IO) {
             dislikeDeleteRepository.markDisliked(song, queueForDelete)
             withContext(Dispatchers.Main.immediate) {
@@ -7242,6 +7247,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
             savePlaylists(immediate = true)
         } else {
+            appSettings.smartEqLearning.recordSignal(
+                chromahub.rhythm.app.infrastructure.audio.peq.SmartEqTrackContext(song.id, song.title, song.artist, song.genre, ""),
+                liked = true
+            )
             Log.d(TAG, "Adding song to favorites: ${song.title}")
             currentFavorites.add(songId)
             
@@ -10680,6 +10689,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     
     fun selectEqualizerDspMode(mode: chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode) {
+        appSettings.presetsPrefs.setSmartEqDualApplyEnabled(false)
+        appSettings.presetsPrefs.setSmartEqActiveMatchKey(null)
+        appSettings.presetsPrefs.setSmartEqRestoreSnapshotJson("")
         appSettings.presetsPrefs.setEqualizerDspMode(mode.storedValue)
         appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(true)
         if (mode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64) {
@@ -10702,6 +10714,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         )
         appSettings.setEqualizerPreset("Custom")
         appSettings.setEqualizerBandLevels(gainsDb.take(64).map { it.coerceIn(-15f, 15f) }.joinToString(","))
+        recordSmartEqTuning(gainsDb)
     }
 
     /**
@@ -10731,6 +10744,115 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         appSettings.presetsPrefs.setParametricEqJson(
             chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(clean)
         )
+        val curve = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.map {
+            chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.responseDb(clean, it).toFloat()
+        }
+        recordSmartEqTuning(curve)
+    }
+
+    private fun recordSmartEqTuning(bands: List<Float>) {
+        val item = mediaController?.currentMediaItem ?: return
+        val fullCurve = if (bands.size == chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.BAND_COUNT) {
+            bands
+        } else {
+            chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.legacyTenBandTo64(bands)
+        }
+        val track = chromahub.rhythm.app.infrastructure.audio.peq.SmartEqTrackContext.fromMediaItem(item)
+        appSettings.smartEqLearning.recordTuning(track, fullCurve)
+        appSettings.saveMySmartEqualizerProfile(fullCurve)
+    }
+
+    fun setSmartEqAutoSwitchEnabled(enabled: Boolean) {
+        appSettings.presetsPrefs.setSmartEqAutoSwitchEnabled(enabled)
+        if (!enabled) appSettings.presetsPrefs.setSmartEqActiveMatchKey(null)
+    }
+
+    fun applyGuidedSmartTuning(
+        bassCharacter: Float,
+        cymbals: Float,
+        air: Float,
+        vocalClarity: Float
+    ) {
+        val clean = listOf(bassCharacter, cymbals, air, vocalClarity).map { it.coerceIn(-1f, 1f) }
+        val baseSettings = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(
+            appSettings.presetsPrefs.graphicEq64Json.value
+        )
+        val base = baseSettings?.let { settings ->
+            chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.map { hz ->
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.responseDb(settings, hz).toFloat()
+            }
+        } ?: run {
+            val savedBands = appSettings.equalizerBandLevels.value.split(",").mapNotNull { it.toFloatOrNull() }
+            if (savedBands.size == chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.BAND_COUNT) {
+                savedBands
+            } else {
+                chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.legacyTenBandTo64(savedBands)
+            }
+        }
+        fun shape(frequency: Double, center: Double, width: Double): Double {
+            val x = kotlin.math.ln(frequency / center) / width
+            return kotlin.math.exp(-0.5 * x * x)
+        }
+        val curve = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.mapIndexed { index, frequency ->
+            val bass = if (clean[0] < 0f) -clean[0] * 4.0 * shape(frequency, 72.0, 0.38)
+                else clean[0] * 4.0 * shape(frequency, 115.0, 1.15)
+            val cymbal = clean[1] * 3.5 * shape(frequency, 7_200.0, 0.48)
+            val breath = clean[2] * 3.5 * shape(frequency, 14_000.0, 0.55)
+            val vocal = clean[3] * (3.8 * shape(frequency, 2_400.0, 0.58) - 2.0 * shape(frequency, 360.0, 0.62))
+            (base[index] + bass + cymbal + breath + vocal).toFloat().coerceIn(-15f, 15f)
+        }
+        val graphic = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings(
+            filters = curve.mapIndexed { index, gain ->
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(
+                    frequencyHz = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ[index],
+                    gainDb = gain.toDouble(),
+                    q = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.BAND_Q
+                )
+            },
+            sourceName = "My Smart Profile"
+        ).sanitized()
+        val track = mediaController?.currentMediaItem?.let {
+            chromahub.rhythm.app.infrastructure.audio.peq.SmartEqTrackContext.fromMediaItem(it)
+        }
+        if (track != null) appSettings.smartEqLearning.recordTuning(track, curve)
+        val profile = chromahub.rhythm.app.infrastructure.audio.peq.SmartEqLearnedProfile(
+            key = track?.scopes()?.firstOrNull()?.second ?: "guided:manual",
+            scope = "guided",
+            name = "My Smart Profile",
+            bandsDb = curve,
+            likes = 0,
+            skips = 0,
+            tuningSessions = 1,
+            confidence = 1f
+        )
+        if (!appSettings.presetsPrefs.smartEqDualApplyEnabled.value &&
+            appSettings.presetsPrefs.smartEqRestoreSnapshotJson.value.isBlank()
+        ) {
+            val snapshot = chromahub.rhythm.app.infrastructure.audio.peq.SmartEqRestoreSnapshot(
+                parametricJson = appSettings.presetsPrefs.parametricEqJson.value,
+                graphicJson = appSettings.presetsPrefs.graphicEq64Json.value,
+                bandLevels = appSettings.equalizerBandLevels.value,
+                preset = appSettings.equalizerPreset.value,
+                autoEqProfile = appSettings.autoEQProfile.value,
+                dspMode = appSettings.presetsPrefs.equalizerDspMode.value,
+                doublePrecisionEnabled = appSettings.presetsPrefs.doublePrecisionPeqEnabled.value,
+                equalizerEnabled = appSettings.equalizerEnabled.value
+            )
+            appSettings.presetsPrefs.setSmartEqRestoreSnapshotJson(GsonUtils.gson.toJson(snapshot))
+        }
+        appSettings.presetsPrefs.setGraphicEq64Json(
+            chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(graphic)
+        )
+        appSettings.presetsPrefs.setParametricEqJson(
+            chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(profile.toParametricSettings())
+        )
+        appSettings.presetsPrefs.setEqualizerDspMode("PARAMETRIC")
+        appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(true)
+        appSettings.presetsPrefs.setSmartEqDualApplyEnabled(true)
+        appSettings.presetsPrefs.setSmartEqActiveMatchKey(profile.scope)
+        appSettings.saveMySmartEqualizerProfile(curve)
+        appSettings.setEqualizerPreset("My Smart Profile")
+        appSettings.setEqualizerBandLevels(listOf(0, 5, 10, 16, 22, 28, 35, 42, 49, 56).joinToString(",") { curve[it].toString() })
     }
 
     fun setEqualizerEnabled(enabled: Boolean) {
@@ -10802,6 +10924,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             )
             appSettings.presetsPrefs.setGraphicEq64Json(
                 chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(peq)
+            )
+            recordSmartEqTuning(
+                if (currentLevels.size == 64) currentLevels else
+                    chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.legacyTenBandTo64(currentLevels)
             )
         }
         

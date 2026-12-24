@@ -49,6 +49,12 @@ import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
 import chromahub.rhythm.app.infrastructure.audio.usb.UsbBitPerfectPolicy
 import chromahub.rhythm.app.infrastructure.audio.usb.UsbMixerCandidate
 import chromahub.rhythm.app.shared.data.model.AppSettings
+import chromahub.rhythm.app.infrastructure.audio.peq.SmartEqTrackContext
+import chromahub.rhythm.app.infrastructure.audio.peq.SmartEqRestoreSnapshot
+import chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings
+import chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter
+import chromahub.rhythm.app.infrastructure.audio.peq.PeqFilterType
+import chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64
 import chromahub.rhythm.app.shared.data.model.Song
 import chromahub.rhythm.app.shared.data.repository.DislikeDeleteRepository
 import chromahub.rhythm.app.infrastructure.service.player.RhythmPlayerEngine
@@ -118,6 +124,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     @Volatile
     private var rhythmGuardTrackedMediaId: String? = null
     private var lastFavoriteState: Boolean? = null
+    private var lastSmartEqContext: SmartEqTrackContext? = null
+    private var lastExplicitSmartEqNegativeMediaId: String? = null
     private var lastDislikedState: Boolean? = null
     private var lastPlayingState: Boolean? = null
     private var lastMediaId: String? = null
@@ -1497,6 +1505,12 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             }
         }
 
+        serviceScope.launch {
+            appSettings.presetsPrefs.smartEqAutoSwitchEnabled.drop(1).collect { enabled ->
+                if (!enabled) restoreSmartEqBaseProfile()
+            }
+        }
+
         // Collect widget lyrics settings reactively
         serviceScope.launch {
             kotlinx.coroutines.flow.combine(
@@ -2029,10 +2043,15 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
     }
     
     private fun setCurrentTrackLiked(shouldLike: Boolean) {
-        val mediaId = player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() } ?: return
+        val currentItem = player.currentMediaItem ?: return
+        val mediaId = currentItem.mediaId.takeIf { it.isNotBlank() } ?: return
         if (shouldLike) {
             if (isCurrentSongDisliked()) dislikeDeleteRepository.restoreToLibrary(mediaId)
-            if (!isCurrentSongFavorite()) toggleCurrentSongFavorite()
+            if (!isCurrentSongFavorite()) {
+                toggleCurrentSongFavorite()
+            } else {
+                appSettings.smartEqLearning.recordSignal(SmartEqTrackContext.fromMediaItem(currentItem), liked = true)
+            }
         } else if (isCurrentSongFavorite()) {
             toggleCurrentSongFavorite()
         }
@@ -2044,6 +2063,8 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         val currentItem = player.currentMediaItem ?: return
         val mediaId = currentItem.mediaId.takeIf { it.isNotBlank() } ?: return
         if (shouldDislike) {
+            appSettings.smartEqLearning.recordSignal(SmartEqTrackContext.fromMediaItem(currentItem), liked = false)
+            lastExplicitSmartEqNegativeMediaId = mediaId
             val song = convertMediaItemToSong(currentItem) ?: return
             if (isCurrentSongFavorite()) toggleCurrentSongFavorite()
             dislikeDeleteRepository.markDisliked(song, queueForDelete = true)
@@ -2081,6 +2102,13 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 val isAdding = !currentFavorites.contains(songId)
 
                 if (isAdding) {
+                    val likedSong = currentMediaItem?.let(::convertMediaItemToSong)
+                    if (likedSong != null) {
+                        appSettings.smartEqLearning.recordSignal(
+                            SmartEqTrackContext(likedSong.id, likedSong.title, likedSong.artist, likedSong.genre, ""),
+                            liked = true
+                        )
+                    }
                     currentFavorites.add(songId)
                     Log.d(TAG, "Added song to favorites via widget/notification: $songId")
                 } else {
@@ -3546,6 +3574,23 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
     
     private fun handleActiveTrackChanged(mediaItem: MediaItem?, reason: Int) {
         val transitionMediaId = mediaItem?.mediaId
+        val previousSmartContext = lastSmartEqContext
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && previousSmartContext != null) {
+            if (previousSmartContext.trackId != lastExplicitSmartEqNegativeMediaId &&
+                previousSmartContext.trackId !in dislikeDeleteRepository.dislikedIds.value
+            ) {
+                appSettings.smartEqLearning.recordSignal(previousSmartContext, liked = false)
+            }
+            lastExplicitSmartEqNegativeMediaId = null
+        }
+        val smartContext = mediaItem?.let(SmartEqTrackContext::fromMediaItem)
+        if (smartContext != null) {
+            appSettings.smartEqLearning.recordTrackStarted(smartContext)
+            lastSmartEqContext = smartContext
+            if (appSettings.presetsPrefs.smartEqAutoSwitchEnabled.value) {
+                applyLearnedSmartEq(smartContext)
+            }
+        }
 
         rhythmGuardInFlightElapsedMs = 0L
         rhythmGuardTrackedMediaId = transitionMediaId
@@ -3608,6 +3653,76 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         lastHandledPlayerTransitionMediaId = transitionMediaId
     }
 
+    private fun applyLearnedSmartEq(context: SmartEqTrackContext) {
+        val learned = appSettings.smartEqLearning.resolve(context)
+        if (learned == null) {
+            restoreSmartEqBaseProfile()
+            return
+        }
+        if (!appSettings.presetsPrefs.smartEqDualApplyEnabled.value &&
+            appSettings.presetsPrefs.smartEqRestoreSnapshotJson.value.isBlank()
+        ) {
+            val snapshot = SmartEqRestoreSnapshot(
+                parametricJson = appSettings.presetsPrefs.parametricEqJson.value,
+                graphicJson = appSettings.presetsPrefs.graphicEq64Json.value,
+                bandLevels = appSettings.equalizerBandLevels.value,
+                preset = appSettings.equalizerPreset.value,
+                autoEqProfile = appSettings.autoEQProfile.value,
+                dspMode = appSettings.presetsPrefs.equalizerDspMode.value,
+                doublePrecisionEnabled = appSettings.presetsPrefs.doublePrecisionPeqEnabled.value,
+                equalizerEnabled = appSettings.equalizerEnabled.value
+            )
+            appSettings.presetsPrefs.setSmartEqRestoreSnapshotJson(GsonUtils.gson.toJson(snapshot))
+        }
+        val graphic = PeqSettings(
+            filters = GraphicEq64.CENTER_FREQUENCIES_HZ.mapIndexed { index, frequency ->
+                PeqFilter(
+                    type = PeqFilterType.PEAKING,
+                    frequencyHz = frequency,
+                    gainDb = learned.bandsDb[index].toDouble(),
+                    q = GraphicEq64.BAND_Q
+                )
+            },
+            sourceName = "My Smart Profile"
+        ).sanitized()
+        val parametric = learned.toParametricSettings()
+        appSettings.presetsPrefs.setGraphicEq64Json(PeqSettings.toJson(graphic))
+        appSettings.presetsPrefs.setParametricEqJson(PeqSettings.toJson(parametric))
+        appSettings.presetsPrefs.setEqualizerDspMode("PARAMETRIC")
+        appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(true)
+        appSettings.presetsPrefs.setSmartEqDualApplyEnabled(true)
+        appSettings.presetsPrefs.setSmartEqActiveMatchKey(learned.scope)
+        appSettings.saveMySmartEqualizerProfile(learned.bandsDb)
+        appSettings.setEqualizerPreset("My Smart Profile")
+        val previewBands = listOf(0, 5, 10, 16, 22, 28, 35, 42, 49, 56).map { learned.bandsDb[it] }
+        appSettings.setEqualizerBandLevels(previewBands.joinToString(","))
+        Log.i(TAG, "Smart EQ matched " + learned.key + " (confidence=" + learned.confidence + "); dual PEQ+64-band Graphic EQ prepared")
+    }
+
+    private fun restoreSmartEqBaseProfile() {
+        val snapshotJson = appSettings.presetsPrefs.smartEqRestoreSnapshotJson.value
+        if (snapshotJson.isBlank()) {
+            appSettings.presetsPrefs.setSmartEqDualApplyEnabled(false)
+            appSettings.presetsPrefs.setSmartEqActiveMatchKey(null)
+            return
+        }
+        val snapshot = runCatching {
+            GsonUtils.gson.fromJson(snapshotJson, SmartEqRestoreSnapshot::class.java)
+        }.getOrNull() ?: return
+        appSettings.presetsPrefs.setParametricEqJson(snapshot.parametricJson)
+        appSettings.presetsPrefs.setGraphicEq64Json(snapshot.graphicJson)
+        appSettings.presetsPrefs.setEqualizerDspMode(snapshot.dspMode)
+        appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(snapshot.doublePrecisionEnabled)
+        appSettings.setEqualizerPreset(snapshot.preset)
+        appSettings.setEqualizerBandLevels(snapshot.bandLevels)
+        appSettings.setAutoEQProfile(snapshot.autoEqProfile)
+        appSettings.setEqualizerEnabled(snapshot.equalizerEnabled)
+        appSettings.presetsPrefs.setSmartEqDualApplyEnabled(false)
+        appSettings.presetsPrefs.setSmartEqActiveMatchKey(null)
+        appSettings.presetsPrefs.setSmartEqRestoreSnapshotJson("")
+        Log.i(TAG, "Restored manual EQ after leaving learned profile")
+    }
+
     private fun isPlaybackActiveForBroadcast(targetPlayer: Player = player): Boolean {
         return targetPlayer.isPlaying ||
             (targetPlayer.playWhenReady &&
@@ -3646,7 +3761,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                     ?: 0L,
                 trackNumber = 0,
                 year = 0,
-                genre = "",
+                genre = extras?.getString(QueueTimelinePolicy.EXTRA_ORIGINAL_GENRE).orEmpty(),
                 albumId = "",
                 albumArtist = mediaItem.mediaMetadata.albumArtist?.toString()
             )
@@ -4314,9 +4429,26 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         val peq = target ?: return
         val bitPerfect = appSettings.audioRoutingMode.value == "app"
         val useDoublePeq = appSettings.presetsPrefs.doublePrecisionPeqEnabled.value
+        if (!appSettings.presetsPrefs.smartEqAutoSwitchEnabled.value &&
+            appSettings.presetsPrefs.smartEqDualApplyEnabled.value
+        ) {
+            restoreSmartEqBaseProfile()
+        }
         val dspMode = chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.fromStored(
             appSettings.presetsPrefs.equalizerDspMode.value
         )
+        if (appSettings.presetsPrefs.smartEqDualApplyEnabled.value) {
+            val parametric = PeqSettings.fromJson(appSettings.presetsPrefs.parametricEqJson.value) ?: PeqSettings()
+            val graphic = PeqSettings.fromJson(appSettings.presetsPrefs.graphicEq64Json.value) ?: PeqSettings()
+            peq.updateSettings(parametric)
+            peq.updateGraphicSettings(graphic)
+            val dualEnabled = appSettings.equalizerEnabled.value && !bitPerfect && useDoublePeq &&
+                (!parametric.isFlat || !graphic.isFlat)
+            peq.setEnabled(dualEnabled)
+            return
+        } else {
+            peq.updateGraphicSettings(PeqSettings())
+        }
         val activeJson = when (dspMode) {
             chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64 ->
                 appSettings.presetsPrefs.graphicEq64Json.value

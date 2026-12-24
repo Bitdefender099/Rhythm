@@ -21,6 +21,8 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import chromahub.rhythm.app.util.GsonUtils
 import chromahub.rhythm.app.util.ArtistSeparator
+import chromahub.rhythm.app.infrastructure.audio.peq.SmartEqLearningStore
+import chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64
 import chromahub.rhythm.app.util.StoragePathUtils
 import chromahub.rhythm.app.worker.BackupWorker
 import chromahub.rhythm.app.worker.RhythmPulseNotificationWorker
@@ -712,6 +714,7 @@ class AppSettings private constructor(context: Context) {
     val rhythmGuardPrefs by lazy { chromahub.rhythm.app.shared.data.model.settings.RhythmGuardPreferencesStore(prefs) }
     val diagnosticsPrefs by lazy { chromahub.rhythm.app.shared.data.model.settings.DiagnosticsPreferencesStore(prefs) }
     val presetsPrefs by lazy { chromahub.rhythm.app.shared.data.model.settings.PresetsPreferencesStore(prefs) }
+    val smartEqLearning by lazy { SmartEqLearningStore(prefs) }
 
     private val _pendingTopLevelRoute = MutableStateFlow<String?>(null)
     val pendingTopLevelRoute: StateFlow<String?> = _pendingTopLevelRoute.asStateFlow()
@@ -3348,6 +3351,17 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     fun setMonoAudioEnabled(enable: Boolean) {
         prefs.edit { putBoolean(KEY_MONO_AUDIO_ENABLED, enable) }
         _monoAudioEnabled.value = enable
+    }
+
+    fun saveMySmartEqualizerProfile(bands: List<Float>) {
+        val normalized = if (bands.size == GraphicEq64.BAND_COUNT) bands else GraphicEq64.legacyTenBandTo64(bands)
+        saveCustomEqualizerPreset(
+            CustomEqualizerPreset(
+                id = "my-smart-profile",
+                name = "My Smart Profile",
+                bands = normalized.take(GraphicEq64.BAND_COUNT)
+            )
+        )
     }
 
     fun saveCustomEqualizerPreset(preset: CustomEqualizerPreset) {

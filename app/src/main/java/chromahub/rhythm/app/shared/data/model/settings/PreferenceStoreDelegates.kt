@@ -232,6 +232,10 @@ class PresetsPreferencesStore(prefs: SharedPreferences) : PreferenceStoreBase(pr
     private val _deviceAutoEqMapJson = StringPref("device_autoeq_map_json", "{}")
     private val _peqBassGainDb = FloatPref("peq_bass_gain_db", 0f)
     private val _peqTiltDbPerOctave = FloatPref("peq_tilt_db_per_octave", 0f)
+    private val _smartEqAutoSwitchEnabled = BooleanPref("smart_eq_auto_switch_enabled", true)
+    private val _smartEqDualApplyEnabled = BooleanPref("smart_eq_dual_apply_enabled", false)
+    private val _smartEqActiveMatchKey = NullableStringPref("smart_eq_active_match_key")
+    private val _smartEqRestoreSnapshotJson = StringPref("smart_eq_restore_snapshot_json", "")
 
     val parametricEqJson = _parametricEqJson.state
     val graphicEq64Json = _graphicEq64Json.state
@@ -243,6 +247,10 @@ class PresetsPreferencesStore(prefs: SharedPreferences) : PreferenceStoreBase(pr
     val deviceAutoEqMapJson = _deviceAutoEqMapJson.state
     val peqBassGainDb = _peqBassGainDb.state
     val peqTiltDbPerOctave = _peqTiltDbPerOctave.state
+    val smartEqAutoSwitchEnabled = _smartEqAutoSwitchEnabled.state
+    val smartEqDualApplyEnabled = _smartEqDualApplyEnabled.state
+    val smartEqActiveMatchKey = _smartEqActiveMatchKey.state
+    val smartEqRestoreSnapshotJson = _smartEqRestoreSnapshotJson.state
 
     fun setParametricEqJson(json: String) = _parametricEqJson.set(json)
     fun setGraphicEq64Json(json: String) = _graphicEq64Json.set(json)
@@ -256,4 +264,8 @@ class PresetsPreferencesStore(prefs: SharedPreferences) : PreferenceStoreBase(pr
     fun setDeviceAutoEqMapJson(json: String) = _deviceAutoEqMapJson.set(json)
     fun setPeqBassGainDb(gainDb: Float) = _peqBassGainDb.set(gainDb.coerceIn(-12f, 12f))
     fun setPeqTiltDbPerOctave(tilt: Float) = _peqTiltDbPerOctave.set(tilt.coerceIn(-4f, 4f))
+    fun setSmartEqAutoSwitchEnabled(enabled: Boolean) = _smartEqAutoSwitchEnabled.set(enabled)
+    fun setSmartEqDualApplyEnabled(enabled: Boolean) = _smartEqDualApplyEnabled.set(enabled)
+    fun setSmartEqActiveMatchKey(key: String?) = _smartEqActiveMatchKey.set(key)
+    fun setSmartEqRestoreSnapshotJson(json: String) = _smartEqRestoreSnapshotJson.set(json)
 }

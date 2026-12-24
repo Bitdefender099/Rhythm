@@ -3539,4 +3539,14 @@
     <string name="search_index_rhythm_themes_blend_desc">Choose Full Palette or Tint Existing color blending</string>
     <string name="search_index_rhythm_themes_effects_title">Theme Visual Effects</string>
     <string name="search_index_rhythm_themes_effects_desc">Toggle ambient animations and reactive visual effects</string>
+    <string name="smart_eq_title">Smart EQ</string>
+    <string name="smart_eq_auto_switch">Automatically match EQ to each track</string>
+    <string name="smart_eq_waiting">Learning your listening and tuning preferences</string>
+    <string name="smart_eq_active">Matched profile: %1$s · PEQ + 64-band Graphic EQ</string>
+    <string name="smart_eq_tuning_title">Tune it in plain language</string>
+    <string name="smart_eq_bass">Bass character: punchy ↔ sustained</string>
+    <string name="smart_eq_cymbals">Cymbals and hi-hats: less ↔ more</string>
+    <string name="smart_eq_air">Breath and air: less ↔ more</string>
+    <string name="smart_eq_vocals">Vocal clarity: softer ↔ clearer</string>
+    <string name="smart_eq_apply">Apply guided tuning</string>
 </resources>

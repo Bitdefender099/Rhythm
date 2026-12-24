@@ -634,6 +634,12 @@ fun EqualizerScreen(
     val activePeqSettings = remember(parametricEqJson) {
         chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(parametricEqJson)
     }
+    val smartEqAutoSwitch by appSettings.presetsPrefs.smartEqAutoSwitchEnabled.collectAsState()
+    val smartEqActiveMatch by appSettings.presetsPrefs.smartEqActiveMatchKey.collectAsState()
+    var smartBassCharacter by rememberSaveable { mutableStateOf(0f) }
+    var smartCymbals by rememberSaveable { mutableStateOf(0f) }
+    var smartAir by rememberSaveable { mutableStateOf(0f) }
+    var smartVocalClarity by rememberSaveable { mutableStateOf(0f) }
 
     val importApoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -851,6 +857,61 @@ fun EqualizerScreen(
                         },
                         enabled = !isOffloadEnforced && !isBitPerfectActive
                     )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (isTablet) 28.dp else 24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.28f)),
+                shape = ActiveItemShape
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.smart_eq_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = if (smartEqActiveMatch != null) {
+                                    stringResource(R.string.smart_eq_active, smartEqActiveMatch.orEmpty())
+                                } else {
+                                    stringResource(R.string.smart_eq_waiting)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TunerAnimatedSwitch(
+                            checked = smartEqAutoSwitch,
+                            onCheckedChange = viewModel::setSmartEqAutoSwitchEnabled
+                        )
+                    }
+                    Text(stringResource(R.string.smart_eq_tuning_title), style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.smart_eq_bass), style = MaterialTheme.typography.bodySmall)
+                    Slider(value = smartBassCharacter, onValueChange = { smartBassCharacter = it }, valueRange = -1f..1f)
+                    Text(stringResource(R.string.smart_eq_cymbals), style = MaterialTheme.typography.bodySmall)
+                    Slider(value = smartCymbals, onValueChange = { smartCymbals = it }, valueRange = -1f..1f)
+                    Text(stringResource(R.string.smart_eq_air), style = MaterialTheme.typography.bodySmall)
+                    Slider(value = smartAir, onValueChange = { smartAir = it }, valueRange = -1f..1f)
+                    Text(stringResource(R.string.smart_eq_vocals), style = MaterialTheme.typography.bodySmall)
+                    Slider(value = smartVocalClarity, onValueChange = { smartVocalClarity = it }, valueRange = -1f..1f)
+                    Button(
+                        onClick = {
+                            viewModel.applyGuidedSmartTuning(
+                                smartBassCharacter,
+                                smartCymbals,
+                                smartAir,
+                                smartVocalClarity
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isOffloadEnforced && !isBitPerfectActive
+                    ) {
+                        Text(stringResource(R.string.smart_eq_apply))
+                    }
                 }
             }
         }

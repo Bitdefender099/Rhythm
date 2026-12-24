@@ -22,6 +22,7 @@ internal object QueueTimelinePolicy {
     const val EXTRA_ORIGINAL_TITLE = "chromahub.rhythm.app.extra.original_title"
     const val EXTRA_ORIGINAL_ARTIST = "chromahub.rhythm.app.extra.original_artist"
     const val EXTRA_ORIGINAL_ALBUM = "chromahub.rhythm.app.extra.original_album"
+    const val EXTRA_ORIGINAL_GENRE = "chromahub.rhythm.app.extra.original_genre"
 
     private const val ARG_EXPECTED_MEDIA_ID = "expected_media_id"
     private const val ARG_TITLE = "title"

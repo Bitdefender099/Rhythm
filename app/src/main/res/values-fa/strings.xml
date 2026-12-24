@@ -313,4 +313,14 @@
     <string name="viper_section_compressor">فشرده‌ساز</string>
     <string name="viper_section_output_volume_pan">بلندی صدا و توازن کانال‌ها</string>
     <string name="viper_section_peak_protection">محافظت از قلهٔ صدا</string>
+    <string name="smart_eq_title">اکولایزر هوشمند</string>
+    <string name="smart_eq_auto_switch">تطبیق خودکار اکولایزر با هر آهنگ</string>
+    <string name="smart_eq_waiting">در حال یادگیری سلیقه شنیداری و تنظیمات شما</string>
+    <string name="smart_eq_active">پروفایل فعال: %1$s · اکولایزر پارامتریک و گرافیکی ۶۴ باند</string>
+    <string name="smart_eq_tuning_title">تنظیم با زبان ساده</string>
+    <string name="smart_eq_bass">شخصیت بیس: ضربه‌ای ↔ کشیده</string>
+    <string name="smart_eq_cymbals">سنج و های‌هت: کمتر ↔ بیشتر</string>
+    <string name="smart_eq_air">نفس و شفافیت فرکانس بالا: کمتر ↔ بیشتر</string>
+    <string name="smart_eq_vocals">وضوح صدا: ملایم‌تر ↔ شفاف‌تر</string>
+    <string name="smart_eq_apply">اعمال تنظیمات پیشنهادی</string>
 </resources>
