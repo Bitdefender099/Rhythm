@@ -795,4 +795,7 @@
     <string name="about_replay_tour">نمایش دوبارهٔ راهنمای آغازین</string>
     <string name="about_replay_tour_desc">هر زمان برای پیکربندی دوبارهٔ ترجیحات، راهنمای گام‌به‌گام را ببینید</string>
     <string name="aboutscreen_support_development">حمایت از توسعه</string>
+    <string name="app_name">Rhythm</string>
+    <string name="settings_category_native_capabilities_title">قابلیت‌های دستگاه</string>
+    <string name="settings_category_external_capabilities_title">موتور صدا و رمزگشاها</string>
 </resources>
