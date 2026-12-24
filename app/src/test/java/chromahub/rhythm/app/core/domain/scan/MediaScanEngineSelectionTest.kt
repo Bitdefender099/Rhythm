@@ -4,6 +4,7 @@
  */
 package chromahub.rhythm.app.core.domain.scan
 
+import android.provider.MediaStore
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,12 +14,12 @@ class MediaScanEngineSelectionTest {
         assertTrue(selection.contains("audio/%"))
         assertTrue(selection.contains("is_music = 1"))
         assertTrue(selection.contains("_display_name LIKE '%.mp3'"))
-        assertTrue(selection.contains("DISPLAY_NAME LIKE '%.flac'"))
+        assertTrue(selection.contains("${MediaStore.MediaColumns.DISPLAY_NAME} LIKE '%.flac'"))
     }
 
     @Test fun minimumDurationRemainsAnAdditionalConstraint() {
         val selection = MediaScanEngine.mediaScanSelection(30_000L)
         assertTrue(selection.contains("duration >= 30000"))
-        assertTrue(selection.contains("DISPLAY_NAME LIKE '%.m4a'"))
+        assertTrue(selection.contains("${MediaStore.MediaColumns.DISPLAY_NAME} LIKE '%.m4a'"))
     }
 }
