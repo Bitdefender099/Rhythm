@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -30,10 +31,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.lifecycleScope
 import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
@@ -739,7 +742,8 @@ fun ExternalPlaybackBottomSheet(
                                 )
                             } else {
                                 val seekSliderState = rememberSyncedSliderState(value = displayedProgress)
-                                Slider(
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(
                                     state = seekSliderState,
                                     onValueChange = { newProgress ->
                                         isScrubbing = true
@@ -771,6 +775,7 @@ fun ExternalPlaybackBottomSheet(
                                         inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
                                     )
                                 )
+}
                             }
                             
                             Spacer(modifier = Modifier.height(4.dp))
