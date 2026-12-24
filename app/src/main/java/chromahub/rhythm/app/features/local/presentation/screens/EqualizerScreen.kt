@@ -1099,7 +1099,7 @@ fun EqualizerScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = androidx.compose.foundation.horizontalScroll(Modifier.fillMaxWidth(), rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChip(
@@ -1717,7 +1717,7 @@ private fun ManualPreampControls(
                 Text(stringResource(R.string.equalizer_manual_preamp_headroom), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(stringResource(R.string.equalizer_preamp_only_enabled), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Text(stringResource(R.string.equalizer_preamp_value, String.format(Locale.ROOT, "%+.1f", value)), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) } // style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Text(stringResource(R.string.equalizer_preamp_value, String.format(Locale.ROOT, "%+.1f", value)), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold ) }
             Spacer(Modifier.width(8.dp))
             TunerAnimatedSwitch(checked = preampEnabled, onCheckedChange = onEnabledChange, enabled = canEdit)
         }
