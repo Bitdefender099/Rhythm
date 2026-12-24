@@ -959,7 +959,7 @@ class RhythmMusicWidget : GlanceAppWidget() {
         val useStacked = size.height > size.width * 1.1f
         // On the big layouts the favorite always sits below the controls as a
         // wide button (it moves out of the header entirely).
-        val showWideFavorite = data.showFavoriteButton
+        val showWideFavorite = true
         // Vertical room the wide favorite needs under the controls: the button
         // itself is fixed 44dp plus the scaled gap before it.
         val favRoom = if (showWideFavorite) (10 * scale).dp + 44.dp else 0.dp
