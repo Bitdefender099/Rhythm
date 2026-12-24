@@ -43,6 +43,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.material3.*
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -640,6 +641,7 @@ fun EqualizerScreen(
     var smartCymbals by rememberSaveable { mutableStateOf(0f) }
     var smartAir by rememberSaveable { mutableStateOf(0f) }
     var smartVocalClarity by rememberSaveable { mutableStateOf(0f) }
+    var isGuidedTuningExpanded by rememberSaveable { mutableStateOf(false) }
 
     val importApoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -860,60 +862,6 @@ fun EqualizerScreen(
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (isTablet) 28.dp else 24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.28f)),
-                shape = ActiveItemShape
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.smart_eq_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(
-                                text = if (smartEqActiveMatch != null) {
-                                    stringResource(R.string.smart_eq_active, smartEqActiveMatch.orEmpty())
-                                } else {
-                                    stringResource(R.string.smart_eq_waiting)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        TunerAnimatedSwitch(
-                            checked = smartEqAutoSwitch,
-                            onCheckedChange = viewModel::setSmartEqAutoSwitchEnabled
-                        )
-                    }
-                    Text(stringResource(R.string.smart_eq_tuning_title), style = MaterialTheme.typography.labelLarge)
-                    Text(stringResource(R.string.smart_eq_bass), style = MaterialTheme.typography.bodySmall)
-                    Slider(value = smartBassCharacter, onValueChange = { smartBassCharacter = it }, valueRange = -1f..1f)
-                    Text(stringResource(R.string.smart_eq_cymbals), style = MaterialTheme.typography.bodySmall)
-                    Slider(value = smartCymbals, onValueChange = { smartCymbals = it }, valueRange = -1f..1f)
-                    Text(stringResource(R.string.smart_eq_air), style = MaterialTheme.typography.bodySmall)
-                    Slider(value = smartAir, onValueChange = { smartAir = it }, valueRange = -1f..1f)
-                    Text(stringResource(R.string.smart_eq_vocals), style = MaterialTheme.typography.bodySmall)
-                    Slider(value = smartVocalClarity, onValueChange = { smartVocalClarity = it }, valueRange = -1f..1f)
-                    Button(
-                        onClick = {
-                            viewModel.applyGuidedSmartTuning(
-                                smartBassCharacter,
-                                smartCymbals,
-                                smartAir,
-                                smartVocalClarity
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isOffloadEnforced && !isBitPerfectActive
-                    ) {
-                        Text(stringResource(R.string.smart_eq_apply))
-                    }
-                }
-            }
         }
     ) { modifier ->
         val lazyListState = rememberSaveable(
@@ -1157,12 +1105,12 @@ fun EqualizerScreen(
                     FilterChip(
                         selected = dspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64,
                         onClick = { viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64) },
-                        label = { Text("64-band Graphic") }
+                        label = { Text(stringResource(R.string.equalizer_graphic_mode)) }
                     )
                     FilterChip(
                         selected = dspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC,
                         onClick = { viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC) },
-                        label = { Text("Parametric EQ") }
+                        label = { Text(stringResource(R.string.equalizer_parametric_mode)) }
                     )
                 }
 
@@ -1203,12 +1151,12 @@ fun EqualizerScreen(
                 ) {
                     Column {
                         Text(
-                            text = "64-band precision equalizer",
+                            text = stringResource(R.string.equalizer_graphic_precision_title),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "20 Hz – 20 kHz · logarithmic · Double precision",
+                            text = stringResource(R.string.equalizer_graphic_spectrum_summary),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1221,7 +1169,7 @@ fun EqualizerScreen(
                             displayedPreamp = 0f
                             publishGraphicEq(flat, 0f)
                         }
-                    ) { Text("Reset flat") }
+                    ) { Text(stringResource(R.string.equalizer_graphic_reset_flat)) }
                 }
 
                 Surface(
@@ -1253,7 +1201,7 @@ fun EqualizerScreen(
                 ) {
                     Column(Modifier.padding(vertical = 12.dp)) {
                         Text(
-                            "64 logarithmic bands",
+                            stringResource(R.string.equalizer_graphic_band_count),
                             modifier = Modifier.padding(horizontal = 14.dp),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
@@ -1269,51 +1217,26 @@ fun EqualizerScreen(
                                     frequency >= 1000.0 -> String.format(Locale.ROOT, "%.1fk", frequency / 1000.0)
                                     else -> String.format(Locale.ROOT, "%.0f", frequency)
                                 }
-                                Column(
-                                    modifier = Modifier.width(42.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = String.format(Locale.ROOT, "%+.1f", displayedGains[index]),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1
-                                    )
-                                    Box(
-                                        modifier = Modifier.width(48.dp).height(184.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-Slider(
-                                            value = displayedGains[index],
-                                            onValueChange = { value ->
-                                                val next = displayedGains.toMutableList()
-                                                next[index] = (kotlin.math.round(value * 10f) / 10f).coerceIn(-15f, 15f)
-                                                displayedGains = next
-                                                publishGraphicEq(next)
-                                            },
-                                            valueRange = -15f..15f,
-                                            enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
-                                            modifier = Modifier
-                                                .requiredSize(width = 176.dp, height = 48.dp)
-                                                .graphicsLayer { rotationZ = -90f }
-                                        )
-}
+                                val sliderState = rememberSliderState(value = displayedGains[index], valueRange = -15f..15f)
+                                sliderState.onValueChange = { value ->
+                                    val normalized = (kotlin.math.round(value * 10f) / 10f).coerceIn(-15f, 15f)
+                                    sliderState.value = normalized
+                                    val next = displayedGains.toMutableList()
+                                    next[index] = normalized
+                                    displayedGains = next
+                                    publishGraphicEq(next)
+                                }
+                                SideEffect {
+                                    val externalValue = displayedGains[index]
+                                    if (sliderState.value != externalValue) sliderState.value = externalValue
+                                }
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(text = String.format(Locale.ROOT, "%+.1f", displayedGains[index]), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                                        VerticalSlider(state = sliderState, topToBottom = false, enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled, modifier = Modifier.width(48.dp).height(176.dp))
+                                        Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                                        Text(text = if (frequency >= 1000.0) "kHz" else "Hz", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                     }
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1
-                                    )
-                                    Text(
-                                        text = if (frequency >= 1000.0) "kHz" else "Hz",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
                                 }
                             }
                         }
@@ -1330,7 +1253,7 @@ Slider(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Parametric filter editor", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.equalizer_parametric_editor_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             ManualPreampControls(
                                 value = peqDraft.preampDb.toFloat(),
                                 preampEnabled = peqDraft.preampEnabled,
@@ -1347,7 +1270,7 @@ Slider(
                                 }
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Filters: ${peqDraft.filters.size}/64", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                                Text(stringResource(R.string.equalizer_parametric_filter_count, peqDraft.filters.size), modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
                                 TextButton(
                                     enabled = peqDraft.filters.size < 64 && !isOffloadEnforced && !isBitPerfectActive,
                                     onClick = {
@@ -1371,10 +1294,10 @@ Slider(
                                         )
                                         peqDraft = updated
                                     }
-                                ) { Text("Add band") }
+                                ) { Text(stringResource(R.string.equalizer_add_band)) }
                             }
                             Column(
-                                modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 peqDraft.filters.forEachIndexed { index, filter ->
@@ -1386,7 +1309,7 @@ Slider(
                                     ) {
                                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text("Filter ${index + 1}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                                                Text(stringResource(R.string.equalizer_filter_index, index + 1), modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
                                                 PeqFilterTypePicker(
                                                     selected = filter.type,
                                                     enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
@@ -1406,11 +1329,11 @@ Slider(
                                                         peqDraft = updated
                                                         viewModel.saveParametricEqSettings(updated)
                                                     }
-                                                ) { Text("Remove") }
+                                                ) { Text(stringResource(R.string.equalizer_remove_filter)) }
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 NumericPeqField(
-                                                    label = "Frequency Hz",
+                                                    label = stringResource(R.string.equalizer_frequency_hz),
                                                     value = filter.frequencyHz,
                                                     enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
                                                     clamp = chromahub.rhythm.app.infrastructure.audio.peq.PeqNumericInput::frequencyHz,
@@ -1421,7 +1344,7 @@ Slider(
                                                     }
                                                 )
                                                 NumericPeqField(
-                                                    label = "Gain dB",
+                                                    label = stringResource(R.string.equalizer_gain_db),
                                                     value = filter.gainDb,
                                                     enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled && filter.type.hasGain,
                                                     clamp = chromahub.rhythm.app.infrastructure.audio.peq.PeqNumericInput::gainDb,
@@ -1432,7 +1355,7 @@ Slider(
                                                     }
                                                 )
                                                 NumericPeqField(
-                                                    label = "Q / BW",
+                                                    label = stringResource(R.string.equalizer_q_factor),
                                                     value = filter.q,
                                                     enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
                                                     clamp = chromahub.rhythm.app.infrastructure.audio.peq.PeqNumericInput::q,
@@ -1475,16 +1398,16 @@ Slider(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Parametric Target Tuner", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.equalizer_parametric_target_tuner), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                             NumericPeqField(
-                                label = "Bass gain (dB)",
+                                label = stringResource(R.string.equalizer_bass_gain_db),
                                 value = peqBassGainDb.toDouble(),
                                 enabled = !isOffloadEnforced && !isBitPerfectActive,
                                 clamp = { it.takeIf(Double::isFinite)?.coerceIn(-6.0, 9.0) ?: 0.0 },
                                 onCommit = { viewModel.refitActiveParametricEq(it.toFloat(), peqTiltDbPerOctave) }
                             )
                             NumericPeqField(
-                                label = "Tilt (dB/oct)",
+                                label = stringResource(R.string.equalizer_tilt_db_oct),
                                 value = peqTiltDbPerOctave.toDouble(),
                                 enabled = !isOffloadEnforced && !isBitPerfectActive,
                                 clamp = { it.takeIf(Double::isFinite)?.coerceIn(-2.0, 2.0) ?: 0.0 },
@@ -1617,6 +1540,43 @@ Slider(
             ),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
+            item(key = "smart_eq_guided_tuning") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.28f)),
+                    shape = ActiveItemShape
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).clickable { isGuidedTuningExpanded = !isGuidedTuningExpanded }) {
+                                Text(stringResource(R.string.smart_eq_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(text = if (smartEqActiveMatch != null) stringResource(R.string.smart_eq_active, smartEqActiveMatch.orEmpty()) else stringResource(R.string.smart_eq_waiting), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TunerAnimatedSwitch(checked = smartEqAutoSwitch, onCheckedChange = viewModel::setSmartEqAutoSwitchEnabled)
+                            IconButton(onClick = { isGuidedTuningExpanded = !isGuidedTuningExpanded }) {
+                                Icon(imageVector = MaterialSymbolIcon(if (isGuidedTuningExpanded) "expand_less" else "expand_more", filled = true), contentDescription = stringResource(if (isGuidedTuningExpanded) R.string.smart_eq_tuning_collapse else R.string.smart_eq_tuning_expand))
+                            }
+                        }
+                        AnimatedVisibility(visible = isGuidedTuningExpanded) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(stringResource(R.string.smart_eq_tuning_title), style = MaterialTheme.typography.labelLarge)
+                                Text(stringResource(R.string.smart_eq_bass), style = MaterialTheme.typography.bodySmall)
+                                Slider(value = smartBassCharacter, onValueChange = { smartBassCharacter = it }, valueRange = -1f..1f)
+                                Text(stringResource(R.string.smart_eq_cymbals), style = MaterialTheme.typography.bodySmall)
+                                Slider(value = smartCymbals, onValueChange = { smartCymbals = it }, valueRange = -1f..1f)
+                                Text(stringResource(R.string.smart_eq_air), style = MaterialTheme.typography.bodySmall)
+                                Slider(value = smartAir, onValueChange = { smartAir = it }, valueRange = -1f..1f)
+                                Text(stringResource(R.string.smart_eq_vocals), style = MaterialTheme.typography.bodySmall)
+                                Slider(value = smartVocalClarity, onValueChange = { smartVocalClarity = it }, valueRange = -1f..1f)
+                                Button(onClick = { viewModel.applyGuidedSmartTuning(smartBassCharacter, smartCymbals, smartAir, smartVocalClarity) }, modifier = Modifier.fillMaxWidth(), enabled = !isOffloadEnforced && !isBitPerfectActive) {
+                                    Text(stringResource(R.string.smart_eq_apply))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (isTablet) {
                 item {
                     if (isEqualizerEnabled) {
@@ -1754,10 +1714,10 @@ private fun ManualPreampControls(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Manual preamp / headroom", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text("Only applied when enabled", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.equalizer_manual_preamp_headroom), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.equalizer_preamp_only_enabled), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(String.format(Locale.ROOT, "%+.1f dB", value), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Text(stringResource(R.string.equalizer_preamp_value, String.format(Locale.ROOT, "%+.1f", value)), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) } // style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(8.dp))
             TunerAnimatedSwitch(checked = preampEnabled, onCheckedChange = onEnabledChange, enabled = canEdit)
         }
@@ -1780,19 +1740,21 @@ private fun PeqFilterSliderControls(
     var qProgress by remember(filter.q) {
         mutableFloatStateOf((Math.log(filter.q.coerceIn(0.1, 16.0) / 0.1) / Math.log(160.0)).toFloat().coerceIn(0f, 1f))
     }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("Frequency · ${String.format(Locale.ROOT, "%.0f Hz", 20.0 * Math.pow(1000.0, frequencyProgress.toDouble()))}", style = MaterialTheme.typography.labelMedium)
+        Text(stringResource(R.string.equalizer_frequency_readout, String.format(Locale.ROOT, "%.0f", 20.0 * Math.pow(1000.0, frequencyProgress.toDouble()))), style = MaterialTheme.typography.labelMedium)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
 Slider(value = frequencyProgress, onValueChange = { frequencyProgress = it }, onValueChangeFinished = { onUpdate(filter.copy(frequencyHz = 20.0 * Math.pow(1000.0, frequencyProgress.toDouble()))) }, valueRange = 0f..1f, enabled = enabled)
 }
-        Text("Gain · ${String.format(Locale.ROOT, "%+.1f dB", gain)}", style = MaterialTheme.typography.labelMedium)
+        Text(stringResource(R.string.equalizer_gain_readout, String.format(Locale.ROOT, "%+.1f", gain)), style = MaterialTheme.typography.labelMedium)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
 Slider(value = gain, onValueChange = { gain = it }, onValueChangeFinished = { onUpdate(filter.copy(gainDb = gain.toDouble())) }, valueRange = -15f..15f, enabled = enabled && filter.type.hasGain)
 }
-        Text("Q / Bandwidth · ${String.format(Locale.ROOT, "%.2f", 0.1 * Math.pow(160.0, qProgress.toDouble()))}", style = MaterialTheme.typography.labelMedium)
+        Text(stringResource(R.string.equalizer_q_readout, String.format(Locale.ROOT, "%.2f", 0.1 * Math.pow(160.0, qProgress.toDouble()))), style = MaterialTheme.typography.labelMedium)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
 Slider(value = qProgress, onValueChange = { qProgress = it }, onValueChangeFinished = { onUpdate(filter.copy(q = 0.1 * Math.pow(160.0, qProgress.toDouble()))) }, valueRange = 0f..1f, enabled = enabled)
 }
+    }
     }
 }
 
@@ -1813,6 +1775,7 @@ private fun NumericPeqField(
         draft = String.format(Locale.ROOT, "%.3f", safe)
         onCommit(safe)
     }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     OutlinedTextField(
         value = draft,
         onValueChange = { input -> if (input.length <= 16 && input.matches(Regex("[-+]?\\d*\\.?\\d*"))) draft = input },
@@ -1823,6 +1786,7 @@ private fun NumericPeqField(
         keyboardActions = KeyboardActions(onDone = { commit() }),
         modifier = modifier.onFocusChanged { state -> if (!state.isFocused) commit() }
     )
+    }
 }
 
 @Composable
