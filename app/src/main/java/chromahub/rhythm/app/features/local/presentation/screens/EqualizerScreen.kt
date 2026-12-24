@@ -1302,15 +1302,13 @@ Slider(
                                             .firstOrNull { candidate ->
                                                 occupied.none { kotlin.math.abs(it - candidate) < 0.01 }
                                             } ?: 1_000.0
-                                        if (nextFrequency != null) {
-                                            val updated = viewModel.appendParametricEqFilter(
-                                                fallbackSettings = peqDraft,
-                                                filter = chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(
-                                                    frequencyHz = nextFrequency
-                                                )
+                                        val updated = viewModel.appendParametricEqFilter(
+                                            fallbackSettings = peqDraft,
+                                            filter = chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(
+                                                frequencyHz = nextFrequency
                                             )
-                                            peqDraft = updated
-                                        }
+                                        )
+                                        peqDraft = updated
                                     }
                                 ) { Text("Add band") }
                             }
