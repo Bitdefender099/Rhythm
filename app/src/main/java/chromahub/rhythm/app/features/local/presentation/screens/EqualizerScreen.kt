@@ -789,6 +789,8 @@ fun EqualizerScreen(
                     onClick = {
                         showMenu = false
                         viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64)
+                        viewModel.setEqualizerEnabled(true)
+                        navController.navigate(Screen.Equalizer.route) { launchSingleTop = true }
                     },
                     trailingIcon = {
                         Switch(
@@ -810,6 +812,8 @@ fun EqualizerScreen(
                     onClick = {
                         showMenu = false
                         viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC)
+                        viewModel.setEqualizerEnabled(true)
+                        navController.navigate(Screen.Equalizer.route) { launchSingleTop = true }
                     },
                     trailingIcon = {
                         Switch(
