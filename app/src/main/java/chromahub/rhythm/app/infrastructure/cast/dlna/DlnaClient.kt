@@ -91,8 +91,16 @@ object DlnaClient {
             DlnaDiagnosticLog.record("mmupnp UPnP devices parsed=${allDevices.size}; roots=${point.deviceListSize}")
             val prefs = context?.applicationContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val renderers = allDevices.mapNotNull { device ->
-                val service = findAvTransport(device)
+                val advertisedServices = readAdvertisedServices(device)
                 val isRenderer = device.deviceType.startsWith(RENDERER_DEVICE_PREFIX, ignoreCase = true)
+                DlnaDiagnosticLog.record(
+                    "UPnP advertisement: name=${device.friendlyName}; manufacturer=${device.manufacture.orEmpty()}; " +
+                        "model=${device.modelName}; modelNumber=${device.modelNumber.orEmpty()}; UDN=${device.udn}; " +
+                        "deviceType=${device.deviceType}; UPnP MediaRenderer=$isRenderer; " +
+                        "UPnP services=${advertisedServices.ifEmpty { listOf("service list unavailable") }.joinToString(" | ")}; " +
+                        "Google Cast=mDNS/session discovery is separate from UPnP"
+                )
+                val service = findAvTransport(device)
                 if (service == null || !hasRequiredActions(service)) {
                     DlnaDiagnosticLog.record(
                         "UPnP device ignored: name=${device.friendlyName}; type=${device.deviceType}; AVTransport=${service?.serviceType ?: "missing"}"
@@ -430,6 +438,34 @@ object DlnaClient {
         }.invoke(mapOf("InstanceID" to "0"))
         DlnaDiagnosticLog.record("mmupnp AVTransport Stop accepted by ${renderer.friendlyName}")
     }
+
+    /**
+     * Read every advertised UPnP service without depending on mmupnp's concrete
+     * collection type. Google Cast is a separate mDNS protocol.
+     */
+    private fun readAdvertisedServices(device: Device): List<String> = runCatching {
+        val getter = device.javaClass.methods.firstOrNull {
+            it.parameterCount == 0 && it.name in setOf("getServiceList", "getServices")
+        } ?: return@runCatching emptyList()
+        val value = getter.invoke(device)
+        val services = when (value) {
+            is Iterable<*> -> value.toList()
+            is Array<*> -> value.toList()
+            else -> emptyList()
+        }
+        services.mapNotNull { service ->
+            service ?: return@mapNotNull null
+            fun read(name: String): String? = runCatching {
+                service.javaClass.methods.firstOrNull { it.parameterCount == 0 && it.name == name }
+                    ?.invoke(service)?.toString()?.takeIf(String::isNotBlank)
+            }.getOrNull()
+            val type = read("getServiceType")
+            val id = read("getServiceId")
+            if (type == null && id == null) null else listOfNotNull(type, id).joinToString(" [").let {
+                if (type != null && id != null) "$type [$id]" else it
+            }
+        }.distinct().sorted()
+    }.getOrDefault(emptyList())
 
     private fun findAvTransport(device: Device): Service? =
         device.findServiceById(AVT_SERVICE_ID)
