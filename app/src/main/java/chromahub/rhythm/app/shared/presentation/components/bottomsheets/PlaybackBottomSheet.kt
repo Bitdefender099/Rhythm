@@ -12,6 +12,7 @@ import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import android.content.ContextWrapper
 import android.util.Log
@@ -1941,6 +1942,16 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                     Text(stringResource(R.string.network_audio_dlna_help))
                     Text(stringResource(R.string.network_audio_cast_help))
                     Text(stringResource(R.string.network_audio_sony_help))
+                    TextButton(onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://support.google.com/chromecast/answer/3249268")))
+                        }.onFailure { status = it.message ?: "Could not open Google Cast help" }
+                    }) { Text(stringResource(R.string.network_audio_cast_link)) }
+                    TextButton(onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.sony.com/electronics/support")))
+                        }.onFailure { status = it.message ?: "Could not open Sony support" }
+                    }) { Text(stringResource(R.string.network_audio_sony_link)) }
                 }
             },
             confirmButton = {

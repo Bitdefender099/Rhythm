@@ -26,8 +26,11 @@ class MusicAssistantRepository private constructor(context: Context) {
 
     @Synchronized
     fun load(): MusicAssistantState {
-        val serialized = preferences.getString(STATE_KEY, null) ?: return MusicAssistantState()
-        return MusicAssistantStateCodec.decodeOrDefault(serialized)
+        // Read the raw preference value: getString() throws ClassCastException when
+        // an older build or a partially migrated install stored a Map/Bundle-like value.
+        val payload = runCatching { preferences.all[STATE_KEY] }.getOrNull()
+            ?: return MusicAssistantState()
+        return MusicAssistantStateCodec.decodeOrDefault(payload)
     }
 
     @Synchronized

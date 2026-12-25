@@ -6,6 +6,8 @@
     <string name="network_audio_wifi_settings">Open Wi-Fi settings</string>
     <string name="network_audio_close">Close</string>
     <string name="network_audio_troubleshoot">Troubleshoot network audio</string>
+    <string name="network_audio_cast_link">Google Cast troubleshooting</string>
+    <string name="network_audio_sony_link">Sony product support</string>
 
     <string name="app_name">Rhythm</string>
 <string name="home">Home</string>

@@ -792,13 +792,15 @@ fun EqualizerScreen(
                     },
                     trailingIcon = {
                         Switch(
-                            checked = selectedDspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64,
+                            checked = isEqualizerEnabled && selectedDspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64,
                             onCheckedChange = { enabled ->
                                 showMenu = false
-                                viewModel.selectEqualizerDspMode(
-                                    if (enabled) chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64
-                                    else chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC
-                                )
+                                if (enabled) {
+                                    viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64)
+                                    viewModel.setEqualizerEnabled(true)
+                                } else {
+                                    viewModel.setEqualizerEnabled(false)
+                                }
                             }
                         )
                     }
@@ -811,13 +813,15 @@ fun EqualizerScreen(
                     },
                     trailingIcon = {
                         Switch(
-                            checked = selectedDspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC,
+                            checked = isEqualizerEnabled && selectedDspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC,
                             onCheckedChange = { enabled ->
                                 showMenu = false
-                                viewModel.selectEqualizerDspMode(
-                                    if (enabled) chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC
-                                    else chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64
-                                )
+                                if (enabled) {
+                                    viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC)
+                                    viewModel.setEqualizerEnabled(true)
+                                } else {
+                                    viewModel.setEqualizerEnabled(false)
+                                }
                             }
                         )
                     }

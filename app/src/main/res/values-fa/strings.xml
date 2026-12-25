@@ -7,6 +7,8 @@
     <string name="network_audio_wifi_settings">باز کردن تنظیمات Wi-Fi</string>
     <string name="network_audio_close">بستن</string>
     <string name="network_audio_troubleshoot">عیب‌یابی صدای شبکه</string>
+    <string name="network_audio_cast_link">راهنمای عیب‌یابی Google Cast</string>
+    <string name="network_audio_sony_link">پشتیبانی محصولات Sony</string>
 
     <string name="settings_audio_effects">افکت‌ها و خروجی صدا</string>
     <string name="equalizer">اکولایزر</string>

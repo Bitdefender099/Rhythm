@@ -255,6 +255,19 @@ class MusicAssistantEngineTest {
         )
     }
     @Test
+    fun legacyAndPartiallyPopulatedAssistantPayloadsDecodeSafely() {
+        val legacy = """{"optedIn":true,"draft":{"name":"Legacy","version":2},"signals":null}"""
+        val decoded = MusicAssistantStateCodec.decode(legacy)
+
+        assertTrue(decoded.optedIn)
+        assertEquals("Legacy", decoded.draft.name)
+        assertTrue(decoded.signals.isEmpty())
+        assertTrue(decoded.profileHistory.isEmpty())
+        assertEquals(MusicAssistantState(), MusicAssistantStateCodec.decodeOrDefault(null))
+        assertEquals(MusicAssistantState(), MusicAssistantStateCodec.decodeOrDefault(42))
+    }
+
+    @Test
     fun linkedHashMapAndMalformedAssistantPayloadsFallBackWithoutClassCastException() {
         val signal = linkedMapOf<String, Any?>(
             "trackId" to "track-1",
