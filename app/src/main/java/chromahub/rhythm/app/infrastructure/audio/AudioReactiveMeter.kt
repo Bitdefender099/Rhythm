@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.sqrt
+import kotlin.math.exp
 
 /**
  * Non-blocking RMS meter fed from the post-DSP PCM tap. The UI consumes a
@@ -21,6 +22,15 @@ import kotlin.math.sqrt
 object AudioReactiveMeter {
     private val _amplitude = MutableStateFlow(0f)
     val amplitude: StateFlow<Float> = _amplitude.asStateFlow()
+    @Volatile private var lastUpdateNanos: Long = 0L
+
+    /** Read-only frame-clock accessor; stale/offloaded PCM naturally decays to silence. */
+    fun freshAmplitude(nowNanos: Long = System.nanoTime()): Float {
+        val updatedAt = lastUpdateNanos
+        if (updatedAt <= 0L) return 0f
+        val ageSeconds = ((nowNanos - updatedAt).coerceAtLeast(0L)) / 1_000_000_000.0
+        return (_amplitude.value * exp(-ageSeconds / 0.32)).toFloat().coerceIn(0f, 1f)
+    }
 
     fun publishPcm(source: ByteBuffer, encoding: Int) {
         val pcm = source.duplicate().order(ByteOrder.LITTLE_ENDIAN)
@@ -65,5 +75,6 @@ object AudioReactiveMeter {
         }
         val rms = sqrt(energy / count).toFloat()
         _amplitude.value = (rms * 3.2f).coerceIn(0f, 1f)
+        lastUpdateNanos = System.nanoTime()
     }
 }

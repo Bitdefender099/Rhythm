@@ -107,7 +107,9 @@ fun SeasonParticleOverlay(
             elapsed += dtNanos
             clock = elapsed
             val seconds = elapsed / 1_000_000_000.0
-            val target = if (isPlaying && amplitudeProvider != null) latestEnergy else 0f
+            val target = if (isPlaying && amplitudeProvider != null) {
+                if (amplitudeProvider === AudioReactiveMeter.amplitude) AudioReactiveMeter.freshAmplitude() else latestEnergy
+            } else 0f
             val smoothing = (1f - kotlin.math.exp(-dtNanos / 360_000_000f)).coerceIn(0f, 1f)
             energy += (target - energy) * smoothing
             val bands = SeasonParticlePhysics.Bands(
@@ -254,7 +256,8 @@ private fun DrawScope.drawSpring(
     // Rain is rendered as water attached to a tilted glass pane: each drop has
     // its own gravity-biased velocity, a tapered trail, a refractive rim and a
     // short-lived impact halo. Stable particle seeds keep the frame allocation-light.
-    val tilt = (sin(t.toFloat() * 0.19f) * 0.16f + bands.gust * 0.22f).coerceIn(-0.22f, 0.38f)
+    val gust = (bands.bass * 0.72f + bands.mid * 0.28f).coerceIn(0f, 1f)
+    val tilt = (sin(t.toFloat() * 0.19f) * 0.16f + gust * 0.22f).coerceIn(-0.22f, 0.38f)
     rain.forEachIndexed { index, p ->
         val velocity = 0.10f + p.speed * (1.15f + p.depth * 1.9f) + bands.gust * 0.16f
         val phase = ((p.y + t.toFloat() * velocity) % 1.12f) - 0.06f
