@@ -1895,4 +1895,37 @@
     <string name="settings_material_auto_hide_lyrics">پنهان‌سازی خودکار کنترل‌ها هنگام نمایش متن آهنگ</string>
     <string name="settings_material_auto_hide_lyrics_desc">پس از چند ثانیه نمایش متن آهنگ، کنترل‌ها را خودکار پنهان کنید</string>
     <string name="exp_section_rhythm_themes">پوسته‌های Rhythm</string>
+
+    <!-- Persian translations: batch 1 -->
+    <string name="media3_notification_channel_name">اکنون در حال پخش در Rhythm</string>
+    <string name="media3_notification_channel_description">کنترل‌های پخش پس‌زمینه، جابه‌جایی در آهنگ و تصویر آلبوم</string>
+    <string name="widget_description_glance">آنچه در حال پخش است ببینید و موسیقی را از صفحهٔ اصلی کنترل کنید؛ پخش، مکث، رد کردن و موارد دیگر.</string>
+    <string name="widget_name_glance">موسیقی Rhythm</string>
+    <string name="device_mono_audio_title">صدای مونو در این دستگاه</string>
+    <string name="device_mono_audio_desc">هر بار که این دستگاه متصل می‌شود، کانال‌های استریو را ترکیب کن</string>
+    <string name="notification_operations_channel_name">همگام‌سازی کتابخانهٔ Rhythm</string>
+    <string name="notification_operations_channel_desc">اعلان‌های پیشرفت اسکن کتابخانه، نمایه‌سازی و پشتیبان‌گیری از فهرست‌های پخش</string>
+    <string name="notification_media_scan_title">اسکن و نمایه‌سازی کتابخانه</string>
+    <string name="notification_media_scan_stage_songs">در حال اسکن حافظه برای یافتن فایل‌های صوتی…</string>
+    <string name="notification_media_scan_stage_saving">در حال ساخت نمایهٔ فرادادهٔ آهنگ‌ها…</string>
+    <string name="notification_media_scan_stage_finishing">در حال نهایی‌سازی پایگاه دادهٔ کتابخانهٔ صوتی…</string>
+    <string name="notification_media_scan_complete_pending_setup">اسکن کتابخانه تمام شد. کتابخانه آماده است.</string>
+    <string name="notification_media_scan_cancelled">اسکن کتابخانه لغو شد.</string>
+    <string name="notification_media_scan_failed">اسکن کتابخانه ناموفق بود. مجوزهای حافظه را بررسی کنید.</string>
+    <string name="notification_playlist_export_title">پشتیبان‌گیری از فهرست پخش</string>
+    <string name="notification_playlist_import_title">وارد کردن فهرست پخش</string>
+    <string name="notification_library_setup_title">بهینه‌سازی کتابخانه</string>
+    <plurals name="notification_library_setup_complete_summary">
+        <item quantity="one">کتابخانه آماده است: %1$d آهنگ، %2$d آلبوم، %3$d هنرمند</item>
+        <item quantity="other">کتابخانه آماده است: %1$d آهنگ، %2$d آلبوم، %3$d هنرمند</item>
+    </plurals>
+    <string name="notification_playlist_not_found">خروجی متوقف شد: فهرست پخش موردنظر پیدا نشد.</string>
+    <string name="notification_no_playlists_to_export">خروجی متوقف شد: هیچ فهرست پخشی برای پشتیبان‌گیری پیدا نشد.</string>
+    <string name="notification_operation_timed_out">مهلت انجام عملیات به پایان رسید. دوباره تلاش کنید.</string>
+    <string name="notification_playlist_export_complete">پشتیبان فهرست پخش با موفقیت در حافظه ذخیره شد.</string>
+    <plurals name="notification_playlist_export_all_complete">
+        <item quantity="one">پشتیبان‌گیری از %1$d فهرست پخش با موفقیت انجام شد.</item>
+        <item quantity="other">پشتیبان‌گیری از %1$d فهرست پخش با موفقیت انجام شد.</item>
+    </plurals>
+    <string name="notification_playlist_export_failed">پشتیبان‌گیری از فهرست پخش ناموفق بود.</string>
 </resources>
