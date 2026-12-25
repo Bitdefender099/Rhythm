@@ -1707,11 +1707,13 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                 castAvailable = false
                 status = it.message ?: "Google Cast is unavailable"
             }
-        if (DlnaOutputRepository.devices.value.isEmpty() && !DlnaOutputRepository.isDiscovering.value) {
+        // The player Cast entry point must refresh the shared DLNA repository on every
+        // sheet opening; a previously populated list may be stale after network/renderer changes.
+        if (!DlnaOutputRepository.isDiscovering.value) {
             runCatching { DlnaOutputRepository.discover(context) }
                 .onFailure { error ->
                     status = error.message ?: "Device search failed"
-                    DlnaDiagnosticLog.record("In-player initial DLNA discovery failed", error)
+                    DlnaDiagnosticLog.record("In-player DLNA discovery failed", error)
                 }
         }
     }
