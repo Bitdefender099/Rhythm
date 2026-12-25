@@ -5,6 +5,8 @@
 
 package chromahub.rhythm.app.shared.presentation.screens.player
 
+import chromahub.rhythm.app.infrastructure.service.player.RhythmPlayerEngine
+
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -1260,7 +1262,8 @@ fun ExpressivePlayerScreen(
             mode = seasonVisualizationMode,
             isPlaying = isPlaying,
             hasActiveTrack = song != null,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            amplitudeProvider = RhythmPlayerEngine.seasonAmplitudeFlow
         )
 
         Column(
