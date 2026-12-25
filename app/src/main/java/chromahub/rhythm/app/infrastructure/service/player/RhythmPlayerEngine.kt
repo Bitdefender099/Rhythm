@@ -28,9 +28,15 @@ import chromahub.rhythm.app.core.device.HiFiCapabilityChecker
 import chromahub.rhythm.app.core.device.DeviceCapabilitiesProvider
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import java.util.concurrent.TimeUnit
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.sqrt
 import android.os.Build
+import android.os.SystemClock
 import androidx.media3.common.TrackSelectionParameters
 import chromahub.rhythm.app.shared.data.model.AppSettings
+import chromahub.rhythm.app.shared.data.model.SeasonVisualizationMode
 import android.net.Uri
 import chromahub.rhythm.app.infrastructure.audio.RhythmBassBoostProcessor
 import chromahub.rhythm.app.infrastructure.audio.RhythmSpatializationProcessor
@@ -59,6 +65,7 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import chromahub.rhythm.app.util.calculateVolumeIn
 import chromahub.rhythm.app.util.calculateVolumeOut
 import chromahub.rhythm.app.util.envelope
@@ -101,6 +108,9 @@ class RhythmPlayerEngine(
     companion object {
         private const val TAG = "RhythmPlayerEngine"
         private const val PREF_OFFLOAD_FAILED_FINGERPRINT = "offload_failed_build_fingerprint"
+        private val _seasonAmplitude = MutableStateFlow(0f)
+        val seasonAmplitudeFlow: StateFlow<Float> = _seasonAmplitude.asStateFlow()
+        private val lastSeasonAudioBufferNanos = AtomicLong(0L)
     }
 
     private val streamHealthTracker = StreamHealthTracker()
@@ -110,6 +120,7 @@ class RhythmPlayerEngine(
     private var lastOffloadRequested = false
 
     private var scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private var seasonAmplitudeWatchdogJob: Job? = null
     private var transitionJob: Job? = null
     @Volatile
     private var transitionRunning = false
@@ -447,6 +458,21 @@ class RhythmPlayerEngine(
 
         _activeAudioSessionId.value = playerA.audioSessionId
 
+        seasonAmplitudeWatchdogJob?.cancel()
+        lastSeasonAudioBufferNanos.set(0L)
+        _seasonAmplitude.value = 0f
+        seasonAmplitudeWatchdogJob = scope.launch {
+            while (isActive) {
+                delay(50L)
+                val lastBufferAt = lastSeasonAudioBufferNanos.get()
+                if (lastBufferAt == 0L ||
+                    SystemClock.elapsedRealtimeNanos() - lastBufferAt > 150_000_000L
+                ) {
+                    _seasonAmplitude.value = 0f
+                }
+            }
+        }
+
         isReleased = false
         Log.d(TAG, "RhythmPlayerEngine initialized. SessionA=${playerA.audioSessionId}, initialVolume=$initVolume, speed=$initSpeed, pitch=$initPitch")
 
@@ -644,8 +670,26 @@ class RhythmPlayerEngine(
                 )
                 val safeSilenceSkippingProcessor = SafeSilenceSkippingAudioProcessor(silenceSkippingDelegate)
                 val sonicAudioProcessor = SonicAudioProcessor()
+                val seasonAmplitudeProcessor = TeeAudioProcessor(
+                    SeasonAmplitudeAudioBufferSink(
+                        onAmplitude = { amplitude ->
+                            if (appSettings.seasonVisualizationMode.value == SeasonVisualizationMode.OFF) {
+                                lastSeasonAudioBufferNanos.set(0L)
+                                _seasonAmplitude.value = 0f
+                            } else {
+                                lastSeasonAudioBufferNanos.set(SystemClock.elapsedRealtimeNanos())
+                                _seasonAmplitude.value = amplitude
+                            }
+                        },
+                        onReset = {
+                            lastSeasonAudioBufferNanos.set(0L)
+                            _seasonAmplitude.value = 0f
+                        }
+                    )
+                )
                 val allProcessors: Array<androidx.media3.common.audio.AudioProcessor> =
-                    (listOf(safeSilenceSkippingProcessor) + processors + sonicAudioProcessor + dlnaPcmTapProcessor).toTypedArray()
+                    (listOf(safeSilenceSkippingProcessor) + processors + sonicAudioProcessor +
+                        dlnaPcmTapProcessor + seasonAmplitudeProcessor).toTypedArray()
                 val processorChain = object : androidx.media3.common.audio.AudioProcessorChain {
                     override fun getAudioProcessors(): Array<androidx.media3.common.audio.AudioProcessor> = allProcessors
 
@@ -1512,6 +1556,10 @@ class RhythmPlayerEngine(
             playerB.release()
         }
         isReleased = true
+        seasonAmplitudeWatchdogJob?.cancel()
+        seasonAmplitudeWatchdogJob = null
+        lastSeasonAudioBufferNanos.set(0L)
+        _seasonAmplitude.value = 0f
         Log.d(TAG, "RhythmPlayerEngine released.")
     }
 
@@ -1629,4 +1677,51 @@ private fun androidx.media3.common.Tracks.getFirstSelectedTrackFormatByType(trac
         }
     }
     return null
+}
+
+
+/**
+ * Observes the already-processed PCM tee without consuming or changing the audio buffer.
+ * Media3 bypasses this processor chain for float output, passthrough and offload; the engine
+ * watchdog therefore leaves the published amplitude at zero in those modes.
+ */
+private class SeasonAmplitudeAudioBufferSink(
+    private val onAmplitude: (Float) -> Unit,
+    private val onReset: () -> Unit
+) : TeeAudioProcessor.AudioBufferSink {
+    @Volatile
+    private var pcmEncoding: Int = C.ENCODING_INVALID
+
+    override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
+        pcmEncoding = encoding
+        onReset()
+    }
+
+    override fun handleBuffer(buffer: ByteBuffer) {
+        if (pcmEncoding != C.ENCODING_PCM_16BIT) {
+            onAmplitude(0f)
+            return
+        }
+        val pcm = buffer.order(ByteOrder.LITTLE_ENDIAN)
+        val sampleCount = pcm.remaining() / 2
+        if (sampleCount <= 0) {
+            onAmplitude(0f)
+            return
+        }
+
+        // Bound the work per decoded buffer while retaining a stable RMS estimate.
+        val stride = maxOf(1, sampleCount / 512)
+        val end = pcm.limit() - 1
+        var index = pcm.position()
+        var sampled = 0
+        var sumSquares = 0.0
+        while (index < end) {
+            val sample = pcm.getShort(index).toFloat() / 32768f
+            sumSquares += sample * sample
+            sampled++
+            index += stride * 2
+        }
+        val rms = if (sampled == 0) 0f else sqrt(sumSquares / sampled).toFloat()
+        onAmplitude((rms * 3.2f).coerceIn(0f, 1f))
+    }
 }
