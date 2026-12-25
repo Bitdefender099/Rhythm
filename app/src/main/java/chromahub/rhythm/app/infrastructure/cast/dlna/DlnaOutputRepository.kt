@@ -83,6 +83,8 @@ object DlnaOutputRepository {
         album: String = "",
         trackNumber: Int? = null
     ): String = connectionMutex.withLock {
+        val connectStartedAtMs = SystemClock.elapsedRealtime()
+        DlnaDiagnosticLog.record("DLNA connect attempt started: renderer=${renderer.friendlyName}; model=${renderer.capabilityProfile?.model}; UDN=${renderer.udn}")
         streamMonitorJob?.cancel()
         _connectedRenderer.value = null
         _connectionState.value = DlnaConnectionState.CONNECTING
@@ -118,10 +120,11 @@ object DlnaOutputRepository {
                         runCatching { DlnaClient.stop(renderer) }
                         DlnaPcmStreamServer.stop()
                     }
-                    DlnaDiagnosticLog.record("DLNA connection timed out: AVTransport accepted but no renderer HTTP GET arrived within 20 seconds")
+                    DlnaDiagnosticLog.record("DLNA connection timed out: AVTransport accepted but no renderer HTTP GET arrived within 20 seconds; renderer=${renderer.friendlyName}; elapsedMs=${SystemClock.elapsedRealtime() - connectStartedAtMs}")
                     return@launch
                 }
                 _connectionState.value = DlnaConnectionState.STREAMING
+                DlnaDiagnosticLog.record("DLNA first renderer HTTP GET received: renderer=${renderer.friendlyName}; startupMs=${SystemClock.elapsedRealtime() - connectStartedAtMs}")
                 while (isActive && _connectedRenderer.value?.udn == renderer.udn) {
                     if (!DlnaPcmStreamServer.isClientStreaming) {
                         _connectedRenderer.value = null
