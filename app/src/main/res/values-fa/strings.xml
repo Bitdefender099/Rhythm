@@ -3446,4 +3446,117 @@
     <string name="search_index_rhythm_themes_blend_desc">انتخاب ترکیب رنگ پالت کامل یا ته‌رنگ روی تم موجود</string>
     <string name="search_index_rhythm_themes_effects_title">جلوه‌های بصری تم</string>
     <string name="search_index_rhythm_themes_effects_desc">روشن یا خاموش کردن پویانمایی‌های محیطی و جلوه‌های بصری واکنشی</string>
+
+    <plurals name="notification_playlist_import_complete">
+        <item quantity="one">فهرست پخش «%1$s» با موفقیت وارد شد (%2$d قطعه).</item>
+        <item quantity="other">فهرست پخش «%1$s» با موفقیت وارد شد (%2$d قطعه).</item>
+    </plurals>
+    <plurals name="notification_streaming_sync_progress">
+        <item quantity="one">در حال همگام‌سازی: %1$d قطعه، %2$d آلبوم، %3$d هنرمند</item>
+        <item quantity="other">در حال همگام‌سازی: %1$d قطعه، %2$d آلبوم، %3$d هنرمند</item>
+    </plurals>
+    <plurals name="notification_streaming_sync_complete">
+        <item quantity="one">%1$d قطعه از %2$s همگام‌سازی شد.</item>
+        <item quantity="other">%1$d قطعه از %2$s همگام‌سازی شد.</item>
+    </plurals>
+    <plurals name="notification_streaming_offline_sync_complete">
+        <item quantity="one">✓ حافظهٔ نهان آفلاین با %1$d قطعه آماده است</item>
+        <item quantity="other">✓ حافظهٔ نهان آفلاین با %1$d قطعه آماده است</item>
+    </plurals>
+    <plurals name="playlist_remove_songs_count">
+        <item quantity="one">حذف %1$d قطعه</item>
+        <item quantity="other">حذف %1$d قطعه</item>
+    </plurals>
+    <plurals name="ui_songs_count">
+        <item quantity="one">%1$d قطعه</item>
+        <item quantity="other">%1$d قطعه</item>
+    </plurals>
+    <plurals name="library_creating_playlist">
+        <item quantity="one">در حال ایجاد فهرست پخش و افزودن %1$d قطعه…</item>
+        <item quantity="other">در حال ایجاد فهرست پخش و افزودن %1$d قطعه…</item>
+    </plurals>
+    <plurals name="list_queue_action_dialog_body">
+        <item quantity="one">صف فعلی %1$d قطعه دارد. فهرست ورودی %2$d قطعه دارد.</item>
+        <item quantity="other">صف فعلی %1$d قطعه دارد. فهرست ورودی %2$d قطعه دارد.</item>
+    </plurals>
+    <plurals name="playlist_import_success">
+        <item quantity="one">%1$d فهرست پخش با موفقیت وارد شد.\n%2$s\n\nبرای اعمال تغییرات، برنامه را دوباره راه‌اندازی کنید.</item>
+        <item quantity="other">%1$d فهرست پخش با موفقیت وارد شد.\n%2$s\n\nبرای اعمال تغییرات، برنامه را دوباره راه‌اندازی کنید.</item>
+    </plurals>
+    <plurals name="playlist_remove_songs_confirm">
+        <item quantity="one">آیا مطمئن هستید که می‌خواهید %1$d قطعه را از این فهرست پخش حذف کنید؟</item>
+        <item quantity="other">آیا مطمئن هستید که می‌خواهید %1$d قطعه را از این فهرست پخش حذف کنید؟</item>
+    </plurals>
+    <plurals name="library_selected_count_format">
+        <item quantity="one">%1$d مورد انتخاب‌شده</item>
+        <item quantity="other">%1$d مورد انتخاب‌شده</item>
+    </plurals>
+    <plurals name="library_from_tracks_format">
+        <item quantity="one">از %1$d قطعه</item>
+        <item quantity="other">از %1$d قطعه</item>
+    </plurals>
+    <plurals name="backup_restore_sections_enabled">
+        <item quantity="one">%1$d مورد از %2$d مورد فعال است</item>
+        <item quantity="other">%1$d مورد از %2$d مورد فعال است</item>
+    </plurals>
+    <plurals name="autoeq_profiles_available">
+        <item quantity="one">%1$d نمایه در دسترس است</item>
+        <item quantity="other">%1$d نمایه در دسترس است</item>
+    </plurals>
+    <plurals name="playlist_count_format">
+        <item quantity="one">%1$d فهرست پخش</item>
+        <item quantity="other">%1$d فهرست پخش</item>
+    </plurals>
+    <plurals name="search_view_all_count_format">
+        <item quantity="one">مشاهدهٔ %1$d قطعه</item>
+        <item quantity="other">مشاهدهٔ همهٔ %1$d قطعه</item>
+    </plurals>
+    <plurals name="streaming_offline_partial">
+        <item quantity="one">%1$d مورد از %2$d مورد دانلود شده است</item>
+        <item quantity="other">%1$d مورد از %2$d مورد دانلود شده است</item>
+    </plurals>
+    <plurals name="streaming_download_all_started">
+        <item quantity="one">در حال دانلود %1$d قطعه از %2$s&#8230;</item>
+        <item quantity="other">در حال دانلود %1$d قطعه از %2$s&#8230;</item>
+    </plurals>
+    <plurals name="streaming_download_all_done">
+        <item quantity="one">%1$d قطعه از %2$d قطعه از %3$s دانلود شد</item>
+        <item quantity="other">%1$d قطعه از %2$d قطعه از %3$s دانلود شد</item>
+    </plurals>
+    <plurals name="streaming_download_all_cancelled">
+        <item quantity="one">دانلود پس از دریافت %1$d قطعه از %2$d قطعه متوقف شد</item>
+        <item quantity="other">دانلود پس از دریافت %1$d قطعه از %2$d قطعه متوقف شد</item>
+    </plurals>
+    <plurals name="duplicate_tracks_no_duplicates_desc">
+        <item quantity="one">قطعهٔ موجود در کتابخانهٔ شما یک نسخهٔ یکتا است (%1$d قطعه).</item>
+        <item quantity="other">هر %1$d قطعهٔ موجود در کتابخانهٔ شما نسخه‌ای یکتا است.</item>
+    </plurals>
+    <plurals name="recap_hub_summary">
+        <item quantity="one">%1$s دقیقه · %2$d روز فعال</item>
+        <item quantity="other">%1$s دقیقه · %2$d روز فعال</item>
+    </plurals>
+    <plurals name="recap_plays">
+        <item quantity="one">%1$d بار پخش</item>
+        <item quantity="other">%1$d بار پخش</item>
+    </plurals>
+    <plurals name="recap_artist_stats">
+        <item quantity="one">%1$d بار پخش در این سال</item>
+        <item quantity="other">%1$d بار پخش در این سال</item>
+    </plurals>
+    <plurals name="batch_edit_songs_selected">
+        <item quantity="one">%1$d قطعه انتخاب شده است</item>
+        <item quantity="other">%1$d قطعه انتخاب شده است</item>
+    </plurals>
+    <plurals name="batch_edit_fields_enabled">
+        <item quantity="one">%1$d فیلد فعال است</item>
+        <item quantity="other">%1$d فیلد فعال است</item>
+    </plurals>
+    <plurals name="playlist_song_count">
+        <item quantity="one">%1$d قطعه</item>
+        <item quantity="other">%1$d قطعه</item>
+    </plurals>
+    <plurals name="viper_ir_loaded">
+        <item quantity="one">فایل IR سفارشی بارگذاری شد (%1$d تپ با فرکانس %2$d هرتز)</item>
+        <item quantity="other">فایل IR سفارشی بارگذاری شد (%1$d تپ با فرکانس %2$d هرتز)</item>
+    </plurals>
 </resources>
