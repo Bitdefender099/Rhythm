@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="network_audio_no_devices_title">هیچ دستگاه صوتی شبکه‌ای پیدا نشد</string>
+    <string name="network_audio_dlna_help">DLNA / UPnP: تلفن و گیرنده را به یک شبکهٔ Wi-Fi یا Ethernet متصل کنید. حالت کنترل پخش‌کنندهٔ رسانه یا کنترل شبکه را در گیرنده فعال کنید و جداسازی شبکهٔ مهمان یا نقطهٔ دسترسی را غیرفعال کنید.</string>
+    <string name="network_audio_cast_help">Google Cast: دستگاه Cast را روشن کنید، آن را به همان شبکهٔ محلی متصل کنید و با نماد Cast در بالا، انتخاب‌گر دستگاه Android را باز کنید.</string>
+    <string name="network_audio_sony_help">برای گیرندهٔ Sony BDV، اتصال شبکه و تنظیمات کنترل پخش‌کننده را بررسی کنید و درحالی‌که Rhythm باز است دوباره جست‌وجو کنید.</string>
+    <string name="network_audio_wifi_settings">باز کردن تنظیمات Wi-Fi</string>
+    <string name="network_audio_close">بستن</string>
+    <string name="network_audio_troubleshoot">عیب‌یابی صدای شبکه</string>
+
     <string name="settings_audio_effects">افکت‌ها و خروجی صدا</string>
     <string name="equalizer">اکولایزر</string>
     <string name="frequency_bands">باندهای فرکانسی</string>

@@ -1925,7 +1925,7 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                 Text("Searching for DLNA devices…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else if (renderers.isEmpty()) {
                 Text("No discovered DLNA devices. Tap Rescan to search again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { showNetworkHelp = true }) { Text("Troubleshoot network audio") }
+                TextButton(onClick = { showNetworkHelp = true }) { Text(stringResource(R.string.network_audio_troubleshoot)) }
             }
             if (status.isNotBlank()) {
                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1935,12 +1935,12 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
     if (showNetworkHelp) {
         AlertDialog(
             onDismissRequest = { showNetworkHelp = false },
-            title = { Text("No network audio devices found") },
+            title = { Text(stringResource(R.string.network_audio_no_devices_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("DLNA / UPnP: connect the phone and receiver to the same Wi-Fi or Ethernet network. Enable media-renderer or network-control mode on the receiver, and disable guest-network or access-point isolation.")
-                    Text("Google Cast: power on the Cast device, connect it to the same local network, and use the Cast icon above to open Android's device chooser.")
-                    Text("For a Sony BDV receiver, verify its network connection and renderer control settings, then rescan while Rhythm remains open.")
+                    Text(stringResource(R.string.network_audio_dlna_help))
+                    Text(stringResource(R.string.network_audio_cast_help))
+                    Text(stringResource(R.string.network_audio_sony_help))
                 }
             },
             confirmButton = {
@@ -1949,10 +1949,10 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                     runCatching {
                         context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }.onFailure { status = it.message ?: "Could not open Wi-Fi settings" }
-                }) { Text("Open Wi-Fi settings") }
+                }) { Text(stringResource(R.string.network_audio_wifi_settings)) }
             },
             dismissButton = {
-                TextButton(onClick = { showNetworkHelp = false }) { Text("Close") }
+                TextButton(onClick = { showNetworkHelp = false }) { Text(stringResource(R.string.network_audio_close)) }
             }
         )
     }
