@@ -841,4 +841,26 @@
     <string name="smart_eq_separation">تفکیک سازها</string>
     <string name="smart_eq_separation_plain">تفکیک سازها و فضای میان صداها را بهتر کنید.</string>
     <string name="smart_eq_air_plain">به سنج‌ها و فرکانس‌های بالا هوا و درخشش بیشتری بدهید.</string>
+
+    <!-- DLNA / Cast discovery and troubleshooting -->
+    <string name="cast_dlna_no_devices_title">دستگاهی پیدا نشد</string>
+    <string name="cast_dlna_no_devices_message">مطمئن شوید تلفن و پخش‌کننده در یک شبکهٔ Wi-Fi هستند. برای DLNA، قابلیت UPnP و کنترل شبکه را در دستگاه مقصد فعال کنید؛ برای Cast، سرویس Google Cast و دسترسی شبکهٔ محلی را بررسی کنید.</string>
+    <string name="cast_dlna_help_network">بررسی اتصال شبکه و نقطهٔ دسترسی</string>
+    <string name="cast_dlna_help_upnp">فعال‌کردن UPnP / DLNA در پخش‌کننده</string>
+    <string name="cast_dlna_help_cast">بررسی سرویس Google Cast و به‌روزرسانی‌ها</string>
+    <string name="cast_dlna_retry_scan">جست‌وجوی دوباره</string>
+    <string name="cast_dlna_open_settings">تنظیمات شبکه</string>
+    <string name="cast_dlna_help_link">راهنمای عیب‌یابی پخش شبکه‌ای</string>
+    <string name="equalizer_graphic_switch">اکولایزر گرافیکی</string>
+    <string name="equalizer_parametric_switch">اکولایزر پارامتریک</string>
+    <string name="equalizer_flat_peq_default">۶۴ فیلتر تخت با بهرهٔ صفر دسی‌بل آمادهٔ ویرایش هستند.</string>
+    <string name="music_assistant">دستیار موسیقی</string>
+    <string name="music_assistant_state_recovered">تنظیمات دستیار بازیابی شد.</string>
+    <string name="dlna_scan_in_progress">در حال جست‌وجوی پخش‌کننده‌های شبکه</string>
+    <string name="dlna_renderer_not_found">پخش‌کنندهٔ سازگار در شبکه پیدا نشد.</string>
+    <string name="dlna_check_same_network">تلفن و دستگاه مقصد باید به یک شبکهٔ محلی متصل باشند.</string>
+    <string name="dlna_enable_media_sharing">اشتراک‌گذاری رسانه و کنترل از راه دور را در تنظیمات دستگاه فعال کنید.</string>
+    <string name="cast_check_local_network_permission">مجوز دسترسی به دستگاه‌های شبکهٔ محلی را بررسی کنید.</string>
+    <string name="equalizer_drag_band_hint">برای تغییر بهره، فقط دستگیرهٔ همان باند را بکشید.</string>
+
 </resources>

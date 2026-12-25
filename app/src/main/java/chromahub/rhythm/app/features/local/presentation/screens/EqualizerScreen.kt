@@ -1050,9 +1050,7 @@ fun EqualizerScreen(
                             "Migrated legacy preset"
                         )
                     } else chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(bandLevels, sourceName = "Migrated legacy preset")
-            } else activePeqSettings ?: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings(
-                filters = listOf(chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter())
-            )
+            } else activePeqSettings ?: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.flatParametric()
             val currentGains = remember(parametricEqJson, graphicEq64Json, equalizerDspMode) {
                 DoubleArray(64) { index -> baseSettings.filters.getOrNull(index)?.gainDb ?: 0.0 }
             }
@@ -1067,9 +1065,7 @@ fun EqualizerScreen(
             }
 
             var peqDraft by remember(parametricEqJson) {
-                mutableStateOf(activePeqSettings ?: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings(
-                    filters = listOf(chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter())
-                ))
+                mutableStateOf(activePeqSettings ?: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.flatParametric())
             }
 
             fun publishGraphicEq(

@@ -108,6 +108,20 @@ data class PeqSettings(
     companion object {
         const val MAX_FILTERS = 64
 
+        /** A ready-to-edit, flat 64-point parametric curve spanning the audible spectrum. */
+        fun flatParametric(): PeqSettings = PeqSettings(
+            filters = GraphicEq64.CENTER_FREQUENCIES_HZ.map { frequency ->
+                PeqFilter(
+                    type = PeqFilterType.PEAKING,
+                    frequencyHz = frequency,
+                    gainDb = 0.0,
+                    q = GraphicEq64.BAND_Q,
+                    enabled = true
+                )
+            },
+            sourceName = "64-band flat PEQ"
+        )
+
         fun toJson(settings: PeqSettings): String = GsonUtils.gson.toJson(settings)
 
         fun fromJson(json: String?): PeqSettings? {

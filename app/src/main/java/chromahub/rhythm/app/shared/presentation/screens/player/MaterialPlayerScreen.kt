@@ -2126,11 +2126,9 @@ private fun MaterialPlayerActionBar(
             order = materialTopActionOrder,
             hidden = materialHiddenTopActions
         )
-        if ("ASSISTANT" in configured) configured else {
-            val deviceIndex = configured.indexOf("DEVICE")
-            if (deviceIndex >= 0) configured.toMutableList().apply { add(deviceIndex + 1, "ASSISTANT") }
-            else configured + "ASSISTANT"
-        }
+        // Music Assistant has a single canonical entry in the Home top bar.
+        // Strip stale saved player-bar entries so old preferences cannot resurrect it.
+        configured.filterNot { it == "ASSISTANT" }
     }
 
     val deviceIcon = when {

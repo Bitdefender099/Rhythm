@@ -86,6 +86,31 @@ object LanguageHelper {
         LanguageOption("zh-TW", "Chinese (Traditional)", "繁體中文", 68)
     )
     
+    /**
+     * Calculate coverage from actual localized string resources instead of a stale
+     * hand-maintained percentage. Strings that fall back to English are not counted.
+     */
+    fun getTranslationPercentage(context: Context, languageCode: String): Int {
+        if (languageCode.equals("en", ignoreCase = true)) return 100
+        val ids = R.string::class.java.fields.mapNotNull { field ->
+            runCatching { field.getInt(null) }.getOrNull()
+        }.distinct()
+        val localizedConfig = Configuration(context.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag(languageCode))
+        }
+        val englishConfig = Configuration(context.resources.configuration).apply {
+            setLocale(Locale.ENGLISH)
+        }
+        val localized = context.createConfigurationContext(localizedConfig).resources
+        val english = context.createConfigurationContext(englishConfig).resources
+        val comparable = ids.mapNotNull { id ->
+            runCatching { english.getString(id) to localized.getString(id) }.getOrNull()
+        }
+        if (comparable.isEmpty()) return 0
+        val translated = comparable.count { (source, target) -> source != target }
+        return ((translated * 100.0) / comparable.size).toInt().coerceIn(0, 100)
+    }
+
     fun getCurrentLanguage(context: Context): String {
         // AppCompat is the single source of truth across Android versions.
         // It delegates to LocaleManager on Android 13+ and restores persisted
@@ -131,8 +156,13 @@ fun LanguageSwitcherBottomSheet(
     val haptic = LocalHapticFeedback.current
     var currentLanguage by remember { mutableStateOf(LanguageHelper.getCurrentLanguage(context)) }
     var searchQuery by remember { mutableStateOf("") }
-    val filteredLanguages = remember(searchQuery) {
-        LocaleResolutionPolicy.filterLanguages(LanguageHelper.supportedLanguages, searchQuery)
+    val languagesWithCoverage = remember(context) {
+        LanguageHelper.supportedLanguages.map { option ->
+            option.copy(translationPercentage = LanguageHelper.getTranslationPercentage(context, option.code))
+        }
+    }
+    val filteredLanguages = remember(searchQuery, languagesWithCoverage) {
+        LocaleResolutionPolicy.filterLanguages(languagesWithCoverage, searchQuery)
     }
     val listState = rememberLazyListState()
     val sheetState = rememberBottomSheetState(
