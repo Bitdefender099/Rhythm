@@ -1283,13 +1283,20 @@ fun EqualizerScreen(
                                 // full vector so one slider cannot overwrite its 63 siblings.
                                 val latestDisplayedGains by rememberUpdatedState(displayedGains)
                                 LaunchedEffect(sliderState) {
-                                    snapshotFlow { sliderState.value }.collect { value ->
+                                    var dragWasActive = false
+                                    snapshotFlow { sliderState.value to sliderState.isDragging }.collect { (value, dragging) ->
                                         val normalized = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.sanitizeGainDb(value)
                                         val latest = latestDisplayedGains
-                                        if (kotlin.math.abs(normalized - latest[index]) > 0.001f) {
-                                            val updated = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.updateBandGain(latest, index, normalized)
-                                            displayedGains = updated
+                                        val updated = if (kotlin.math.abs(normalized - latest[index]) > 0.001f) {
+                                            chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.updateBandGain(latest, index, normalized)
+                                        } else latest
+                                        if (updated !== latest) displayedGains = updated
+                                        if (dragging) {
+                                            dragWasActive = true
+                                        } else if (dragWasActive) {
+                                            // Publish one complete 64-band snapshot after the gesture ends.
                                             publishGraphicEq(updated)
+                                            dragWasActive = false
                                         }
                                     }
                                 }
@@ -1388,7 +1395,7 @@ fun EqualizerScreen(
                                         val selected = expandedPeqFilterId == item.id
                                         FilterChip(
                                             selected = selected,
-                                            onClick = { expandedPeqFilterId = if (selected) null else item.id },
+                                            onClick = { expandedPeqFilterId = chromahub.rhythm.app.infrastructure.audio.peq.PeqAccordionSelection.toggle(expandedPeqFilterId, item.id) },
                                             label = {
                                                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                                     Text(stringResource(R.string.equalizer_filter_index, index + 1))
