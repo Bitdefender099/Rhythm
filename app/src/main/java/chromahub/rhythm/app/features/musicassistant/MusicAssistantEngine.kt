@@ -476,21 +476,42 @@ object MusicAssistantStateCodec {
 
     fun encode(state: MusicAssistantState): String = gson.toJson(state)
 
-    fun decode(serialized: String): MusicAssistantState {
-        val decoded = gson.fromJson(serialized, MusicAssistantState::class.java)
-            ?: throw IllegalStateException("Music assistant state was empty")
-        return decoded.copy(
-            profileHistory = decoded.profileHistory.orEmpty(),
-            signals = decoded.signals.orEmpty(),
-            rollbackHistory = decoded.rollbackHistory.orEmpty().ifEmpty {
-                listOfNotNull(decoded.rollbackSnapshot)
-            },
-            rollbackVersionCounter = maxOf(
-                decoded.rollbackVersionCounter,
-                decoded.rollbackHistory.orEmpty().maxOfOrNull { it.version }
-                    ?: decoded.rollbackSnapshot?.version
-                    ?: 0
+    /**
+     * Decodes persisted assistant state defensively. Older Android/Compose saved-state
+     * paths can hand Gson-backed objects back as LinkedHashMap rather than model instances.
+     * Treat malformed or partially-written payloads as an empty state instead of crashing
+     * during screen composition on the main thread.
+     */
+    fun decode(serialized: String): MusicAssistantState =
+        decodeOrDefault(serialized)
+
+    fun decode(payload: Any?): MusicAssistantState =
+        decodeOrDefault(payload)
+
+    fun decodeOrDefault(payload: Any?): MusicAssistantState {
+        if (payload == null) return MusicAssistantState()
+        return runCatching {
+            val json = when (payload) {
+                is String -> payload
+                is Map<*, *>, is List<*> -> gson.toJson(payload)
+                else -> gson.toJson(payload)
+            }
+            require(json.isNotBlank())
+            val decoded = gson.fromJson(json, MusicAssistantState::class.java)
+                ?: return@runCatching MusicAssistantState()
+            val history = decoded.rollbackHistory.orEmpty().filterNotNull()
+            decoded.copy(
+                draft = decoded.draft ?: MusicAssistantProfile(),
+                profileHistory = decoded.profileHistory.orEmpty().filterNotNull(),
+                signals = decoded.signals.orEmpty().filterNotNull().filter { signal ->
+                    signal.trackId.isNotBlank() && signal.profileName.isNotBlank()
+                },
+                rollbackHistory = history.ifEmpty { listOfNotNull(decoded.rollbackSnapshot) },
+                rollbackVersionCounter = maxOf(
+                    decoded.rollbackVersionCounter,
+                    history.maxOfOrNull { it.version } ?: decoded.rollbackSnapshot?.version ?: 0
+                )
             )
-        )
+        }.getOrElse { MusicAssistantState() }
     }
 }

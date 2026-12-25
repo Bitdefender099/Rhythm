@@ -27,11 +27,7 @@ class MusicAssistantRepository private constructor(context: Context) {
     @Synchronized
     fun load(): MusicAssistantState {
         val serialized = preferences.getString(STATE_KEY, null) ?: return MusicAssistantState()
-        return try {
-            MusicAssistantStateCodec.decode(serialized)
-        } catch (error: Exception) {
-            throw IllegalStateException("Unable to read saved music assistant state", error)
-        }
+        return MusicAssistantStateCodec.decodeOrDefault(serialized)
     }
 
     @Synchronized

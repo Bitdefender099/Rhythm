@@ -254,4 +254,32 @@ class MusicAssistantEngineTest {
             )
         )
     }
+    @Test
+    fun linkedHashMapAndMalformedAssistantPayloadsFallBackWithoutClassCastException() {
+        val signal = linkedMapOf<String, Any?>(
+            "trackId" to "track-1",
+            "albumId" to null,
+            "trackTitle" to "Song",
+            "artist" to "Artist",
+            "type" to "LIKE",
+            "profileName" to "Draft",
+            "mood" to "balanced",
+            "timestampMs" to 123L
+        )
+        val payload = linkedMapOf<String, Any?>(
+            "optedIn" to true,
+            "signals" to listOf(signal),
+            "profileHistory" to emptyList<Any>(),
+            "rollbackHistory" to emptyList<Any>()
+        )
+
+        val decoded = MusicAssistantStateCodec.decode(payload)
+        assertTrue(decoded.optedIn)
+        assertEquals("track-1", decoded.signals.single().trackId)
+        assertEquals(MusicAssistantSignalType.LIKE, decoded.signals.single().type)
+
+        assertEquals(MusicAssistantState(), MusicAssistantStateCodec.decodeOrDefault("{not-json"))
+        assertEquals(MusicAssistantState(), MusicAssistantStateCodec.decodeOrDefault(linkedMapOf("signals" to "bad")))
+    }
+
 }

@@ -2227,6 +2227,11 @@ private fun LocalNavigationContent(
                             onNavigateToStats = {
                                 navigateToTopLevel(Screen.RhythmStats.route)
                             },
+                            onNavigateToMusicAssistant = {
+                                navController.navigate(Screen.MusicAssistant.route) {
+                                    launchSingleTop = true
+                                }
+                            },
                             onNavigateToRhythmGuard = {
                                 navController.navigate(Screen.TunerRhythmGuard.route)
                             },
