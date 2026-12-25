@@ -32,17 +32,14 @@ class MusicAssistantRepository private constructor(context: Context) {
 
     @Synchronized
     fun save(state: MusicAssistantState) {
-        val serialized = try {
-            MusicAssistantStateCodec.encode(state)
-        } catch (error: Exception) {
-            throw IllegalStateException("Unable to serialize music assistant state", error)
-        }
-        preferences.edit { putString(STATE_KEY, serialized) }
+        val serialized = runCatching { MusicAssistantStateCodec.encode(state) }.getOrNull() ?: return
+        runCatching { preferences.edit { putString(STATE_KEY, serialized) } }
     }
 
     @Synchronized
     fun update(transform: (MusicAssistantState) -> MusicAssistantState): MusicAssistantState {
-        val next = transform(load())
+        val current = load()
+        val next = runCatching { transform(current) }.getOrDefault(current)
         save(next)
         return next
     }
