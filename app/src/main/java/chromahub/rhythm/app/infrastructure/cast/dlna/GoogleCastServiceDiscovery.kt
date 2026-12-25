@@ -7,6 +7,8 @@ package chromahub.rhythm.app.infrastructure.cast.dlna
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.os.Handler
+import android.os.Looper
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
@@ -18,7 +20,9 @@ object GoogleCastServiceDiscovery {
     private val resolving = AtomicBoolean(false)
     private val pending = ConcurrentLinkedQueue<NsdServiceInfo>()
     private val byAddress = ConcurrentHashMap<String, String>()
+    private val stopHandler = Handler(Looper.getMainLooper())
     @Volatile private var manager: NsdManager? = null
+    @Volatile private var discoveryListener: NsdManager.DiscoveryListener? = null
 
     fun start(context: Context) {
         if (!started.compareAndSet(false, true)) return
@@ -43,10 +47,13 @@ object GoogleCastServiceDiscovery {
                 DlnaDiagnosticLog.record("Google Cast mDNS service lost: name=${serviceInfo.serviceName}; serviceType=${serviceInfo.serviceType}")
             }
             override fun onDiscoveryStopped(serviceType: String) {
+                started.set(false)
+                discoveryListener = null
                 DlnaDiagnosticLog.record("Google Cast mDNS discovery stopped: serviceType=$serviceType")
             }
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
                 started.set(false)
+                discoveryListener = null
                 DlnaDiagnosticLog.record("Google Cast mDNS discovery start failed: serviceType=$serviceType; errorCode=$errorCode")
                 runCatching { nsd.stopServiceDiscovery(this) }
             }
@@ -54,9 +61,16 @@ object GoogleCastServiceDiscovery {
                 DlnaDiagnosticLog.record("Google Cast mDNS discovery stop failed: serviceType=$serviceType; errorCode=$errorCode")
             }
         }
+        discoveryListener = listener
         runCatching { nsd.discoverServices(CAST_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener) }
+            .onSuccess {
+                stopHandler.postDelayed({
+                    discoveryListener?.let { active -> runCatching { nsd.stopServiceDiscovery(active) } }
+                }, 8_000L)
+            }
             .onFailure {
                 started.set(false)
+                discoveryListener = null
                 DlnaDiagnosticLog.record("Google Cast mDNS discovery could not start", it)
             }
     }
