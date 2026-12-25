@@ -23,6 +23,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import chromahub.rhythm.app.shared.data.model.JalaliSeason
+import chromahub.rhythm.app.infrastructure.audio.AudioReactiveMeter
 import chromahub.rhythm.app.shared.data.model.SeasonVisualizationMode
 import chromahub.rhythm.app.shared.data.model.gregorianToJalali
 import chromahub.rhythm.app.shared.data.model.resolvedSeason
@@ -55,7 +56,7 @@ fun SeasonParticleOverlay(
     isPlaying: Boolean,
     hasActiveTrack: Boolean,
     modifier: Modifier = Modifier,
-    amplitudeProvider: StateFlow<Float>? = null
+    amplitudeProvider: StateFlow<Float>? = AudioReactiveMeter.amplitude
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var started by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
@@ -106,10 +107,7 @@ fun SeasonParticleOverlay(
             elapsed += dtNanos
             clock = elapsed
             val seconds = elapsed / 1_000_000_000.0
-            val target = if (amplitudeProvider == null) {
-                // Low-cost idle envelope; real playback energy can be supplied by the visualizer StateFlow.
-                (0.12 + 0.025 * sin(seconds * 1.7)).toFloat().coerceIn(0f, 1f)
-            } else latestEnergy
+            val target = if (isPlaying && amplitudeProvider != null) latestEnergy else 0f
             val smoothing = (1f - kotlin.math.exp(-dtNanos / 360_000_000f)).coerceIn(0f, 1f)
             energy += (target - energy) * smoothing
             val bands = SeasonParticlePhysics.Bands(
@@ -253,19 +251,58 @@ private fun DrawScope.drawSpring(
     bands: SeasonParticlePhysics.Bands, puddle: Float, canvas: Size
 ) {
     val unit = min(canvas.width, canvas.height)
-    rain.forEach { p ->
-        val y = ((p.y + t.toFloat() * (0.42f + p.speed * 3f)) % 1.08f) - 0.04f
-        val x = (p.x + sin(t.toFloat() + p.phase) * 0.035f) * canvas.width
-        val length = unit * (0.018f + p.depth * 0.027f)
-        drawLine(Color(0xFFB8E8F7).copy(alpha = 0.22f + p.depth * 0.4f),
-            Offset(x, y * canvas.height), Offset(x - length * 0.22f, y * canvas.height + length),
-            unit * (0.001f + p.depth * 0.0012f), cap = StrokeCap.Round)
-        if (y > 0.88f) {
-            val impact = (1f - (y - 0.88f) / 0.12f).coerceIn(0f, 1f)
-            drawOval(Color(0xFFD8FAFF).copy(alpha = impact * 0.35f),
-                Offset(x - length * 0.45f, canvas.height * 0.91f), Size(length * 0.9f, length * 0.22f),
-                style = Stroke(width = unit * 0.0012f))
+    // Rain is rendered as water attached to a tilted glass pane: each drop has
+    // its own gravity-biased velocity, a tapered trail, a refractive rim and a
+    // short-lived impact halo. Stable particle seeds keep the frame allocation-light.
+    val tilt = (sin(t.toFloat() * 0.19f) * 0.16f + bands.gust * 0.22f).coerceIn(-0.22f, 0.38f)
+    rain.forEachIndexed { index, p ->
+        val velocity = 0.10f + p.speed * (1.15f + p.depth * 1.9f) + bands.gust * 0.16f
+        val phase = ((p.y + t.toFloat() * velocity) % 1.12f) - 0.06f
+        val slide = (phase.coerceAtLeast(0f) * tilt) + sin(t.toFloat() * 0.31f + p.phase) * 0.012f
+        val x = (p.x + slide + sin(t.toFloat() * 0.42f + p.phase) * 0.008f) * canvas.width
+        val y = phase * canvas.height
+        val length = unit * (0.012f + p.depth * 0.032f) * (0.75f + bands.treble * 0.35f)
+        val width = unit * (0.0011f + p.depth * 0.0011f)
+        val alpha = (0.18f + p.depth * 0.34f).coerceIn(0.18f, 0.56f)
+        val driftX = tilt * length * 0.75f
+        val tail = Path().apply {
+            moveTo(x, y - length * 0.7f)
+            cubicTo(x - driftX * 0.2f, y - length * 0.2f, x + driftX * 0.35f, y + length * 0.2f, x + driftX, y + length)
         }
+        drawPath(tail, Color(0xFFB8E8F7).copy(alpha = alpha * 0.48f),
+            style = Stroke(width = width, cap = StrokeCap.Round))
+        val radius = unit * (0.0022f + p.depth * 0.0038f)
+        // A nearby, phase-aligned drop visually joins the lower bead into a larger
+        // coalesced droplet; the shared trail makes the merge read as one flow.
+        val merge = index % 7 == 0 && abs(sin(t.toFloat() * 0.37f + p.phase)) > 0.72f
+        val beadRadius = radius * if (merge) 1.75f else 1f
+        drawOval(Color(0xFFB9E8F8).copy(alpha = alpha * 0.24f),
+            Offset(x - beadRadius * 0.72f, y - beadRadius * 1.25f),
+            Size(beadRadius * 1.44f, beadRadius * 2.5f))
+        drawOval(Color(0xFFE8FBFF).copy(alpha = alpha * 0.74f),
+            Offset(x - beadRadius * 0.68f, y - beadRadius),
+            Size(beadRadius * 1.36f, beadRadius * 1.55f),
+            style = Stroke(width = width * 0.85f))
+        drawCircle(Color.White.copy(alpha = alpha * 0.72f), radius * 0.25f,
+            Offset(x - radius * 0.28f, y - radius * 0.34f))
+        // A droplet that reaches the pane edge spreads into a fading impact ring.
+        if (phase > 0.88f) {
+            val impact = (1f - (phase - 0.88f) / 0.12f).coerceIn(0f, 1f)
+            val ring = radius * (2.5f + (1f - impact) * 2f)
+            drawOval(Color(0xFFD8FAFF).copy(alpha = impact * alpha * 0.48f),
+                Offset(x - ring * 1.8f, canvas.height * 0.92f),
+                Size(ring * 3.6f, ring * 0.72f),
+                style = Stroke(width = width * 0.8f))
+        }
+    }
+    // Subtle pane reflections make the droplets read as water on glass rather
+    // than rain falling through open air.
+    repeat(5) { i ->
+        val x = canvas.width * (0.12f + i * 0.19f)
+        val shimmer = 0.018f + bands.treble * 0.025f
+        drawLine(Color(0xFFDDF7FF).copy(alpha = shimmer),
+            Offset(x, canvas.height * 0.08f), Offset(x + tilt * unit * 0.08f, canvas.height * 0.86f),
+            unit * 0.0012f, cap = StrokeCap.Round)
     }
     // Distinct curved leaves: silhouette, central stem, and paired branching veins.
     leaves.take(9).forEach { p ->

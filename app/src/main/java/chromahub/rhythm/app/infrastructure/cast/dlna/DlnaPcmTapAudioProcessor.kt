@@ -9,6 +9,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.audio.AudioProcessor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import chromahub.rhythm.app.infrastructure.audio.AudioReactiveMeter
 
 /**
  * Zero-copy tee at the end of Media3's processor chain, after Rhythm DSP and Sonic.
@@ -43,6 +44,9 @@ class DlnaPcmTapAudioProcessor(
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val format = pcmFormat
+        if (format != null && inputBuffer.hasRemaining()) {
+            AudioReactiveMeter.publishPcm(inputBuffer, format.pcmEncoding)
+        }
         if (DlnaPcmStreamServer.isActive && format != null && inputBuffer.hasRemaining()) {
             val postDsp = inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
             if (captureBoundedWavForMaster) DlnaBoundedPcmCapture.appendPostDsp(postDsp.duplicate(), format)
