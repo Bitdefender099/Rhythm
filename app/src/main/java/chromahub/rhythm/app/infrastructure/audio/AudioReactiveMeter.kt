@@ -49,11 +49,11 @@ object AudioReactiveMeter {
         var energy = 0.0
         when (encoding) {
             C.ENCODING_PCM_FLOAT -> repeat(count) {
-                val sample = pcm.float.toDouble().coerceIn(-1.0, 1.0)
+                val sample = pcm.getFloat().toDouble().coerceIn(-1.0, 1.0)
                 energy += sample * sample
             }
             C.ENCODING_PCM_16BIT -> repeat(count) {
-                val sample = pcm.short.toDouble() / 32768.0
+                val sample = pcm.getShort().toDouble() / 32768.0
                 energy += sample * sample
             }
             C.ENCODING_PCM_8BIT -> repeat(count) {
@@ -69,7 +69,7 @@ object AudioReactiveMeter {
                 energy += normalized * normalized
             }
             C.ENCODING_PCM_32BIT -> repeat(count) {
-                val normalized = pcm.int.toDouble() / 2_147_483_648.0
+                val normalized = pcm.getInt().toDouble() / 2_147_483_648.0
                 energy += normalized * normalized
             }
         }

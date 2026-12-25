@@ -259,7 +259,7 @@ private fun DrawScope.drawSpring(
     val gust = (bands.bass * 0.72f + bands.mid * 0.28f).coerceIn(0f, 1f)
     val tilt = (sin(t.toFloat() * 0.19f) * 0.16f + gust * 0.22f).coerceIn(-0.22f, 0.38f)
     rain.forEachIndexed { index, p ->
-        val velocity = 0.10f + p.speed * (1.15f + p.depth * 1.9f) + bands.gust * 0.16f
+        val velocity = 0.10f + p.speed * (1.15f + p.depth * 1.9f) + gust * 0.16f
         val phase = ((p.y + t.toFloat() * velocity) % 1.12f) - 0.06f
         val slide = (phase.coerceAtLeast(0f) * tilt) + sin(t.toFloat() * 0.31f + p.phase) * 0.012f
         val x = (p.x + slide + sin(t.toFloat() * 0.42f + p.phase) * 0.008f) * canvas.width

@@ -1111,6 +1111,10 @@ fun EqualizerScreen(
                 mutableStateOf(activePeqSettings ?: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.flatParametric())
             }
             var expandedPeqFilterId by rememberSaveable(parametricEqJson) { mutableStateOf<String?>(null) }
+            LaunchedEffect(peqDraft.filters) {
+                expandedPeqFilterId = chromahub.rhythm.app.infrastructure.audio.peq.PeqAccordionSelection
+                    .retainExisting(expandedPeqFilterId, peqDraft.filters)
+            }
 
             fun publishGraphicEq(
                 gains: List<Float>,
