@@ -5,6 +5,8 @@
 
 package chromahub.rhythm.app.shared.presentation.screens.player
 
+import chromahub.rhythm.app.infrastructure.service.player.RhythmPlayerEngine
+
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -1260,7 +1262,8 @@ fun ExpressivePlayerScreen(
             mode = seasonVisualizationMode,
             isPlaying = isPlaying,
             hasActiveTrack = song != null,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            amplitudeProvider = RhythmPlayerEngine.seasonAmplitudeFlow
         )
 
         Column(
@@ -1293,7 +1296,7 @@ fun ExpressivePlayerScreen(
                         val gestureSurfaceModifier = if (showAlbumArt) {
                             Modifier
                                 .padding(horizontal = if (isCompactWidth) 12.dp else 24.dp)
-                                .fillMaxSize(if (isSmall) 0.66f else if (isTablet && !isLandscapeTablet) 0.52f else if (isCompactHeight) 0.68f else 0.72f)
+                                .fillMaxSize(if (isSmall) 0.75f else if (isTablet && !isLandscapeTablet) 0.55f else if (isCompactHeight) 0.78f else 0.88f)
                                 .aspectRatio(1f)
                                 .graphicsLayer {
                                     scaleX = artworkScale
@@ -1409,35 +1412,6 @@ fun ExpressivePlayerScreen(
                                             strokeWidth = 2.5f
                                         )
                                     }
-                                }
-                            }
-                        }
-                        if (showAlbumArt && !isSmall) {
-                            Row(
-                                modifier = Modifier.align(Alignment.Center).fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RhythmControlButton(
-                                    onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onToggleFavorite() },
-                                    shape = CircleShape,
-                                    containerColor = if (isFavorite) accentActiveContainer else controlsContainerColor,
-                                    contentColor = if (isFavorite) accentActiveContent else if (needsDarkSurfaces) ambientControlContent else monoFg,
-                                    size = if (isCompactWidth) 42.dp else 48.dp
-                                ) {
-                                    Icon(MaterialSymbolIcon("thumb_up", filled = isFavorite), stringResource(R.string.action_like), Modifier.size(22.dp),
-                                        tint = if (isFavorite) accentActiveContent else if (needsDarkSurfaces) ambientControlContent else monoFg)
-                                }
-                                RhythmControlButton(
-                                    onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onDislikeClick() },
-                                    shape = CircleShape,
-                                    containerColor = if (isDisliked || isQueuedForDelete) accentActiveContainer else controlsContainerColor,
-                                    contentColor = if (isDisliked || isQueuedForDelete) accentActiveContent else if (needsDarkSurfaces) ambientControlContent else monoFg,
-                                    size = if (isCompactWidth) 42.dp else 48.dp
-                                ) {
-                                    Icon(MaterialSymbolIcon(if (isQueuedForDelete) "delete_forever" else "thumb_down", filled = isDisliked || isQueuedForDelete),
-                                        stringResource(R.string.action_dislike), Modifier.size(22.dp),
-                                        tint = if (isDisliked || isQueuedForDelete) accentActiveContent else if (needsDarkSurfaces) ambientControlContent else monoFg)
                                 }
                             }
                         }
@@ -1616,6 +1590,26 @@ fun ExpressivePlayerScreen(
                                             containerColor = controlsContainerColor,
                                             contentColor = when { needsDarkSurfaces -> ambientControlContent; useAccentBackground -> accentFg; else -> monoFg },
                                             icon = RhythmIcons.Player.Lyrics
+                                        )
+                                        RhythmButtonWeighted(
+                                            onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onToggleFavorite() },
+                                            weight = 1f,
+                                            isFirst = false,
+                                            isLast = false,
+                                            containerColor = if (isFavorite) accentActiveContainer else controlsContainerColor,
+                                            contentColor = if (isFavorite) accentActiveContent else when { needsDarkSurfaces -> ambientControlContent; useAccentBackground -> accentFg; else -> monoFg },
+                                            icon = if (isFavorite) MaterialSymbolIcon("thumb_up", filled = true) else MaterialSymbolIcon("thumb_up", filled = false),
+                                            contentDescription = stringResource(R.string.action_like)
+                                        )
+                                        RhythmButtonWeighted(
+                                            onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onDislikeClick() },
+                                            weight = 1f,
+                                            isFirst = false,
+                                            isLast = true,
+                                            containerColor = if (isDisliked || isQueuedForDelete) accentActiveContainer else controlsContainerColor,
+                                            contentColor = if (isDisliked || isQueuedForDelete) accentActiveContent else when { needsDarkSurfaces -> ambientControlContent; useAccentBackground -> accentFg; else -> monoFg },
+                                            icon = MaterialSymbolIcon(if (isQueuedForDelete) "delete_forever" else "thumb_down", filled = isDisliked || isQueuedForDelete),
+                                            contentDescription = stringResource(R.string.action_dislike)
                                         )
                                     }
                                 }
