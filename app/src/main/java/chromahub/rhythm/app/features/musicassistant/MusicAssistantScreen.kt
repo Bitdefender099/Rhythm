@@ -243,9 +243,6 @@ fun MusicAssistantScreen(
                             OutlinedButton(onClick = {
                                 recordTrackSignal(MusicAssistantSignalType.LIKE)
                             }) { Text("Like") }
-                            OutlinedButton(onClick = {
-                                recordTrackSignal(MusicAssistantSignalType.DISLIKE)
-                            }) { Text("Dislike") }
                         }
                         Text(
                             "Track skips and completions are learned from playback progress while this screen is open.",
