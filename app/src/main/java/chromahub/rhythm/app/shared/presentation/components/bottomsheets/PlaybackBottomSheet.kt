@@ -11,6 +11,8 @@ import chromahub.rhythm.app.shared.presentation.components.icons.MaterialSymbolI
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import android.content.ContextWrapper
 import android.util.Log
 import android.view.ContextThemeWrapper
@@ -60,6 +62,8 @@ import chromahub.rhythm.app.shared.presentation.components.common.rememberSynced
 import kotlin.math.roundToInt
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.BottomSheetDefaults
@@ -1688,6 +1692,7 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
     var selectedUdn by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var showNetworkHelp by remember { mutableStateOf(false) }
     val castSession by CastOutputManager.session.collectAsState()
     var castAvailable by remember { mutableStateOf(true) }
     val selectedRenderer = connectedRenderer ?: renderers.firstOrNull { it.udn == selectedUdn }
@@ -1920,10 +1925,35 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                 Text("Searching for DLNA devices…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else if (renderers.isEmpty()) {
                 Text("No discovered DLNA devices. Tap Rescan to search again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { showNetworkHelp = true }) { Text("Troubleshoot network audio") }
             }
             if (status.isNotBlank()) {
                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+    if (showNetworkHelp) {
+        AlertDialog(
+            onDismissRequest = { showNetworkHelp = false },
+            title = { Text("No network audio devices found") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("DLNA / UPnP: connect the phone and receiver to the same Wi-Fi or Ethernet network. Enable media-renderer or network-control mode on the receiver, and disable guest-network or access-point isolation.")
+                    Text("Google Cast: power on the Cast device, connect it to the same local network, and use the Cast icon above to open Android's device chooser.")
+                    Text("For a Sony BDV receiver, verify its network connection and renderer control settings, then rescan while Rhythm remains open.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showNetworkHelp = false
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.onFailure { status = it.message ?: "Could not open Wi-Fi settings" }
+                }) { Text("Open Wi-Fi settings") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNetworkHelp = false }) { Text("Close") }
+            }
+        )
     }
 }

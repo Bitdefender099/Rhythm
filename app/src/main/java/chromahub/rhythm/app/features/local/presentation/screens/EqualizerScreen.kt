@@ -240,6 +240,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -699,11 +700,6 @@ fun EqualizerScreen(
         onBackClick = { navController.popBackStack() },
         headerActions = listOf(
             HeaderAction(
-                icon = MaterialSymbolIcon("auto_awesome", filled = true),
-                contentDescription = "Open Music Assistant",
-                onClick = { navController.navigate(Screen.MusicAssistant.route) }
-            ),
-            HeaderAction(
                 icon = RhythmIcons.More,
                 contentDescription = stringResource(R.string.content_desc_more_options),
                 onClick = {
@@ -786,6 +782,45 @@ fun EqualizerScreen(
                             }
                         )
                     )
+                )
+                val selectedDspMode = chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.fromStored(equalizerDspMode)
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.equalizer_graphic_mode)) },
+                    onClick = {
+                        showMenu = false
+                        viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64)
+                    },
+                    trailingIcon = {
+                        Switch(
+                            checked = selectedDspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64,
+                            onCheckedChange = { enabled ->
+                                showMenu = false
+                                viewModel.selectEqualizerDspMode(
+                                    if (enabled) chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64
+                                    else chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC
+                                )
+                            }
+                        )
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.equalizer_parametric_mode)) },
+                    onClick = {
+                        showMenu = false
+                        viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC)
+                    },
+                    trailingIcon = {
+                        Switch(
+                            checked = selectedDspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC,
+                            onCheckedChange = { enabled ->
+                                showMenu = false
+                                viewModel.selectEqualizerDspMode(
+                                    if (enabled) chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC
+                                    else chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64
+                                )
+                            }
+                        )
+                    }
                 )
             }
         },
