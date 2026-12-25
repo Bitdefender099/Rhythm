@@ -33,6 +33,17 @@ class PeqSettingsTest {
     }
 
     @Test
+    fun flatParametricDefaultsExposeSixtyFourEditableZeroGainBands() {
+        val flat = PeqSettings.flatParametric()
+
+        assertEquals(GraphicEq64.BAND_COUNT, flat.filters.size)
+        assertEquals(GraphicEq64.CENTER_FREQUENCIES_HZ.toList(), flat.filters.map { it.frequencyHz })
+        assertTrue(flat.filters.all { it.enabled && it.gainDb == 0.0 })
+        assertTrue(flat.isFlat)
+        assertEquals(64, flat.filters.map { it.id }.toSet().size)
+    }
+
+    @Test
     fun sanitizingRepairsDuplicateIdsWithoutDroppingBands() {
         val duplicate = PeqFilter(id = "same")
         val clean = PeqSettings(filters = listOf(duplicate, duplicate)).sanitized()
