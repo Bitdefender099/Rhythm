@@ -1272,10 +1272,13 @@ fun EqualizerScreen(
                                 val sliderState = rememberSliderState(value = displayedGains[index], trackRange = -15f..15f)
                                 LaunchedEffect(sliderState) {
                                     snapshotFlow { sliderState.value }.collect { value ->
-                                        val normalized = (kotlin.math.round(value * 10f) / 10f).coerceIn(-15f, 15f)
+                                        val normalized = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.sanitizeGainDb(value)
                                         if (normalized != displayedGains[index]) {
-                                            val next = displayedGains.toMutableList()
-                                            next[index] = normalized
+                                            val next = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.updateBandGain(
+                                                displayedGains,
+                                                index,
+                                                normalized
+                                            )
                                             displayedGains = next
                                             publishGraphicEq(next)
                                         }

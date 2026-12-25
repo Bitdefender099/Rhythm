@@ -20,6 +20,16 @@ object GraphicEq64 {
     /** RBJ cookbook Q for one-sixth-octave band spacing. */
     val BAND_Q: Double = sqrt(ratio) / (ratio - 1.0)
 
+    /** Preserve the live drag value; quantizing during a gesture causes visible snap-back. */
+    fun sanitizeGainDb(value: Float): Float =
+        value.takeIf { it.isFinite() }?.coerceIn(-15f, 15f) ?: 0f
+
+    /** Return a new snapshot with only the requested graphic band changed. */
+    fun updateBandGain(gains: List<Float>, index: Int, value: Float): List<Float> {
+        if (index !in gains.indices) return gains
+        return gains.toMutableList().also { it[index] = sanitizeGainDb(value) }
+    }
+
     fun interpolateLog(values: DoubleArray, sourceFrequenciesHz: DoubleArray): DoubleArray {
         if (values.isEmpty()) return DoubleArray(BAND_COUNT)
         require(values.size == sourceFrequenciesHz.size) { "value/frequency count mismatch" }

@@ -5,6 +5,25 @@ import org.junit.Test
 import kotlin.math.sin
 
 class GraphicEq64Test {
+    @Test fun bandUpdateChangesOnlyTheSelectedBandAndPreservesDragPrecision() {
+        val original = List(GraphicEq64.BAND_COUNT) { it.toFloat() }
+        val updated = GraphicEq64.updateBandGain(original, 23, 4.237f)
+
+        assertEquals(4.237f, updated[23], 0.000001f)
+        assertEquals(original.size, updated.size)
+        original.indices.filter { it != 23 }.forEach { index ->
+            assertEquals(original[index], updated[index], 0f)
+        }
+        assertEquals(original[23], original.toList()[23], 0f)
+    }
+
+    @Test fun bandGainSanitizationClampsBoundsWithoutRounding() {
+        assertEquals(1.237f, GraphicEq64.sanitizeGainDb(1.237f), 0.000001f)
+        assertEquals(-15f, GraphicEq64.sanitizeGainDb(-20f), 0f)
+        assertEquals(15f, GraphicEq64.sanitizeGainDb(20f), 0f)
+        assertEquals(0f, GraphicEq64.sanitizeGainDb(Float.NaN), 0f)
+    }
+
     @Test fun exact64LogCentersInclude20HzAnd20kHz() {
         val f = GraphicEq64.CENTER_FREQUENCIES_HZ
         assertEquals(64, f.size)
