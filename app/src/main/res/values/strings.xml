@@ -3595,4 +3595,25 @@
     <string name="smart_eq_separation">Instrument separation</string>
     <string name="smart_eq_separation_plain">Improve instrument separation and space between sounds.</string>
     <string name="smart_eq_air_plain">Add air and shimmer to cymbals and high frequencies.</string>
+
+    <!-- Missing default-locale strings for Persian translations -->
+    <string name="cast_dlna_no_devices_title">No devices found</string>
+    <string name="cast_dlna_no_devices_message">Make sure your phone and player are on the same Wi-Fi network. For DLNA, enable UPnP and network control on the receiver; for Cast, check Google Cast service and local network access.</string>
+    <string name="cast_dlna_help_network">Check network connection and access point</string>
+    <string name="cast_dlna_help_upnp">Enable UPnP / DLNA on the player</string>
+    <string name="cast_dlna_help_cast">Check Google Cast service and updates</string>
+    <string name="cast_dlna_retry_scan">Scan again</string>
+    <string name="cast_dlna_open_settings">Network settings</string>
+    <string name="cast_dlna_help_link">Network playback troubleshooting guide</string>
+    <string name="equalizer_graphic_switch">Graphic equalizer</string>
+    <string name="equalizer_parametric_switch">Parametric equalizer</string>
+    <string name="equalizer_flat_peq_default">64 flat filters with zero-decibel gain are ready to edit.</string>
+    <string name="music_assistant">Music Assistant</string>
+    <string name="music_assistant_state_recovered">Assistant settings were restored.</string>
+    <string name="dlna_scan_in_progress">Searching for network players</string>
+    <string name="dlna_renderer_not_found">No compatible player was found on the network.</string>
+    <string name="dlna_check_same_network">The phone and destination device must be connected to the same local network.</string>
+    <string name="dlna_enable_media_sharing">Enable media sharing and remote control in the device settings.</string>
+    <string name="cast_check_local_network_permission">Check permission to access devices on the local network.</string>
+    <string name="equalizer_drag_band_hint">To change gain, drag only the handle for that band.</string>
 </resources>
