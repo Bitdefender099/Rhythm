@@ -1110,6 +1110,7 @@ fun EqualizerScreen(
             var peqDraft by remember(parametricEqJson) {
                 mutableStateOf(activePeqSettings ?: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.flatParametric())
             }
+            var expandedPeqFilterId by rememberSaveable(parametricEqJson) { mutableStateOf<String?>(null) }
 
             fun publishGraphicEq(
                 gains: List<Float>,
@@ -1383,10 +1384,46 @@ fun EqualizerScreen(
                             }
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                peqDraft.filters.forEachIndexed { index, filter ->
-                                    key(filter.id) {
+                                Text(
+                                    stringResource(R.string.equalizer_parametric_editor_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                // Keep all 64 prebuilt filters available, but mount only compact
+                                // selectors in the grid and one detailed editor at a time.
+                                LazyVerticalGrid(
+                                    columns = GridCells.Adaptive(minSize = 88.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 252.dp),
+                                    contentPadding = PaddingValues(2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    items(peqDraft.filters, key = { it.id }) { item ->
+                                        val index = peqDraft.filters.indexOfFirst { it.id == item.id }
+                                        val selected = expandedPeqFilterId == item.id
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = {
+                                                expandedPeqFilterId = if (selected) null else item.id
+                                            },
+                                            label = {
+                                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                                    Text(stringResource(R.string.equalizer_filter_index, index + 1))
+                                                    Text(
+                                                        String.format(Locale.ROOT, "%.0f Hz", item.frequencyHz),
+                                                        style = MaterialTheme.typography.labelSmall
+                                                    )
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                                val selectedIndex = peqDraft.filters.indexOfFirst { it.id == expandedPeqFilterId }
+                                if (selectedIndex >= 0) {
+                                    val filter = peqDraft.filters[selectedIndex]
                                     Surface(
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         shape = RoundedCornerShape(14.dp),
@@ -1394,13 +1431,19 @@ fun EqualizerScreen(
                                     ) {
                                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(stringResource(R.string.equalizer_filter_index, index + 1), modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                                                Text(
+                                                    stringResource(R.string.equalizer_filter_index, selectedIndex + 1),
+                                                    modifier = Modifier.weight(1f),
+                                                    style = MaterialTheme.typography.labelLarge
+                                                )
                                                 PeqFilterTypePicker(
                                                     selected = filter.type,
                                                     enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
                                                     onSelected = { type ->
                                                         val updated = peqDraft.copy(
-                                                            filters = peqDraft.filters.toMutableList().also { it[index] = filter.copy(type = type) },
+                                                            filters = peqDraft.filters.toMutableList().also {
+                                                                it[selectedIndex] = filter.copy(type = type)
+                                                            },
                                                             sourceName = "Manual PEQ"
                                                         ).sanitized()
                                                         peqDraft = updated
@@ -1410,8 +1453,12 @@ fun EqualizerScreen(
                                                 TextButton(
                                                     enabled = peqDraft.filters.size > 1 && !isOffloadEnforced && !isBitPerfectActive,
                                                     onClick = {
-                                                        val updated = peqDraft.copy(filters = peqDraft.filters.filterIndexed { i, _ -> i != index })
+                                                        val removedId = filter.id
+                                                        val updated = peqDraft.copy(
+                                                            filters = peqDraft.filters.filterNot { it.id == removedId }
+                                                        ).sanitized()
                                                         peqDraft = updated
+                                                        expandedPeqFilterId = null
                                                         viewModel.saveParametricEqSettings(updated)
                                                     }
                                                 ) { Text(stringResource(R.string.equalizer_remove_filter)) }
@@ -1424,8 +1471,14 @@ fun EqualizerScreen(
                                                     clamp = chromahub.rhythm.app.infrastructure.audio.peq.PeqNumericInput::frequencyHz,
                                                     modifier = Modifier.weight(1f),
                                                     onCommit = { value ->
-                                                        val updated = peqDraft.copy(filters = peqDraft.filters.toMutableList().also { it[index] = filter.copy(frequencyHz = value) }, sourceName = "Manual PEQ").sanitized()
-                                                        peqDraft = updated; viewModel.saveParametricEqSettings(updated)
+                                                        val updated = peqDraft.copy(
+                                                            filters = peqDraft.filters.toMutableList().also {
+                                                                it[selectedIndex] = filter.copy(frequencyHz = value)
+                                                            },
+                                                            sourceName = "Manual PEQ"
+                                                        ).sanitized()
+                                                        peqDraft = updated
+                                                        viewModel.saveParametricEqSettings(updated)
                                                     }
                                                 )
                                                 NumericPeqField(
@@ -1435,8 +1488,14 @@ fun EqualizerScreen(
                                                     clamp = chromahub.rhythm.app.infrastructure.audio.peq.PeqNumericInput::gainDb,
                                                     modifier = Modifier.weight(1f),
                                                     onCommit = { value ->
-                                                        val updated = peqDraft.copy(filters = peqDraft.filters.toMutableList().also { it[index] = filter.copy(gainDb = value) }, sourceName = "Manual PEQ").sanitized()
-                                                        peqDraft = updated; viewModel.saveParametricEqSettings(updated)
+                                                        val updated = peqDraft.copy(
+                                                            filters = peqDraft.filters.toMutableList().also {
+                                                                it[selectedIndex] = filter.copy(gainDb = value)
+                                                            },
+                                                            sourceName = "Manual PEQ"
+                                                        ).sanitized()
+                                                        peqDraft = updated
+                                                        viewModel.saveParametricEqSettings(updated)
                                                     }
                                                 )
                                                 NumericPeqField(
@@ -1446,8 +1505,14 @@ fun EqualizerScreen(
                                                     clamp = chromahub.rhythm.app.infrastructure.audio.peq.PeqNumericInput::q,
                                                     modifier = Modifier.weight(1f),
                                                     onCommit = { value ->
-                                                        val updated = peqDraft.copy(filters = peqDraft.filters.toMutableList().also { it[index] = filter.copy(q = value) }, sourceName = "Manual PEQ").sanitized()
-                                                        peqDraft = updated; viewModel.saveParametricEqSettings(updated)
+                                                        val updated = peqDraft.copy(
+                                                            filters = peqDraft.filters.toMutableList().also {
+                                                                it[selectedIndex] = filter.copy(q = value)
+                                                            },
+                                                            sourceName = "Manual PEQ"
+                                                        ).sanitized()
+                                                        peqDraft = updated
+                                                        viewModel.saveParametricEqSettings(updated)
                                                     }
                                                 )
                                             }
@@ -1456,7 +1521,9 @@ fun EqualizerScreen(
                                                 enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
                                                 onUpdate = { changedFilter ->
                                                     val updated = peqDraft.copy(
-                                                        filters = peqDraft.filters.toMutableList().also { it[index] = changedFilter },
+                                                        filters = peqDraft.filters.toMutableList().also {
+                                                            it[selectedIndex] = changedFilter
+                                                        },
                                                         sourceName = "Manual PEQ"
                                                     ).sanitized()
                                                     peqDraft = updated
@@ -1465,12 +1532,8 @@ fun EqualizerScreen(
                                             )
                                         }
                                     }
-                                    }
                                 }
                             }
-                        }
-                    }
-                }
 
                 if (dspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC &&
                     doublePrecisionPeqEnabled && isAutoEQPresetActive && isEqualizerEnabled) {
