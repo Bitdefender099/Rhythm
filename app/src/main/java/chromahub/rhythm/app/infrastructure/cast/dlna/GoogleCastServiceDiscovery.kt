@@ -66,7 +66,7 @@ object GoogleCastServiceDiscovery {
             .onSuccess {
                 stopHandler.postDelayed({
                     discoveryListener?.let { active -> runCatching { nsd.stopServiceDiscovery(active) } }
-                }, 8_000L)
+                }, 30_000L)
             }
             .onFailure {
                 started.set(false)

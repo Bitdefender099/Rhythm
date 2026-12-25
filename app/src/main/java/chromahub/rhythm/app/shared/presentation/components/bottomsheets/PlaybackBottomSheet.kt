@@ -128,6 +128,7 @@ import kotlinx.coroutines.withContext
 import chromahub.rhythm.app.R
 import chromahub.rhythm.app.infrastructure.cast.CastOutputManager
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaDiagnosticLog
+import chromahub.rhythm.app.infrastructure.cast.dlna.GoogleCastServiceDiscovery
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaOutputRepository
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
 import chromahub.rhythm.app.shared.data.model.PlaybackLocation
@@ -1700,6 +1701,7 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
     val streaming = connectedRenderer != null || (castSession != null && DlnaPcmStreamServer.isActive)
 
     LaunchedEffect(context) {
+        GoogleCastServiceDiscovery.start(context)
         runCatching { CastOutputManager.initialize(context) }
             .onFailure {
                 castAvailable = false
@@ -1759,6 +1761,14 @@ private fun DlnaOutputCard(context: Context, currentSong: Song?) {
                                     }
                                 }
                             }.also { button ->
+                                // Initialize Cast before registering the MediaRouteButton selector.
+                                // The AndroidView factory can run before LaunchedEffect; relying on
+                                // the later effect leaves the first chooser with no active session manager.
+                                runCatching { CastOutputManager.initialize(buttonContext) }
+                                    .onFailure {
+                                        castAvailable = false
+                                        status = it.message ?: "Google Cast is unavailable"
+                                    }
                                 if (hostActivity == null) {
                                     button.isEnabled = false
                                     castAvailable = false
