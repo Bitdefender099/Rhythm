@@ -7,6 +7,7 @@ package chromahub.rhythm.app.infrastructure.cast.dlna
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,10 +77,17 @@ object DlnaClient {
                 GoogleCastServiceDiscovery.start(it.applicationContext)
             }
             DlnaDiagnosticLog.record("mmupnp SSDP discovery started; search=ssdp:all; timeout=${timeoutMs}ms")
+            Log.d("SadrDlna", "ssdp_start target=ssdp:all timeoutMs=$timeoutMs retries=mmupnp-managed")
             val point = getControlPoint()
             // Keep existing UPnP services alive while refreshing the device list. Clearing
             // this map during a live stream invalidates the selected renderer's AVTransport.
-            point.search(null)
+            try {
+                point.search(null)
+                Log.d("SadrDlna", "ssdp_search_submitted deviceCountBeforeWait=${point.deviceListSize}")
+            } catch (error: Throwable) {
+                Log.w("SadrDlna", "ssdp_search_error type=${error.javaClass.simpleName} message=${error.message}", error)
+                throw error
+            }
             delay(timeoutMs.toLong())
 
             val allDevices = ArrayList<Device>()
@@ -91,6 +99,7 @@ object DlnaClient {
             }
             point.deviceList.forEach(::collect)
 
+            Log.d("SadrDlna", "ssdp_results roots=${point.deviceListSize} parsed=${allDevices.size} waitMs=$timeoutMs")
             DlnaDiagnosticLog.record("mmupnp UPnP devices parsed=${allDevices.size}; roots=${point.deviceListSize}")
             val prefs = context?.applicationContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val renderers = allDevices.mapNotNull { device ->
@@ -107,6 +116,7 @@ object DlnaClient {
                 )
                 val service = findAvTransport(device)
                 if (service == null || !hasRequiredActions(service)) {
+                    Log.w("SadrDlna", "device_rejected name=${device.friendlyName} udn=${device.udn} rendererType=$isRenderer avTransport=${service != null} requiredActions=${service?.let(::hasRequiredActions) == true}")
                     DlnaDiagnosticLog.record(
                         "UPnP device ignored: name=${device.friendlyName}; type=${device.deviceType}; AVTransport=${service?.serviceType ?: "missing"}"
                     )
@@ -170,6 +180,7 @@ object DlnaClient {
                         DlnaDiagnosticLog.record("Using revalidated cached DLNA profile: ${learned.friendlyName}; Sink entries=${learned.sinkProtocolInfo.size}; WAV=${learned.supportsPcmWav}")
                     }
                 }
+                Log.d("SadrDlna", "device_accepted name=${device.friendlyName} udn=${device.udn} deviceType=${device.deviceType} service=${service.serviceType}")
                 val renderer = DlnaRenderer(
                     friendlyName = device.friendlyName.ifBlank { "DLNA renderer" },
                     udn = device.udn,
@@ -194,6 +205,7 @@ object DlnaClient {
                 renderer
             }.distinctBy { it.udn }
 
+            Log.d("SadrDlna", "ssdp_complete parsed=${allDevices.size} validRenderers=${renderers.size} names=${renderers.joinToString(limit = 12) { it.friendlyName }}")
             DlnaDiagnosticLog.record("mmupnp discovery finished; valid renderers=${renderers.size}")
             renderers
         }
@@ -474,7 +486,7 @@ object DlnaClient {
                 if (type != null && id != null) "$type [$id]" else it
             }
         }.distinct().sorted()
-    }.getOrDefault(emptyList())
+    }.onFailure { Log.w("SadrDlna", "service_list_read_error type=${it.javaClass.simpleName} message=${it.message}", it) }.getOrDefault(emptyList())
 
     private fun findAvTransport(device: Device): Service? =
         device.findServiceById(AVT_SERVICE_ID)
