@@ -1511,6 +1511,10 @@ fun EqualizerScreen(
             }
         }
 
+            }
+            }
+        }
+
         val audioEffectsContent: @Composable (Boolean) -> Unit = { stackInColumn ->
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -1798,9 +1802,6 @@ fun EqualizerScreen(
             )
         }
     }
-}
-
-
 }
 
 @Composable
