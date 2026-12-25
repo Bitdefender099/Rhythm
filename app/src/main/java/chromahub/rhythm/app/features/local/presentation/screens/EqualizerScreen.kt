@@ -1801,6 +1801,8 @@ fun EqualizerScreen(
 }
 
 
+}
+
 @Composable
 private fun FrequencyResponseCurve(
     modifier: Modifier = Modifier,
