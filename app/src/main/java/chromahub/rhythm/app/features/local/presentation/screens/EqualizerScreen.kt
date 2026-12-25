@@ -1278,23 +1278,32 @@ fun EqualizerScreen(
                                     else -> String.format(Locale.ROOT, "%.0f", frequency)
                                 }
                                 val sliderState = rememberSliderState(value = displayedGains[index], trackRange = -15f..15f)
+                                // Every band effect survives list updates. Read the latest complete
+                                // snapshot so a drag on one band cannot publish a stale copy of the
+                                // other 63 bands.
+                                val latestDisplayedGains by rememberUpdatedState(displayedGains)
                                 LaunchedEffect(sliderState) {
                                     snapshotFlow { sliderState.value }.collect { value ->
                                         val normalized = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.sanitizeGainDb(value)
-                                        if (normalized != displayedGains[index]) {
-                                            val next = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.updateBandGain(
-                                                displayedGains,
+                                        val latest = latestDisplayedGains
+                                        if (kotlin.math.abs(normalized - latest[index]) > 0.001f) {
+                                            val updated = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.updateBandGain(
+                                                latest,
                                                 index,
                                                 normalized
                                             )
-                                            displayedGains = next
-                                            publishGraphicEq(next)
+                                            displayedGains = updated
+                                            publishGraphicEq(updated)
                                         }
                                     }
                                 }
                                 SideEffect {
-                                    val externalValue = displayedGains[index]
-                                    if (sliderState.value != externalValue) sliderState.value = externalValue
+                                    // Do not let a repository/DSP snapshot pull a finger-held
+                                    // slider backwards during the active gesture.
+                                    val externalValue = latestDisplayedGains[index]
+                                    if (!sliderState.isDragging && sliderState.value != externalValue) {
+                                        sliderState.value = externalValue
+                                    }
                                 }
                                 Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(text = String.format(Locale.ROOT, "%+.1f", displayedGains[index]), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
