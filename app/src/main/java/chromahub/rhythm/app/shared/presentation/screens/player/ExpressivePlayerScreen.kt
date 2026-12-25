@@ -1415,6 +1415,38 @@ fun ExpressivePlayerScreen(
                                 }
                             }
                         }
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth(0.72f)
+                                .padding(bottom = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = {
+                                HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                                onToggleFavorite()
+                            }) {
+                                Icon(
+                                    imageVector = MaterialSymbolIcon("thumb_up", filled = isFavorite),
+                                    contentDescription = stringResource(R.string.action_like),
+                                    tint = if (isFavorite) primaryColor else monoFg
+                                )
+                            }
+                            IconButton(onClick = {
+                                HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                                onDislikeClick()
+                            }) {
+                                Icon(
+                                    imageVector = MaterialSymbolIcon(
+                                        if (isQueuedForDelete) "delete_forever" else "thumb_down",
+                                        filled = isDisliked || isQueuedForDelete
+                                    ),
+                                    contentDescription = stringResource(R.string.action_dislike),
+                                    tint = if (isDisliked || isQueuedForDelete) primaryColor else monoFg
+                                )
+                            }
+                        }
                     }
                 }
 
