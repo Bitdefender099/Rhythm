@@ -1709,19 +1709,85 @@ private class SeasonAmplitudeAudioBufferSink(
             return
         }
 
-        // Bound the work per decoded buffer while retaining a stable RMS estimate.
+        // Observe processed PCM with bounded RMS + 256-point spectral analysis.
+        // This is a read-only tee: playback samples and DSP ordering are untouched.
         val stride = maxOf(1, sampleCount / 512)
         val end = pcm.limit() - 1
         var index = pcm.position()
         var sampled = 0
         var sumSquares = 0.0
+        val fftInput = FloatArray(256)
+        var fftCount = 0
         while (index < end) {
             val sample = pcm.getShort(index).toFloat() / 32768f
             sumSquares += sample * sample
             sampled++
+            if (fftCount < fftInput.size) fftInput[fftCount++] = sample
             index += stride * 2
         }
         val rms = if (sampled == 0) 0f else sqrt(sumSquares / sampled).toFloat()
-        onAmplitude((rms * 3.2f).coerceIn(0f, 1f))
+        val spectral = if (fftCount == fftInput.size) spectralEnergy(fftInput) else 0f
+        onAmplitude((rms * 2.7f + spectral * 1.15f).coerceIn(0f, 1f))
+    }
+
+    /** Radix-2 Cooley-Tukey FFT; returns a normalized, frequency-weighted energy envelope. */
+    private fun spectralEnergy(input: FloatArray): Float {
+        val n = input.size
+        val real = DoubleArray(n)
+        val imag = DoubleArray(n)
+        for (i in 0 until n) {
+            val window = 0.5 - 0.5 * kotlin.math.cos(2.0 * Math.PI * i / (n - 1))
+            real[i] = input[i] * window
+        }
+        var j = 0
+        for (i in 1 until n) {
+            var bit = n shr 1
+            while ((j and bit) != 0) {
+                j = j xor bit
+                bit = bit shr 1
+            }
+            j = j xor bit
+            if (i < j) {
+                val r = real[i]; real[i] = real[j]; real[j] = r
+                val im = imag[i]; imag[i] = imag[j]; imag[j] = im
+            }
+        }
+        var length = 2
+        while (length <= n) {
+            val angle = -2.0 * Math.PI / length
+            val stepReal = kotlin.math.cos(angle)
+            val stepImag = kotlin.math.sin(angle)
+            for (start in 0 until n step length) {
+                var wr = 1.0
+                var wi = 0.0
+                for (offset in 0 until length / 2) {
+                    val even = start + offset
+                    val odd = even + length / 2
+                    val tr = wr * real[odd] - wi * imag[odd]
+                    val ti = wr * imag[odd] + wi * real[odd]
+                    real[odd] = real[even] - tr
+                    imag[odd] = imag[even] - ti
+                    real[even] += tr
+                    imag[even] += ti
+                    val nextWr = wr * stepReal - wi * stepImag
+                    wi = wr * stepImag + wi * stepReal
+                    wr = nextWr
+                }
+            }
+            length = length shl 1
+        }
+        var bass = 0.0
+        var mid = 0.0
+        var treble = 0.0
+        for (bin in 2..(n / 2 - 1)) {
+            val magnitude = kotlin.math.sqrt(real[bin] * real[bin] + imag[bin] * imag[bin]) / n
+            when (bin) {
+                in 2..12 -> bass += magnitude
+                in 13..48 -> mid += magnitude
+                else -> treble += magnitude
+            }
+        }
+        val weighted = bass * 1.35 + mid * 0.9 + treble * 0.55
+        return (weighted * 5.0).toFloat().coerceIn(0f, 1f)
     }
 }
