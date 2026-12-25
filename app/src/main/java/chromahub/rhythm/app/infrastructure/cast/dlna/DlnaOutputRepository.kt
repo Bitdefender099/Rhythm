@@ -7,6 +7,7 @@ package chromahub.rhythm.app.infrastructure.cast.dlna
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,24 +55,42 @@ object DlnaOutputRepository {
     val isDiscovering: StateFlow<Boolean> = _isDiscovering
 
     suspend fun discover(context: Context): List<DlnaRenderer> = discoveryMutex.withLock {
+        val startedAt = SystemClock.elapsedRealtime()
+        Log.d("SadrDlna", "scan_start timeoutMs=4000 cached=${_devices.value.size} discovering=${_isDiscovering.value}")
         _isDiscovering.value = true
         var multicastLock: WifiManager.MulticastLock? = null
         try {
             val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            multicastLock = wifi?.createMulticastLock("Rhythm-DLNA-discovery")?.apply {
-                setReferenceCounted(false)
-                acquire()
+            multicastLock = runCatching {
+                wifi?.createMulticastLock("Rhythm-DLNA-discovery")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }.onFailure { Log.w("SadrDlna", "multicast_acquire_error type=${it.javaClass.simpleName} message=${it.message}", it) }
+                .getOrNull()
+            Log.d("SadrDlna", "multicast_lock available=${wifi != null} acquired=${multicastLock?.isHeld == true} refCounted=false")
+            val found = try {
+                withTimeout(12_000L) {
+                    DlnaClient.discover(context.applicationContext, timeoutMs = 4_000)
+                }
+            } catch (error: Throwable) {
+                Log.w("SadrDlna", "scan_error elapsedMs=${SystemClock.elapsedRealtime() - startedAt} type=${error.javaClass.simpleName} message=${error.message}", error)
+                throw error
             }
-            val found = withTimeout(12_000L) {
-                DlnaClient.discover(context.applicationContext, timeoutMs = 4_000)
-            }
+            Log.d("SadrDlna", "scan_devices_found count=${found.size} names=${found.joinToString(limit = 12) { it.friendlyName }}")
+            val previousCount = _devices.value.size
             val merged = mergeDlnaRenderers(_devices.value, found, _connectedRenderer.value)
             _devices.value = merged
+            Log.d("SadrDlna", "state_emit found=${found.size} previous=$previousCount visible=${merged.size} connected=${_connectedRenderer.value?.friendlyName ?: "none"} elapsedMs=${SystemClock.elapsedRealtime() - startedAt}")
             DlnaDiagnosticLog.record("Shared DLNA repository refreshed; visible renderers=${merged.size}")
             merged
         } finally {
-            runCatching { if (multicastLock?.isHeld == true) multicastLock?.release() }
+            val heldBeforeRelease = multicastLock?.isHeld == true
+            runCatching { if (heldBeforeRelease) multicastLock?.release() }
+                .onFailure { Log.w("SadrDlna", "multicast_release_error type=${it.javaClass.simpleName} message=${it.message}", it) }
+            Log.d("SadrDlna", "multicast_release heldBefore=$heldBeforeRelease heldAfter=${multicastLock?.isHeld == true}")
             _isDiscovering.value = false
+            Log.d("SadrDlna", "scan_end discovering=false elapsedMs=${SystemClock.elapsedRealtime() - startedAt}")
         }
     }
 
