@@ -71,7 +71,10 @@ object DlnaClient {
     /** Discover renderers and negotiate their advertised DLNA Sink protocol capabilities. */
     suspend fun discover(context: Context? = null, timeoutMs: Int = 5500): List<DlnaRenderer> =
         withContext(Dispatchers.IO) {
-            context?.let { DlnaAdaptiveLearning.initialize(it) }
+            context?.let {
+                DlnaAdaptiveLearning.initialize(it)
+                GoogleCastServiceDiscovery.start(it.applicationContext)
+            }
             DlnaDiagnosticLog.record("mmupnp SSDP discovery started; search=ssdp:all; timeout=${timeoutMs}ms")
             val point = getControlPoint()
             // Keep existing UPnP services alive while refreshing the device list. Clearing
@@ -93,12 +96,14 @@ object DlnaClient {
             val renderers = allDevices.mapNotNull { device ->
                 val advertisedServices = readAdvertisedServices(device)
                 val isRenderer = device.deviceType.startsWith(RENDERER_DEVICE_PREFIX, ignoreCase = true)
+                val upnpHost = runCatching { URL(device.location).host }.getOrNull()
+                val castAdvertisement = GoogleCastServiceDiscovery.advertisementFor(upnpHost)
                 DlnaDiagnosticLog.record(
                     "UPnP advertisement: name=${device.friendlyName}; manufacturer=${device.manufacture.orEmpty()}; " +
                         "model=${device.modelName}; modelNumber=${device.modelNumber.orEmpty()}; UDN=${device.udn}; " +
                         "deviceType=${device.deviceType}; UPnP MediaRenderer=$isRenderer; " +
                         "UPnP services=${advertisedServices.ifEmpty { listOf("service list unavailable") }.joinToString(" | ")}; " +
-                        "Google Cast=mDNS/session discovery is separate from UPnP"
+                        "Google Cast=${castAdvertisement ?: "not yet observed by mDNS"}"
                 )
                 val service = findAvTransport(device)
                 if (service == null || !hasRequiredActions(service)) {
