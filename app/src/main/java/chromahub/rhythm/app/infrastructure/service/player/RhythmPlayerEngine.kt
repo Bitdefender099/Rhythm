@@ -36,6 +36,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.media3.common.TrackSelectionParameters
 import chromahub.rhythm.app.shared.data.model.AppSettings
+import chromahub.rhythm.app.shared.data.model.SeasonVisualizationMode
 import android.net.Uri
 import chromahub.rhythm.app.infrastructure.audio.RhythmBassBoostProcessor
 import chromahub.rhythm.app.infrastructure.audio.RhythmSpatializationProcessor
@@ -672,8 +673,13 @@ class RhythmPlayerEngine(
                 val seasonAmplitudeProcessor = TeeAudioProcessor(
                     SeasonAmplitudeAudioBufferSink(
                         onAmplitude = { amplitude ->
-                            lastSeasonAudioBufferNanos.set(SystemClock.elapsedRealtimeNanos())
-                            _seasonAmplitude.value = amplitude
+                            if (appSettings.seasonVisualizationMode.value == SeasonVisualizationMode.OFF) {
+                                lastSeasonAudioBufferNanos.set(0L)
+                                _seasonAmplitude.value = 0f
+                            } else {
+                                lastSeasonAudioBufferNanos.set(SystemClock.elapsedRealtimeNanos())
+                                _seasonAmplitude.value = amplitude
+                            }
                         },
                         onReset = {
                             lastSeasonAudioBufferNanos.set(0L)
