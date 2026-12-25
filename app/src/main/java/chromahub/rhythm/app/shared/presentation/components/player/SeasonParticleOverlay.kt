@@ -157,6 +157,7 @@ private class Particle {
 private class Drop {
     var x = 0f; var y = 0f; var r = 0f; var v = 0f; var terminal = 0f
     var hold = 0f; var age = 0f; var phase = 0f; var startY = 0f
+    var vx = 0f; var adhesion = 0f; var impact = 0f
 }
 
 private class Settled { var x = 0f; var y = 0f; var size = 0f; var angle = 0f; var color = 0 }
@@ -222,8 +223,11 @@ private class Scene(
         d.startY = d.y
         d.r = (5f + rng.nextFloat() * 6f) * density
         d.v = 0f
+        d.vx = 0f
         d.terminal = h * (.08f + rng.nextFloat() * .1f)
-        d.hold = .5f + rng.nextFloat() * 6f   // clings before it starts to run
+        d.hold = .8f + rng.nextFloat() * 5.2f // surface tension holds the bead before it releases
+        d.adhesion = .72f + rng.nextFloat() * .25f
+        d.impact = .35f + rng.nextFloat() * .65f
         d.age = 0f
         d.phase = rng.nextFloat() * 6.28f
     }
@@ -251,10 +255,22 @@ private class Scene(
         for (p in particles) move(p)
         for (d in drops) {
             d.age += dt
-            if (d.age > d.hold) d.v += (d.terminal * (1f + ctx.amp * .4f) - d.v) * min(1f, dt * 1.5f)
-            d.y += d.v * dt
-            d.x += sin(d.y / (18f * density) + d.phase) * d.v * .12f * dt
-            if (d.y > h + 40f) spawn(d)
+            if (d.age > d.hold) {
+                // A released bead accelerates under gravity, then settles at a size-dependent
+                // terminal speed; adhesion and music-driven airflow create subtle glass drift.
+                val release = ((d.age - d.hold) / 1.1f).coerceIn(0f, 1f)
+                val gravity = h * (.19f + ctx.amp * .035f) * (1f - d.adhesion * .35f)
+                d.v = min(d.terminal * (1f + ctx.amp * .22f), d.v + gravity * dt * release)
+                val airflow = sin(ctx.time * .7f + d.phase) * .16f + ctx.wind * .035f
+                d.vx += (airflow * h - d.vx * (1.4f + d.adhesion)) * dt
+                d.x += d.vx * dt + sin(d.y / (22f * density) + d.phase) * d.v * .055f * dt
+                d.y += d.v * dt
+            } else {
+                // Tiny impact settling and capillary creep before the droplet begins to slide.
+                d.impact *= (1f - dt * 1.8f).coerceAtLeast(.0f)
+                d.x += sin(ctx.time * .8f + d.phase) * d.impact * density * .12f * dt
+            }
+            if (d.y > h + 40f || d.x < -d.r * 4f || d.x > w + d.r * 4f) spawn(d)
         }
         for (i in rain.indices step 2) {
             rain[i + 1] += h * (1.1f + (i % 6) * .1f) * (1f + ctx.amp) * dt
