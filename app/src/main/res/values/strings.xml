@@ -1,7 +1,7 @@
 <resources>
     <string name="network_audio_no_devices_title">No network audio devices found</string>
     <string name="network_audio_dlna_help">DLNA / UPnP: connect the phone and receiver to the same Wi-Fi or Ethernet network. Enable media-renderer or network-control mode on the receiver, and disable guest-network or access-point isolation.</string>
-    <string name="network_audio_cast_help">Google Cast: power on the Cast device, connect it to the same local network, and use the Cast icon above to open Android's device chooser.</string>
+    <string name="network_audio_cast_help">Google Cast: power on the Cast device, connect it to the same local network, and use the Cast icon above to open the Android device chooser.</string>
     <string name="network_audio_sony_help">For a Sony BDV receiver, verify its network connection and renderer control settings, then rescan while Rhythm remains open.</string>
     <string name="network_audio_wifi_settings">Open Wi-Fi settings</string>
     <string name="network_audio_close">Close</string>
