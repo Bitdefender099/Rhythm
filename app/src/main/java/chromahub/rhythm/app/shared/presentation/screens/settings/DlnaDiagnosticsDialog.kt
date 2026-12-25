@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaDiagnosticLog
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaAdaptiveLearning
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaOutputRepository
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaConnectionState
 import kotlinx.coroutines.launch
@@ -142,6 +143,13 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
                         onClick = { clipboard.setText(AnnotatedString(DlnaDiagnosticLog.snapshot())) },
                         enabled = DlnaDiagnosticLog.snapshot().isNotBlank()
                     ) { Text("Copy diagnostics") }
+                    OutlinedButton(
+                        onClick = {
+                            DlnaAdaptiveLearning.resetLearnedProfiles(context)
+                            status = "Saved DLNA learning was reset. New attempts will learn from clean results."
+                        },
+                        enabled = !busy && !streaming
+                    ) { Text("Reset learned modes") }
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),

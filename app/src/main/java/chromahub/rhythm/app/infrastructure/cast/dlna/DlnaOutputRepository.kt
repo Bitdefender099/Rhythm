@@ -81,7 +81,8 @@ object DlnaOutputRepository {
         title: String,
         artist: String = "",
         album: String = "",
-        trackNumber: Int? = null
+        trackNumber: Int? = null,
+        durationMs: Long? = null
     ): String = connectionMutex.withLock {
         streamMonitorJob?.cancel()
         _connectedRenderer.value = null
@@ -97,7 +98,8 @@ object DlnaOutputRepository {
                 mimeType = "audio/wav",
                 artist = artist,
                 album = album,
-                trackNumber = trackNumber
+                trackNumber = trackNumber,
+                durationMs = durationMs
             )
             _devices.value = mergeDlnaRenderers(_devices.value, listOf(renderer), renderer)
             _connectedRenderer.value = renderer

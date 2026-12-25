@@ -43,7 +43,7 @@ object DlnaPcmStreamServer {
     private val clientStreaming = AtomicBoolean(false)
     private val firstPcmChunkLogged = AtomicBoolean(false)
     private data class RawPcmChunk(val bytes: ByteArray, val format: Format, val enqueuedAtMs: Long)
-    @Volatile private var activeFifoBridge: DlnaFifoBridge? = null
+    private val activeFifoBridges = DlnaStreamSessions<Socket, DlnaFifoBridge>()
     @Volatile private var fifoBufferCapacityBytes = DlnaFifoBridge.DEFAULT_CAPACITY_BYTES
     private val rawQueue = ArrayBlockingQueue<RawPcmChunk>(QUEUE_DEPTH)
     @Volatile private var appContext: Context? = null
@@ -51,7 +51,6 @@ object DlnaPcmStreamServer {
     @Volatile private var server: ServerSocket? = null
     @Volatile private var serverThread: Thread? = null
     @Volatile private var pcmWorkerThread: Thread? = null
-    @Volatile private var activeStreamClient: Socket? = null
     @Volatile private var responseContentType = "audio/wav"
     @Volatile private var outputIsL16 = false
     @Volatile private var responseContentFeatures: String? = null
@@ -90,23 +89,16 @@ object DlnaPcmStreamServer {
 
     val hasBoundedWavResource: Boolean get() = boundedWavResource != null
     val isActive: Boolean get() = active.get()
-    val isClientStreaming: Boolean get() = clientStreaming.get()
+    val isClientStreaming: Boolean get() = activeFifoBridges.isNotEmpty()
     val formatDescription: String get() = lastFormat
 
     /** Configure the HTTP representation from the exact protocol selected during Sink negotiation. */
     @Synchronized
     fun configureRenderer(protocolInfo: String, rendererModel: String = "", requestedRate: Int? = null, method: String = DlnaAdaptiveLearning.CLOSE_DELIMITED) {
-        // A fallback may reconfigure the representation while an older GET is still open.
-        // Close that session before changing shared framing/PCM state so one HTTP response
-        // can never switch from close-delimited to chunked (or change sample rate) mid-body.
-        activeStreamClient?.let { previous ->
-            activeStreamClient = null
-            clientStreaming.set(false)
-            activeFifoBridge?.abort("adaptive DLNA output profile changed")
-            activeFifoBridge = null
-            runCatching { previous.close() }
-            RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
-            DlnaDiagnosticLog.record("Closed previous HTTP stream before applying a new adaptive output profile")
+        // Keep the negotiated representation immutable while GET sessions are active.
+        if (activeFifoBridges.isNotEmpty()) {
+            DlnaDiagnosticLog.record("Ignored adaptive profile change while HTTP GET session(s) are active")
+            return
         }
         val fields = protocolInfo.split(':', limit = 4)
         val contentType = fields.getOrNull(2).orEmpty()
@@ -180,12 +172,11 @@ object DlnaPcmStreamServer {
         if (running.get()) return streamUrl(context)
         appContext = context.applicationContext
         DlnaAdaptiveLearning.initialize(context)
-        val socket = ServerSocket(PORT, 1, InetAddress.getByName("0.0.0.0"))
+        val socket = ServerSocket(PORT, 16, InetAddress.getByName("0.0.0.0"))
         server = socket
         running.set(true)
         active.set(true)
         clientStreaming.set(false)
-        activeStreamClient = null
         responseContentType = "audio/wav"
         outputIsL16 = false
         streamRate = 48_000
@@ -193,8 +184,10 @@ object DlnaPcmStreamServer {
         transferMethod = DlnaAdaptiveLearning.CLOSE_DELIMITED
         responseContentFeatures = null
         appContext?.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
-        activeFifoBridge?.abort("DLNA server lifecycle reset")
-        activeFifoBridge = null
+        activeFifoBridges.clear { client, fifo ->
+            runCatching { client.close() }
+            fifo.abort("DLNA server lifecycle reset")
+        }
         rawQueue.clear()
         droppedChunks.set(0L)
         resamplerGeneration.incrementAndGet()
@@ -225,13 +218,13 @@ object DlnaPcmStreamServer {
         if (!running.getAndSet(false)) return
         active.set(false)
         clientStreaming.set(false)
-        runCatching { activeStreamClient?.close() }
-        activeStreamClient = null
+        activeFifoBridges.clear { client, fifo ->
+            runCatching { client.close() }
+            fifo.abort("DLNA server stopped")
+        }
         pcmWorkerThread?.interrupt()
         pcmWorkerThread = null
         rawQueue.clear()
-        activeFifoBridge?.close()
-        activeFifoBridge = null
         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
         appContext?.let { context ->
             context.sendBroadcast(Intent(ACTION_OUTPUT_CHANGED).setPackage(context.packageName))
@@ -400,12 +393,10 @@ object DlnaPcmStreamServer {
             if (firstPcmChunkLogged.compareAndSet(false, true)) {
                 DlnaDiagnosticLog.record("First post-DSP PCM block captured: ${bytes.size} bytes; source=${format.sampleRate}Hz/${channels}ch/encoding=$encoding; output=${streamRate}Hz/2ch/16bit")
             }
-            val fifo = activeFifoBridge
-            if (clientStreaming.get() && fifo != null) {
-                try {
-                    fifo.writePcm(bytes)
-                } catch (error: Exception) {
-                    DlnaDiagnosticLog.record("PCM ring-buffer/FIFO write failed", error)
+            if (activeFifoBridges.isNotEmpty()) {
+                activeFifoBridges.values().forEach { fifo ->
+                    runCatching { fifo.writePcm(bytes) }
+                        .onFailure { DlnaDiagnosticLog.record("PCM ring-buffer/FIFO write failed", it) }
                 }
             }
         }
@@ -452,9 +443,9 @@ object DlnaPcmStreamServer {
     }
 
     /** Write one HTTP entity fragment using the selected framing method. */
-    private fun writeHttpBody(output: BufferedOutputStream, bytes: ByteArray, offset: Int = 0, length: Int = bytes.size) {
+    private fun writeHttpBody(output: BufferedOutputStream, bytes: ByteArray, offset: Int = 0, length: Int = bytes.size, chunked: Boolean = transferMethod == DlnaAdaptiveLearning.CHUNKED) {
         if (length <= 0) return
-        if (transferMethod == DlnaAdaptiveLearning.CHUNKED) {
+        if (chunked) {
             output.write((length.toString(16) + "\r\n").toByteArray(Charsets.US_ASCII))
             output.write(bytes, offset, length)
             output.write("\r\n".toByteArray(Charsets.US_ASCII))
@@ -490,9 +481,17 @@ object DlnaPcmStreamServer {
                 }
                 val lines = request.toString().lineSequence().toList()
                 val requestLine = lines.firstOrNull().orEmpty()
-                val fields = requestLine.split(' ')
-                val method = fields.getOrNull(0).orEmpty().uppercase()
-                val path = fields.getOrNull(1).orEmpty()
+                val parsedRequest = DlnaHttpRequestPolicy.parse(requestLine)
+                if (parsedRequest == null) {
+                    val bad = BufferedOutputStream(connection.getOutputStream())
+                    bad.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
+                    bad.flush()
+                    return
+                }
+                val method = parsedRequest.method
+                val path = parsedRequest.path
+                val responseVersion = parsedRequest.version
+                val requestChunked = DlnaHttpRequestPolicy.shouldUseChunked(method, responseVersion, transferMethod)
                 val requestHeaders = lines.drop(1).mapNotNull { line ->
                     val split = line.indexOf(':')
                     if (split <= 0) null else line.substring(0, split).trim().lowercase() to line.substring(split + 1).trim()
@@ -501,12 +500,12 @@ object DlnaPcmStreamServer {
                 val output = BufferedOutputStream(connection.getOutputStream())
                 val expectedPath = if (outputIsL16) "/rhythm/live.l16" else "/rhythm/live.wav"
                 if (path != expectedPath) {
-                    output.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
+                    output.write("$responseVersion 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
                     output.flush()
                     return
                 }
                 if (method != "GET" && method != "HEAD") {
-                    output.write("HTTP/1.1 405 Method Not Allowed\r\nAllow: GET, HEAD\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
+                    output.write("$responseVersion 405 Method Not Allowed\r\nAllow: GET, HEAD\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray(Charsets.US_ASCII))
                     output.flush()
                     return
                 }
@@ -526,7 +525,7 @@ object DlnaPcmStreamServer {
                         else -> "200 OK"
                     }
                     val headers = buildString {
-                        append("HTTP/1.1 $status\r\n")
+                        append("$responseVersion $status\r\n")
                         append("Content-Type: audio/wav\r\n")
                         append("Content-Length: ${if (rangeInvalid) 0 else endExclusive - start}\r\n")
                         append("Accept-Ranges: bytes\r\n")
@@ -558,10 +557,10 @@ object DlnaPcmStreamServer {
                     "DLNA.ORG_OP=00"
                 )
                 val response = buildString {
-                    append("HTTP/1.1 200 OK\r\n")
+                    append("$responseVersion 200 OK\r\n")
                     append("Content-Type: $responseContentType\r\n")
                     append("transferMode.dlna.org: Streaming\r\n")
-                    if (transferMethod == DlnaAdaptiveLearning.CHUNKED) append("Transfer-Encoding: chunked\r\n")
+                    if (requestChunked) append("Transfer-Encoding: chunked\r\n")
                     if (wantsContentFeatures) {
                         contentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
                     }
@@ -579,38 +578,11 @@ object DlnaPcmStreamServer {
                     )
                     return
                 }
-                // Some renderers issue overlapping probe GETs after playback has begun. Do not
-                // replace a healthy PLAYING FIFO/socket with a short-lived probe connection.
-                val establishedStreamActive = synchronized(this) {
-                    clientStreaming.get() && DlnaAdaptiveLearning.isPlayingStreamEstablished
-                }
-                if (establishedStreamActive) {
-                    output.write(
-                        "HTTP/1.1 409 Conflict\r\nRetry-After: 1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
-                            .toByteArray(Charsets.US_ASCII)
-                    )
-                    output.flush()
-                    DlnaDiagnosticLog.record(
-                        "PCM HTTP probe GET ignored; established PLAYING FIFO retained; client=${connection.inetAddress.hostAddress}"
-                    )
-                    return
-                }
-                val previousState = synchronized(this) {
-                    val oldClient = activeStreamClient
-                    val oldPipe = activeFifoBridge
-                    activeStreamClient = connection
-                    activeFifoBridge = null
-                    clientStreaming.set(false)
-                    oldClient to oldPipe
-                }
-                val previous = previousState.first
-                previousState.second?.abort("replaced by a newer HTTP GET session")
-                if (previous != null && previous !== connection) {
-                    runCatching { previous.close() }
-                    DlnaDiagnosticLog.record("PCM HTTP stream takeover: replaced older GET session")
-                }
+                // Every GET owns an independent FIFO. Probes and reconnects cannot steal
+                // an existing stream, including during initial startup.
+                val hadActiveSessions = activeFifoBridges.isNotEmpty()
                 ownsStream = true
-                rawQueue.clear()
+                if (!hadActiveSessions) rawQueue.clear()
                 // The PCM worker exclusively owns interpolation state. Bump the generation
                 // here and let that worker reset its phase/frame history before the next chunk;
                 // touching those fields from this HTTP thread would race conversion.
@@ -625,7 +597,7 @@ object DlnaPcmStreamServer {
                 )
                 ownedPipe = fifo
                 val fifoInput = fifo.openReader()
-                activeFifoBridge = fifo
+                check(activeFifoBridges.putIfAbsent(connection, fifo)) { "HTTP client already registered" }
                 DlnaAdaptiveLearning.onHttpGetOpened()
                 clientStreaming.set(true)
                 // Mute only after the renderer opens a real GET, not during discovery or HEAD.
@@ -634,10 +606,10 @@ object DlnaPcmStreamServer {
                     "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=200 OK; range=${range ?: "none"} (ignored for live stream); ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType; ringBuffer=${fifoBufferCapacityBytes}B; FIFO=ready"
                 )
                 output.write(response.toByteArray(Charsets.US_ASCII))
-                if (!outputIsL16) writeHttpBody(output, wavHeader(rate))
+                if (!outputIsL16) writeHttpBody(output, wavHeader(rate), chunked = requestChunked)
                 output.flush()
                 val copyBuffer = ByteArray(16 * 1024)
-                while (running.get() && active.get() && !connection.isClosed && activeStreamClient === connection) {
+                while (running.get() && active.get() && !connection.isClosed && activeFifoBridges.containsKey(connection)) {
                     val count = fifoInput.read(copyBuffer)
                     if (count < 0) {
                         streamCloseReason = if (fifo.silenceTimedOut) {
@@ -653,7 +625,7 @@ object DlnaPcmStreamServer {
                         continue
                     }
                     val writeStartedAt = SystemClock.elapsedRealtime()
-                    writeHttpBody(output, copyBuffer, 0, count)
+                    writeHttpBody(output, copyBuffer, 0, count, chunked = requestChunked)
                     output.flush()
                     val writeDurationMs = SystemClock.elapsedRealtime() - writeStartedAt
                     if (writeDurationMs >= SLOW_SOCKET_WRITE_MS) {
@@ -670,7 +642,7 @@ object DlnaPcmStreamServer {
                     }
                     DlnaAdaptiveLearning.onPcmBytesDelivered(count)
                 }
-                if (transferMethod == DlnaAdaptiveLearning.CHUNKED) {
+                if (requestChunked) {
                     output.write("0\r\n\r\n".toByteArray(Charsets.US_ASCII))
                     output.flush()
                 }
@@ -685,22 +657,14 @@ object DlnaPcmStreamServer {
                 DlnaDiagnosticLog.record("PCM HTTP streaming ended; reason=$streamCloseReason", error)
             } finally {
                 if (ownsStream) {
-                    val shouldClosePipe = synchronized(this) {
-                        if (activeStreamClient === client) {
-                            activeStreamClient = null
-                            clientStreaming.set(false)
-                            if (activeFifoBridge === ownedPipe) activeFifoBridge = null
-                            true
-                        } else false
-                    }
-                    if (shouldClosePipe) {
-                        ownedPipe?.abort(streamCloseReason)
+                    val removed = ownedPipe?.let { activeFifoBridges.remove(client, it) } == true
+                    if (removed) ownedPipe?.abort(streamCloseReason)
+                    if (activeFifoBridges.isEmpty()) {
+                        clientStreaming.set(false)
                         RhythmAudioSinkCoordinator.setDlnaOutputEnabled(false)
                         DlnaAdaptiveLearning.onHttpStreamClosed(streamCloseReason)
                     } else {
-                        // A newer GET owns the shared stream now; stale client cleanup must
-                        // never close its FIFO, clear its streaming flag, or unmute its sink.
-                        DlnaDiagnosticLog.record("Skipped stale HTTP client cleanup; newer GET owns stream; oldReason=$streamCloseReason")
+                        DlnaDiagnosticLog.record("HTTP GET session ended; remainingSessions=" + activeFifoBridges.size + "; reason=" + streamCloseReason)
                     }
                 }
             }

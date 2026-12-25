@@ -194,6 +194,7 @@ object DlnaClient {
         artist: String = "",
         album: String = "",
         trackNumber: Int? = null,
+        durationMs: Long? = null,
         allowAdaptiveFallback: Boolean = true,
         adaptiveRetryCount: Int = 0,
         sessionToken: Long? = null
@@ -263,7 +264,16 @@ object DlnaClient {
         val trackMetadata = trackNumber?.takeIf { it > 0 }?.let {
             "<upnp:originalTrackNumber>$it</upnp:originalTrackNumber>"
         }.orEmpty()
-        val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${xmlEscape(title)}</dc:title>$artistMetadata$albumMetadata$trackMetadata<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="${xmlEscape(selectedProtocolInfo)}">${xmlEscape(negotiatedUrl)}</res></item></DIDL-Lite>"""
+        val duration = durationMs?.takeIf { it > 0 }?.let { millis ->
+            val seconds = millis / 1_000
+            "%02d:%02d:%02d.%03d".format(
+                java.util.Locale.ROOT, seconds / 3_600, (seconds % 3_600) / 60,
+                seconds % 60, millis % 1_000
+            )
+        }
+        val durationAttribute = duration?.let { " duration=\"$it\"" }.orEmpty()
+        val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${xmlEscape(title)}</dc:title>$artistMetadata$albumMetadata$trackMetadata<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="${xmlEscape(selectedProtocolInfo)}"$durationAttribute>${xmlEscape(negotiatedUrl)}</res></item></DIDL-Lite>"""
+        DlnaDiagnosticLog.record("DLNA DIDL-Lite sent: $metadata")
         DlnaDiagnosticLog.record(
             "DLNA negotiated SetAVTransportURI: renderer=${renderer.friendlyName}; model=$modelKey; deviceType=${renderer.deviceType}; service=${renderer.serviceType}; URI=$negotiatedUrl; MIME=$selectedMime; sampleRate=${candidate.sampleRate}; transfer=${candidate.transferMethod}; profileId=${candidate.id}; protocolInfo=$selectedProtocolInfo"
         )
@@ -287,6 +297,10 @@ object DlnaClient {
                     val outcome = adaptiveOutcome.await()
                     if (!isCurrentSession(generation, renderer.udn)) return@launch
                     if (outcome in setOf("silent_failure", "stall", "disconnect", "failure")) {
+                        if (DlnaPcmStreamServer.isClientStreaming) {
+                            DlnaDiagnosticLog.record("Adaptive profile switch deferred: an HTTP GET session is still active")
+                            return@launch
+                        }
                         val retryLimit = minOf(3, (adaptiveCandidates.size - 1).coerceAtLeast(0))
                         val fallback = DlnaAdaptiveLearning.knownStableFallback(rendererKey, adaptiveCandidates, candidate)
                         if (adaptiveRetryCount < retryLimit) {
@@ -308,6 +322,7 @@ object DlnaClient {
                                     artist = artist,
                                     album = album,
                                     trackNumber = trackNumber,
+                                    durationMs = durationMs,
                                     allowAdaptiveFallback = true,
                                     adaptiveRetryCount = adaptiveRetryCount + 1,
                                     sessionToken = generation
@@ -382,6 +397,7 @@ object DlnaClient {
             DlnaAdaptiveLearning.recordFailure(rendererKey, modelKey, candidate, "AVTransport command failed: ${error.message}")
             val retryLimit = minOf(3, (adaptiveCandidates.size - 1).coerceAtLeast(0))
             if (allowAdaptiveFallback &&
+                !DlnaPcmStreamServer.isClientStreaming &&
                 error !is kotlinx.coroutines.CancellationException &&
                 adaptiveRetryCount < retryLimit
             ) {
@@ -404,6 +420,7 @@ object DlnaClient {
                         artist = artist,
                         album = album,
                         trackNumber = trackNumber,
+                        durationMs = durationMs,
                         allowAdaptiveFallback = true,
                         adaptiveRetryCount = adaptiveRetryCount + 1,
                         sessionToken = generation

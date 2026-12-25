@@ -18,10 +18,9 @@ internal object DlnaAdaptiveLearning {
     const val CHUNKED = "http-chunked"
     private const val PREFS = "rhythm_dlna_adaptive_learning_v2"
     private const val NO_GET_MS = 20_000L
-    // Sony BDV can report STOPPED before the no-GET timeout expires. Treat a
-    // stable STOPPED state after two AVTransport polls as a failed probe so
-    // adaptive negotiation advances without waiting for a manual Stop.
-    private const val STOPPED_WITHOUT_GET_GRACE_MS = 2_500L
+    // Sony BDV may report STOPPED transiently before its first HTTP GET.
+    // Wait at least ten seconds after Play before classifying it as a failure.
+    private const val STOPPED_WITHOUT_GET_GRACE_MS = 10_000L
     private const val STALL_MS = 12_000L
     private const val MIN_BYTES = 128 * 1024L
     private const val MIN_DURATION_MS = 3_000L
@@ -37,6 +36,7 @@ internal object DlnaAdaptiveLearning {
     private data class Attempt(
         val renderer:String, val model:String, val candidate:Candidate, val start:Long,
         var get:Boolean=false, var bytes:Long=0, var state:String="UNKNOWN", var established:Boolean=false,
+        var lastPcmAtMs:Long=0,
         val completion:CompletableDeferred<String> = CompletableDeferred()
     )
     private val handler=Handler(Looper.getMainLooper())
@@ -53,6 +53,17 @@ internal object DlnaAdaptiveLearning {
     private var lastWatchdogRecoveryAtMs = 0L
 
     fun initialize(context:Context) { appContext=context.applicationContext }
+
+    /** Clear adaptive outcomes recorded under the broken HTTP/session implementation. */
+    @Synchronized fun resetLearnedProfiles(context: Context? = appContext) {
+        forcedFallbacks.clear()
+        val prefs = context?.applicationContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE) ?: return
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("profile.") || it.startsWith("model.") }
+            .forEach(editor::remove)
+        editor.apply()
+        DlnaDiagnosticLog.record("Reset persisted DLNA adaptive profiles and historical failures")
+    }
 
     @Synchronized fun chooseCandidate(renderer:String, candidates:List<Candidate>, model: String = ""):Candidate? {
         if(candidates.isEmpty()) return null
@@ -132,6 +143,7 @@ internal object DlnaAdaptiveLearning {
         if(count<=0)return
         val a=active ?: return
         a.bytes+=count
+        a.lastPcmAtMs=SystemClock.elapsedRealtime()
         if(!a.established && a.bytes>=MIN_BYTES &&
             SystemClock.elapsedRealtime()-a.start>=MIN_DURATION_MS) {
             a.established=true
@@ -165,6 +177,12 @@ internal object DlnaAdaptiveLearning {
             return false
         }
         a.state=normalizedState
+        val pcmIsHealthy = a.get && a.established &&
+            SystemClock.elapsedRealtime() - a.lastPcmAtMs <= STALL_MS
+        if (pcmIsHealthy && a.state in setOf("STOPPED", "NO_MEDIA_PRESENT", "PAUSED_PLAYBACK")) {
+            DlnaDiagnosticLog.record("Ignoring transient AVTransport $normalizedState while healthy HTTP GET/PCM remains active")
+            return true
+        }
         if (a.state in setOf("STOPPED", "NO_MEDIA_PRESENT") && !a.get &&
             SystemClock.elapsedRealtime() - a.start >= STOPPED_WITHOUT_GET_GRACE_MS) {
             finish(
