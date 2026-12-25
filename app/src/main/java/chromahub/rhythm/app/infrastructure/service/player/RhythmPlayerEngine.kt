@@ -463,10 +463,10 @@ class RhythmPlayerEngine(
         _seasonAmplitude.value = 0f
         seasonAmplitudeWatchdogJob = scope.launch {
             while (isActive) {
-                delay(100L)
+                delay(50L)
                 val lastBufferAt = lastSeasonAudioBufferNanos.get()
                 if (lastBufferAt == 0L ||
-                    SystemClock.elapsedRealtimeNanos() - lastBufferAt > 250_000_000L
+                    SystemClock.elapsedRealtimeNanos() - lastBufferAt > 150_000_000L
                 ) {
                     _seasonAmplitude.value = 0f
                 }
