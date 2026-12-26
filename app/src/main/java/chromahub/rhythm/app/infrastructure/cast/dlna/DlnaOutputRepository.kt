@@ -88,6 +88,17 @@ object DlnaOutputRepository {
         _connectedRenderer.value = null
         _connectionState.value = DlnaConnectionState.CONNECTING
         try {
+            DlnaFileCast.stop()
+            if (DlnaFileCast.start(context, renderer) {
+                    _connectedRenderer.value = null
+                    _connectionState.value = DlnaConnectionState.FAILED
+                }
+            ) {
+                _devices.value = mergeDlnaRenderers(_devices.value, listOf(renderer), renderer)
+                _connectedRenderer.value = renderer
+                _connectionState.value = DlnaConnectionState.STREAMING
+                return@withLock renderer.location.toString()
+            }
             val mediaUrl = withContext(Dispatchers.IO) {
                 DlnaPcmStreamServer.start(context.applicationContext)
             }
@@ -154,6 +165,7 @@ object DlnaOutputRepository {
     suspend fun disconnect() = connectionMutex.withLock {
         val renderer = _connectedRenderer.value
         try {
+            DlnaFileCast.stop()
             if (renderer != null) runCatching { DlnaClient.stop(renderer) }
             withContext(Dispatchers.IO) { DlnaPcmStreamServer.stop() }
         } finally {
