@@ -131,7 +131,7 @@ private val viperPresets = listOf(
     ViperPreset("stadium", R.string.viper_preset_stadium, MaterialSymbolIcon("theater_comedy", filled = true))
 )
 
-private val outputDeviceLabels = listOf("Speaker", "Headset", "Bluetooth", "USB")
+private val outputDeviceLabelRes = listOf(R.string.viper_output_speaker, R.string.viper_output_headset, R.string.viper_output_bluetooth, R.string.viper_output_usb)
 private val uiModeLabels = listOf("Simple", "Moderate", "Expert")
 private val eqPresetLabels = listOf(
     R.string.equalizer_preset_flat,
@@ -350,7 +350,7 @@ fun ViperSettingsScreen(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     ExpressiveButtonGroup(
-                        items = outputDeviceLabels,
+                        items = outputDeviceLabelRes.map { stringResource(it) },
                         selectedIndex = when (viperConfig.activeOutputDevice) {
                             ViperOutputDevice.SPEAKER -> 0
                             ViperOutputDevice.HEADSET -> 1
@@ -1046,8 +1046,8 @@ fun ViperSettingsScreen(
         add(
             viperEffectItem(
                 icon = MaterialSymbolIcon("headphones", filled = true),
-                title = "Crossfeed",
-                description = "Frequency-shaped interaural channel blending",
+                title = stringResource(R.string.viper_crossfeed),
+                description = stringResource(R.string.viper_crossfeed_desc),
                 effectEnabled = crossfeed.enabled,
                 available = masterEnabled,
                 onToggle = { enabled ->
@@ -1057,9 +1057,9 @@ fun ViperSettingsScreen(
         )
         if (masterEnabled && crossfeed.enabled) {
             add(
-                viperParamItem(title = "Crossfeed strength") {
+                viperParamItem(title = stringResource(R.string.viper_crossfeed_strength)) {
                     ViperSegmentedRow(
-                        label = "Preset",
+                        label = stringResource(R.string.viper_crossfeed_preset),
                         options = listOf("Slight", "Moderate", "Strong"),
                         selectedIndex = crossfeed.preset.coerceIn(0, 2),
                         onSelectIndex = { preset ->
