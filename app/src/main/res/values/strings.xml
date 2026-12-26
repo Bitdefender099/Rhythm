@@ -3675,4 +3675,11 @@
     <string name="action_back">Back</string>
     <string name="action_remove">Remove</string>
     <string name="action_restore">Restore</string>
+    <string name="settings_section_parametric_eq">Parametric EQ</string>
+    <string name="settings_parametric_eq_title">Enable Parametric EQ</string>
+    <string name="settings_parametric_eq_desc">Open parametric filter tuning when enabled.</string>
+    <string name="settings_section_graphic_eq">Graphic EQ</string>
+    <string name="settings_graphic_eq_title">Enable Graphic EQ</string>
+    <string name="settings_graphic_eq_desc">Open graphic band tuning when enabled.</string>
+    <string name="settings_section_dsp">DSP</string>
 </resources>

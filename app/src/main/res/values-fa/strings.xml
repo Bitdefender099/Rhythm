@@ -3618,4 +3618,11 @@
     <string name="action_back">بازگشت</string>
     <string name="action_remove">برداشتن</string>
     <string name="action_restore">بازیابی</string>
+    <string name="settings_section_parametric_eq">اکولایزر پارامتریک</string>
+    <string name="settings_parametric_eq_title">فعال‌سازی اکولایزر پارامتریک</string>
+    <string name="settings_parametric_eq_desc">با روشن‌بودن این گزینه، تنظیم فیلترهای پارامتریک باز می‌شود.</string>
+    <string name="settings_section_graphic_eq">اکولایزر گرافیکی</string>
+    <string name="settings_graphic_eq_title">فعال‌سازی اکولایزر گرافیکی</string>
+    <string name="settings_graphic_eq_desc">با روشن‌بودن این گزینه، تنظیم باندهای گرافیکی باز می‌شود.</string>
+    <string name="settings_section_dsp">پردازش دیجیتال صدا (DSP)</string>
 </resources>
