@@ -295,7 +295,6 @@ fun ExpressivePlayerScreen(
     onShowArtist: () -> Unit,
     onMoreClick: () -> Unit,
     onDeviceClick: () -> Unit,
-    onAssistantClick: () -> Unit = {},
     onQueueClick: () -> Unit,
     onBack: () -> Unit,
     location: PlaybackLocation?,
@@ -2809,7 +2808,6 @@ fun ExpressivePlayerScreen(
             containerColor = topBarContainerColor,
             contentColor = topBarContentColor,
             onDeviceClick = onDeviceClick,
-            onAssistantClick = onAssistantClick,
             // Accent and mono canvases are flat, so the bar only blends into the artwork backdrop.
             showScrim = isBackdropEnabled,
             // Collapses away with the sheet instead of floating over a half-expanded player.
@@ -2899,7 +2897,6 @@ private val ExpressiveTopBarHeight = 64.dp
 private fun ExpressiveTopBar(
     onBack: () -> Unit,
     onDeviceClick: () -> Unit,
-    onAssistantClick: () -> Unit,
     containerColor: Color,
     contentColor: Color,
     modifier: Modifier = Modifier,
@@ -2954,9 +2951,6 @@ private fun ExpressiveTopBar(
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = onDeviceClick, modifier = Modifier.size(48.dp)) {
                         Icon(imageVector = RhythmIcons.Location, contentDescription = stringResource(R.string.expressiveplayerscreen_device), tint = contentColor, modifier = Modifier.size(23.dp))
-                    }
-                    IconButton(onClick = onAssistantClick, modifier = Modifier.size(48.dp).padding(end = 4.dp)) {
-                        Icon(imageVector = MaterialSymbolIcon("auto_awesome", filled = true), contentDescription = stringResource(R.string.assistant_action), tint = contentColor, modifier = Modifier.size(23.dp))
                     }
                 }
             }
