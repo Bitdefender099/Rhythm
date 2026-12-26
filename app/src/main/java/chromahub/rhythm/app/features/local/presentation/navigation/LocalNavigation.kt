@@ -2199,7 +2199,6 @@ private fun LocalNavigationContent(
                             },
                             onDlnaOutputClick = {
                                 DlnaOutputRepository.requestSettingsOutput()
-                                navigateToTopLevel(Screen.Settings.route)
                             },
                             onNavigateToLibrary = {
                                 // Navigate to library with playlists tab selected

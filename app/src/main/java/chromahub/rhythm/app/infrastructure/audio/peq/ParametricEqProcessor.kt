@@ -6,7 +6,6 @@ package chromahub.rhythm.app.infrastructure.audio.peq
 
 import kotlin.math.abs
 import kotlin.math.pow
-import kotlin.math.tanh
 
 /** 64-band RBJ peaking EQ with Double state and 10 ms coefficient/preamp ramps. */
 class ParametricEqProcessor {
@@ -46,7 +45,7 @@ class ParametricEqProcessor {
     }
     fun isBypassed(): Boolean {
         if (dirty) refreshTargets()
-        return !enabled || (settings.isFlat && transitionFrames <= 0)
+        return !enabled || settings.isFlat
     }
     fun updateSettings(newSettings: PeqSettings) {
         val clean = newSettings.sanitized()
@@ -75,8 +74,10 @@ class ParametricEqProcessor {
             f.targetActive=active
         }
         targetPreamp=if (settings.preampEnabled) 10.0.pow(settings.preampDb/20.0) else 1.0
-        transitionFrames=(sampleRate/100).coerceAtLeast(1)
-        preampStep=(targetPreamp-preamp)/transitionFrames
+        // A truly flat configuration must remain a bit-transparent bypass. Do not
+        // schedule a coefficient ramp that would run the limiter/clipper path.
+        transitionFrames=if (settings.isFlat) 0 else (sampleRate/100).coerceAtLeast(1)
+        preampStep=(targetPreamp-preamp)/transitionFrames.coerceAtLeast(1)
         dirty=false
     }
 
@@ -102,7 +103,7 @@ class ParametricEqProcessor {
     /** Processes interleaved normalized Double PCM in-place. */
     fun process(samples: DoubleArray, sampleCount: Int) {
         if (dirty) refreshTargets()
-        if (!enabled || (settings.isFlat && transitionFrames<=0)) return
+        if (!enabled || settings.isFlat) return
         var index=0
         while (index+channelCount<=sampleCount) {
             advanceTransition()
@@ -118,8 +119,9 @@ class ParametricEqProcessor {
                     z2[band][ch]=if(abs(n2)<1e-24) 0.0 else n2
                     x=y
                 }
-                val mag=abs(x)
-                samples[index+ch]=if(mag<=0.98) x else (if(x<0.0) -1.0 else 1.0)*(0.98+0.02*tanh((mag-0.98)/0.02))
+                // Keep headroom in Double PCM. The shared output limiter owns
+                // ceiling control; per-EQ tanh clipping caused double processing.
+                samples[index+ch]=x
             }
             index+=channelCount
         }

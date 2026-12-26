@@ -43,6 +43,23 @@ class GraphicEq64Test {
         assertTrue(settings.isFlat)
     }
 
+    @Test fun oneBandNeighborBleedIsMeasuredAtAdjacentCenters() {
+        val gains = MutableList(GraphicEq64.BAND_COUNT) { 0f }
+        val selected = 31
+        gains[selected] = 6f
+        val lower = PeqMath.graphicEqResponseDb(gains, GraphicEq64.CENTER_FREQUENCIES_HZ[selected - 1])
+        val center = PeqMath.graphicEqResponseDb(gains, GraphicEq64.CENTER_FREQUENCIES_HZ[selected])
+        val upper = PeqMath.graphicEqResponseDb(gains, GraphicEq64.CENTER_FREQUENCIES_HZ[selected + 1])
+        val spacingRatio = GraphicEq64.CENTER_FREQUENCIES_HZ[selected + 1] / GraphicEq64.CENTER_FREQUENCIES_HZ[selected]
+
+        println("GraphicEQ64 Q=${GraphicEq64.BAND_Q}, adjacentSpacingRatio=$spacingRatio, " +
+            "selectedCenterDb=$center, lowerNeighborDb=$lower, upperNeighborDb=$upper")
+        assertEquals(6.0, center, 1e-6)
+        assertTrue("lower neighbor response must be finite", lower.isFinite())
+        assertTrue("upper neighbor response must be finite", upper.isFinite())
+        assertTrue("neighbor skirt must be below selected center", lower < center && upper < center)
+    }
+
     @Test fun sampleRates44100And48000RemainFinite() {
         for (rate in intArrayOf(44_100, 48_000)) {
             val engine = ParametricEqProcessor()
