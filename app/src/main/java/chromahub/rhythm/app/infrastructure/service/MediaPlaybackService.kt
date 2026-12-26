@@ -46,6 +46,7 @@ import chromahub.rhythm.app.RhythmApplication
 import chromahub.rhythm.app.activities.MainActivity
 import chromahub.rhythm.app.infrastructure.audio.usb.BitPerfectUsbAudioOutputProvider
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaFileCast
 import chromahub.rhythm.app.infrastructure.audio.usb.UsbBitPerfectPolicy
 import chromahub.rhythm.app.infrastructure.audio.usb.UsbMixerCandidate
 import chromahub.rhythm.app.shared.data.model.AppSettings
@@ -1177,6 +1178,8 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         
         // The master player is exposed to MediaSession and used everywhere
         player = wrapPlayer(rhythmPlayerEngine.masterPlayer)
+        DlnaFileCast.playerProvider = { player }
+        DlnaFileCast.processorProvider = { rhythmPlayerEngine.createCastProcessors() }
         
         // Restore saved shuffle and repeat states on startup
         if (appSettings.shuffleModePersistence.value) {
@@ -3000,6 +3003,8 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
     }
 
     override fun onDestroy() {
+        DlnaFileCast.playerProvider = null
+        DlnaFileCast.processorProvider = null
         instanceForWidgetAndLyricsOnly = null
         Log.d(TAG, "Service being destroyed")
 
