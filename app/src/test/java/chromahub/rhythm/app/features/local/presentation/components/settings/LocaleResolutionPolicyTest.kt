@@ -34,6 +34,13 @@ class LocaleResolutionPolicyTest {
     }
 
     @Test
+    fun persianIsAvailableAndResolvesToItsOwnResourceLocale() {
+        assertEquals(true, codes.contains("fa"))
+        assertEquals("fa", LocaleResolutionPolicy.resolveBestMatchingLanguageCode("fa-IR", codes))
+        assertEquals("fa", LocaleResolutionPolicy.resolveBestMatchingLanguageCode("fa", codes))
+    }
+
+    @Test
     fun filterLanguages_matchesNativeDisplayAndCode() {
         val all = LanguageHelper.supportedLanguages
         assertEquals(listOf("tr"), LocaleResolutionPolicy.filterLanguages(all, "türk").map { it.code })

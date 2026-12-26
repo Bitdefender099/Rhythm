@@ -9,12 +9,19 @@ import android.app.Activity
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Build
+import android.os.LocaleList
 import android.os.Bundle
 import android.os.StatFs
 import android.util.Log
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import chromahub.rhythm.app.worker.PendingDeleteReminderWorker
+import java.util.concurrent.TimeUnit
 import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
@@ -70,9 +77,21 @@ class RhythmApplication : Application(), ImageLoaderFactory {
     private var previousLaunchSession: chromahub.rhythm.app.util.diagnostics.SessionMarker.PreviousSession? = null
 
     override fun attachBaseContext(base: Context) {
-        super.attachBaseContext(base)
+        // AppCompat wraps AppCompatActivity contexts itself. Keep the Application
+        // context locale-aware as well so services, notifications and widgets
+        // resolve the same translated resources on Android versions before 13.
+        val applicationLocales = AppCompatDelegate.getApplicationLocales()
+        val localeAwareBase = if (applicationLocales.isEmpty) {
+            base
+        } else {
+            Configuration(base.resources.configuration).let { configuration ->
+                configuration.setLocales(LocaleList.forLanguageTags(applicationLocales.toLanguageTags()))
+                base.createConfigurationContext(configuration)
+            }
+        }
+        super.attachBaseContext(localeAwareBase)
         previousLaunchSession = chromahub.rhythm.app.util.diagnostics.SessionMarker.markLaunch(
-            context = base,
+            context = localeAwareBase,
             versionName = BuildConfig.VERSION_NAME
         )
     }
@@ -91,6 +110,11 @@ class RhythmApplication : Application(), ImageLoaderFactory {
         
         // Initialize AppSettings early (singleton, uses application context)
         val settings = AppSettings.getInstance(applicationContext)
+        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+            PendingDeleteReminderWorker.WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<PendingDeleteReminderWorker>(30, TimeUnit.DAYS).build()
+        )
         Log.d(TAG, "✓ AppSettings initialized")
 
         // Apply the user's theme preference to the system configuration so the

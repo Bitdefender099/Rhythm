@@ -217,29 +217,55 @@ class DiagnosticsPreferencesStore(prefs: SharedPreferences) : PreferenceStoreBas
 
 class PresetsPreferencesStore(prefs: SharedPreferences) : PreferenceStoreBase(prefs) {
     private val _parametricEqJson = StringPref("peq_20band_json", "[]")
+    private val _graphicEq64Json = StringPref("graphic_eq_64_json", "[]")
     private val _autoEqProfileId = NullableStringPref("autoeq_active_profile_id")
     private val _convolverIrUri = NullableStringPref("convolver_ir_uri")
     private val _convolverMixPercent = FloatPref("convolver_mix_percent", 0.35f)
     private val _doublePrecisionPeqEnabled = BooleanPref("double_precision_peq_enabled", true)
+    private val initialEqMode = when {
+        prefs.getString("graphic_eq_64_json", "[]")?.contains("64-band Graphic EQ") == true -> "GRAPHIC_64"
+        prefs.getString("peq_20band_json", "[]")?.contains("64-band Graphic EQ") == true -> "GRAPHIC_64"
+        prefs.getString("peq_20band_json", "[]").isNullOrBlank() || prefs.getString("peq_20band_json", "[]") == "[]" -> "GRAPHIC_64"
+        else -> "PARAMETRIC"
+    }
+    private val _equalizerDspMode = StringPref("equalizer_dsp_mode", initialEqMode)
     private val _deviceAutoEqMapJson = StringPref("device_autoeq_map_json", "{}")
     private val _peqBassGainDb = FloatPref("peq_bass_gain_db", 0f)
     private val _peqTiltDbPerOctave = FloatPref("peq_tilt_db_per_octave", 0f)
+    private val _smartEqAutoSwitchEnabled = BooleanPref("smart_eq_auto_switch_enabled", true)
+    private val _smartEqDualApplyEnabled = BooleanPref("smart_eq_dual_apply_enabled", false)
+    private val _smartEqActiveMatchKey = NullableStringPref("smart_eq_active_match_key")
+    private val _smartEqRestoreSnapshotJson = StringPref("smart_eq_restore_snapshot_json", "")
 
     val parametricEqJson = _parametricEqJson.state
+    val graphicEq64Json = _graphicEq64Json.state
     val autoEqProfileId = _autoEqProfileId.state
     val convolverIrUri = _convolverIrUri.state
     val convolverMixPercent = _convolverMixPercent.state
     val doublePrecisionPeqEnabled = _doublePrecisionPeqEnabled.state
+    val equalizerDspMode = _equalizerDspMode.state
     val deviceAutoEqMapJson = _deviceAutoEqMapJson.state
     val peqBassGainDb = _peqBassGainDb.state
     val peqTiltDbPerOctave = _peqTiltDbPerOctave.state
+    val smartEqAutoSwitchEnabled = _smartEqAutoSwitchEnabled.state
+    val smartEqDualApplyEnabled = _smartEqDualApplyEnabled.state
+    val smartEqActiveMatchKey = _smartEqActiveMatchKey.state
+    val smartEqRestoreSnapshotJson = _smartEqRestoreSnapshotJson.state
 
     fun setParametricEqJson(json: String) = _parametricEqJson.set(json)
+    fun setGraphicEq64Json(json: String) = _graphicEq64Json.set(json)
     fun setAutoEqProfileId(profileId: String?) = _autoEqProfileId.set(profileId)
     fun setConvolverIrUri(uri: String?) = _convolverIrUri.set(uri)
     fun setConvolverMixPercent(mix: Float) = _convolverMixPercent.set(mix.coerceIn(0f, 1f))
     fun setDoublePrecisionPeqEnabled(enabled: Boolean) = _doublePrecisionPeqEnabled.set(enabled)
+    fun setEqualizerDspMode(mode: String) = _equalizerDspMode.set(
+        mode.takeIf { it == "GRAPHIC_64" || it == "PARAMETRIC" } ?: "PARAMETRIC"
+    )
     fun setDeviceAutoEqMapJson(json: String) = _deviceAutoEqMapJson.set(json)
     fun setPeqBassGainDb(gainDb: Float) = _peqBassGainDb.set(gainDb.coerceIn(-12f, 12f))
     fun setPeqTiltDbPerOctave(tilt: Float) = _peqTiltDbPerOctave.set(tilt.coerceIn(-4f, 4f))
+    fun setSmartEqAutoSwitchEnabled(enabled: Boolean) = _smartEqAutoSwitchEnabled.set(enabled)
+    fun setSmartEqDualApplyEnabled(enabled: Boolean) = _smartEqDualApplyEnabled.set(enabled)
+    fun setSmartEqActiveMatchKey(key: String?) = _smartEqActiveMatchKey.set(key)
+    fun setSmartEqRestoreSnapshotJson(json: String) = _smartEqRestoreSnapshotJson.set(json)
 }

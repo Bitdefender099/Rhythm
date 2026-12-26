@@ -7,9 +7,10 @@ package chromahub.rhythm.app.activities
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import chromahub.rhythm.app.R
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -30,10 +32,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.lifecycleScope
 import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
@@ -87,7 +91,24 @@ import java.util.Locale
  * Compact bottom sheet activity for playing external audio files.
  * Provides a minimal, focused UI without jumping to the main app.
  */
-class ExternalPlaybackActivity : ComponentActivity() {
+
+internal fun isSupportedExternalAudioName(displayName: String?): Boolean {
+    val extension = displayName
+        ?.substringBefore('?')
+        ?.substringAfterLast('.', "")
+        ?.lowercase()
+        ?: return false
+    return extension in SUPPORTED_EXTERNAL_AUDIO_EXTENSIONS
+}
+
+private val SUPPORTED_EXTERNAL_AUDIO_EXTENSIONS = setOf(
+    "mp3", "m4a", "mp4", "alac", "wav", "ogg", "flac", "aac", "opus", "opa",
+    "wma", "mkv", "mka", "ac3", "eac", "eac3", "ac4", "mhm", "mhm1", "oga",
+    "mid", "midi", "adts", "m4b", "ape", "wv", "tta", "tak", "aiff", "aif",
+    "dsf", "dff", "dsd", "dts", "dtshd", "dtsx", "truehd", "thd", "mlp"
+)
+
+class ExternalPlaybackActivity : AppCompatActivity() {
     private val TAG = "ExternalPlaybackActivity"
     private val musicViewModel: MusicViewModel by viewModels()
     private val themeViewModel: ThemeViewModel by viewModels()
@@ -274,49 +295,26 @@ class ExternalPlaybackActivity : ComponentActivity() {
     private fun isValidAudioUri(uri: Uri): Boolean {
         return try {
             val mimeType = MediaUtils.getMimeType(applicationContext, uri)
-            mimeType?.startsWith("audio/") == true ||
-                mimeType?.contains("matroska", ignoreCase = true) == true ||
-                uri.toString().let { uriStr ->
-                    uriStr.endsWith(".mp3", ignoreCase = true) ||
-                        uriStr.endsWith(".m4a", ignoreCase = true) ||
-                        uriStr.endsWith(".mp4", ignoreCase = true) ||
-                        uriStr.endsWith(".alac", ignoreCase = true) ||
-                        uriStr.endsWith(".wav", ignoreCase = true) ||
-                        uriStr.endsWith(".ogg", ignoreCase = true) ||
-                        uriStr.endsWith(".flac", ignoreCase = true) ||
-                        uriStr.endsWith(".aac", ignoreCase = true) ||
-                        uriStr.endsWith(".opus", ignoreCase = true) ||
-                        uriStr.endsWith(".opa", ignoreCase = true) ||
-                        uriStr.endsWith(".wma", ignoreCase = true) ||
-                        uriStr.endsWith(".mkv", ignoreCase = true) ||
-                        uriStr.endsWith(".mka", ignoreCase = true) ||
-                        uriStr.endsWith(".ac3", ignoreCase = true) ||
-                        uriStr.endsWith(".eac", ignoreCase = true) ||
-                        uriStr.endsWith(".eac3", ignoreCase = true) ||
-                        uriStr.endsWith(".ac4", ignoreCase = true) ||
-                        uriStr.endsWith(".mhm", ignoreCase = true) ||
-                        uriStr.endsWith(".mhm1", ignoreCase = true) ||
-                        uriStr.endsWith(".oga", ignoreCase = true) ||
-                        uriStr.endsWith(".mid", ignoreCase = true) ||
-                        uriStr.endsWith(".midi", ignoreCase = true) ||
-                        uriStr.endsWith(".adts", ignoreCase = true) ||
-                        uriStr.endsWith(".m4b", ignoreCase = true) ||
-                        uriStr.endsWith(".ape", ignoreCase = true) ||
-                        uriStr.endsWith(".wv", ignoreCase = true) ||
-                        uriStr.endsWith(".tta", ignoreCase = true) ||
-                        uriStr.endsWith(".tak", ignoreCase = true) ||
-                        uriStr.endsWith(".aiff", ignoreCase = true) ||
-                        uriStr.endsWith(".aif", ignoreCase = true) ||
-                        uriStr.endsWith(".dsf", ignoreCase = true) ||
-                        uriStr.endsWith(".dff", ignoreCase = true) ||
-                        uriStr.endsWith(".dsd", ignoreCase = true) ||
-                        uriStr.endsWith(".dts", ignoreCase = true) ||
-                        uriStr.endsWith(".dtshd", ignoreCase = true) ||
-                        uriStr.endsWith(".dtsx", ignoreCase = true) ||
-                        uriStr.endsWith(".truehd", ignoreCase = true) ||
-                        uriStr.endsWith(".thd", ignoreCase = true) ||
-                        uriStr.endsWith(".mlp", ignoreCase = true)
+                ?.substringBefore(';')
+                ?.lowercase()
+            if (mimeType?.startsWith("audio/") == true ||
+                mimeType?.contains("matroska", ignoreCase = true) == true
+            ) return true
+
+            // Content-provider URIs commonly have no filename in the URI itself and may
+            // report application/octet-stream. Prefer the provider's display name in that case.
+            val displayName = runCatching {
+                contentResolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
                 }
+            }.getOrNull()
+            isSupportedExternalAudioName(displayName ?: uri.lastPathSegment)
         } catch (e: Exception) {
             Log.e(TAG, "Error validating external URI: $uri", e)
             false
@@ -739,7 +737,8 @@ fun ExternalPlaybackBottomSheet(
                                 )
                             } else {
                                 val seekSliderState = rememberSyncedSliderState(value = displayedProgress)
-                                Slider(
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(
                                     state = seekSliderState,
                                     onValueChange = { newProgress ->
                                         isScrubbing = true
@@ -771,6 +770,7 @@ fun ExternalPlaybackBottomSheet(
                                         inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
                                     )
                                 )
+}
                             }
                             
                             Spacer(modifier = Modifier.height(4.dp))

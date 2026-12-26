@@ -17,6 +17,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -69,8 +70,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import chromahub.rhythm.app.R
 import chromahub.rhythm.app.features.local.presentation.screens.equalizer.ViperEngineStatusSheet
-import chromahub.rhythm.app.infrastructure.audio.viper.FireEqualizerConfig
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparator
+import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparatorState
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperDdcConfig
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperMasterConfig
 import chromahub.rhythm.app.infrastructure.audio.viper.ViperOutputDevice
@@ -103,6 +106,7 @@ import chromahub.rhythm.app.util.HapticUtils
 import chromahub.rhythm.app.util.safeGetQuantityString
 import chromahub.rhythm.app.util.windowScreenWidthDp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -127,7 +131,7 @@ private val viperPresets = listOf(
     ViperPreset("stadium", R.string.viper_preset_stadium, MaterialSymbolIcon("theater_comedy", filled = true))
 )
 
-private val outputDeviceLabels = listOf("Speaker", "Headset", "Bluetooth", "USB")
+private val outputDeviceLabelRes = listOf(R.string.viper_output_speaker, R.string.viper_output_headset, R.string.viper_output_bluetooth, R.string.viper_output_usb)
 private val uiModeLabels = listOf("Simple", "Moderate", "Expert")
 private val eqPresetLabels = listOf(
     R.string.equalizer_preset_flat,
@@ -144,7 +148,7 @@ private val ddcDeviceLabels = listOf(
 )
 
 /**
- * ViPER4Android DSP settings.
+ * DSP settings.
  *
  * Uses Rhythm's standard settings items and groups, split into signal-chain sections. The
  * Simple / Moderate / Expert interface mode decides which effects are exposed.
@@ -161,6 +165,8 @@ fun ViperSettingsScreen(
 
     val viperRepo = remember { ViperSettingsRepository.getInstance(context) }
     val viperConfig by viperRepo.configFlow.collectAsState()
+    val dspAbState by viperRepo.dspAbState.collectAsState()
+    val viperTelemetry by ViperAudioProcessor.globalTelemetry.collectAsState()
 
     var openSheet by rememberSaveable { mutableStateOf<ViperSheet?>(null) }
     var showMenu by rememberSaveable { mutableStateOf(false) }
@@ -344,7 +350,7 @@ fun ViperSettingsScreen(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     ExpressiveButtonGroup(
-                        items = outputDeviceLabels,
+                        items = outputDeviceLabelRes.map { stringResource(it) },
                         selectedIndex = when (viperConfig.activeOutputDevice) {
                             ViperOutputDevice.SPEAKER -> 0
                             ViperOutputDevice.HEADSET -> 1
@@ -415,117 +421,36 @@ fun ViperSettingsScreen(
         )
     )
 
-    val fireEqualizer = viperConfig.fireEqualizer
-    val toneItems = buildList {
+    val viperBass = viperConfig.viperBass
+    val bassItems = buildList {
+        val dcRemover = viperConfig.dcRemover
         add(
             viperEffectItem(
-                icon = MaterialSymbolIcon("equalizer", filled = true),
-                title = stringResource(R.string.viper_fire_equalizer),
-                description = stringResource(R.string.viper_fire_equalizer_desc),
-                effectEnabled = fireEqualizer.enabled,
+                icon = MaterialSymbolIcon("filter_alt", filled = true),
+                title = stringResource(R.string.viper_dc_remover),
+                description = stringResource(R.string.viper_dc_remover_desc),
+                effectEnabled = dcRemover.enabled,
                 available = masterEnabled,
                 onToggle = { enabled ->
-                    onUpdate { it.copy(fireEqualizer = it.fireEqualizer.copy(enabled = enabled)) }
+                    onUpdate { it.copy(dcRemover = it.dcRemover.copy(enabled = enabled)) }
                 }
             )
         )
-        if (masterEnabled && fireEqualizer.enabled) {
-            val currentPreset = if (fireEqualizer.presetName == "Bass") "Bass Booster" else fireEqualizer.presetName
+        if (masterEnabled && dcRemover.enabled) {
             add(
-                viperParamItem(title = stringResource(R.string.viper_label_equalizer_preset)) {
-                    ExpressiveButtonGroup(
-                        items = eqPresetLabels.map { stringResource(it) },
-                        selectedIndex = if (fireEqualizer.presetName == "Custom") {
-                            -1
-                        } else {
-                            eqPresetKeys.indexOf(currentPreset).coerceAtLeast(0)
-                        },
-                        onItemClick = { index ->
-                            HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
-                            val name = eqPresetKeys[index]
-                            onUpdate {
-                                it.copy(
-                                    fireEqualizer = it.fireEqualizer.copy(
-                                        presetName = name,
-                                        bands = FireEqualizerConfig.BUILTIN_PRESETS[name] ?: List(10) { 0.0f }
-                                    )
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
+                viperParamItem(title = stringResource(R.string.viper_dc_remover)) {
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_dc_cutoff),
+                        value = dcRemover.cutoffHz.toFloat(),
+                        valueRange = 5.0f..30.0f,
+                        valueFormatted = formatHz(dcRemover.cutoffHz),
+                        onValueChange = { value ->
+                            onUpdate { it.copy(dcRemover = it.dcRemover.copy(cutoffHz = value.toInt().coerceIn(5, 30))) }
+                        }
                     )
                 }
             )
-            add(
-                viperParamItem(title = stringResource(R.string.viper_section_tone_frequencies)) {
-                    val frequencies = FireEqualizerConfig.FREQUENCIES_10
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        for (index in 0 until minOf(frequencies.size, fireEqualizer.bands.size)) {
-                            val label = if (frequencies[index] >= 1000) {
-                                "${frequencies[index] / 1000}k"
-                            } else {
-                                "${frequencies[index]}"
-                            }
-                            val bandColor = when (index) {
-                                0, 1 -> MaterialTheme.colorScheme.secondary
-                                in 2..7 -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.tertiary
-                            }
-                            val bandThumbColor = when (index) {
-                                0, 1 -> MaterialTheme.colorScheme.onSecondary
-                                in 2..7 -> MaterialTheme.colorScheme.onPrimary
-                                else -> MaterialTheme.colorScheme.onTertiary
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    textAlign = TextAlign.End,
-                                    modifier = Modifier.width(48.dp)
-                                )
-                                CookieHorizontalSlider(
-                                    value = fireEqualizer.bands[index],
-                                    onValueChange = { level ->
-                                        val updated = fireEqualizer.bands.toMutableList()
-                                        updated[index] = level
-                                        onUpdate {
-                                            it.copy(
-                                                fireEqualizer = it.fireEqualizer.copy(bands = updated, presetName = "Custom")
-                                            )
-                                        }
-                                    },
-                                    valueRange = -12.0f..12.0f,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(36.dp),
-                                    activeTrackColor = bandColor,
-                                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    thumbColor = bandThumbColor
-                                )
-                                Text(
-                                    text = formatDb(fireEqualizer.bands[index]),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = bandColor,
-                                    textAlign = TextAlign.End,
-                                    modifier = Modifier.width(56.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            )
         }
-    }
-
-    val viperBass = viperConfig.viperBass
-    val bassItems = buildList {
         add(
             viperEffectItem(
                 icon = MaterialSymbolIcon("speaker", filled = true),
@@ -662,7 +587,7 @@ fun ViperSettingsScreen(
                             valueRange = 40.0f..140.0f,
                             valueFormatted = formatHz(psychoacoustic.cutoffHz),
                             onValueChange = { value ->
-                                onUpdate { it.copy(psychoacousticBass = it.psychoacousticBass.copy(cutoffHz = value.toInt())) }
+                                onUpdate { it.copy(psychoacousticBass = it.psychoacousticBass.copy(cutoffHz = value.toInt().coerceIn(40, 140))) }
                             }
                         )
                         ViperSliderRow(
@@ -671,7 +596,24 @@ fun ViperSettingsScreen(
                             valueRange = 0.0f..100.0f,
                             valueFormatted = formatPercent(psychoacoustic.intensity),
                             onValueChange = { value ->
-                                onUpdate { it.copy(psychoacousticBass = it.psychoacousticBass.copy(intensity = value / 100f)) }
+                                onUpdate { it.copy(psychoacousticBass = it.psychoacousticBass.copy(intensity = (value / 100f).coerceIn(0.0f, 0.75f))) }
+                            }
+                        )
+                        ViperSegmentedRow(
+                            label = stringResource(R.string.viper_label_harmonic_order),
+                            options = listOf("2nd", "3rd", "4th", "5th", "6th"),
+                            selectedIndex = (psychoacoustic.harmonicOrder.coerceIn(2, 6) - 2),
+                            onSelectIndex = { index ->
+                                onUpdate { it.copy(psychoacousticBass = it.psychoacousticBass.copy(harmonicOrder = (index + 2).coerceIn(2, 6))) }
+                            }
+                        )
+                        ViperSliderRow(
+                            label = stringResource(R.string.viper_label_original_level),
+                            value = psychoacoustic.originalLevel.coerceIn(0.0f, 1.0f) * 100f,
+                            valueRange = 0.0f..100.0f,
+                            valueFormatted = formatPercent(psychoacoustic.originalLevel.coerceIn(0.0f, 1.0f)),
+                            onValueChange = { value ->
+                                onUpdate { it.copy(psychoacousticBass = it.psychoacousticBass.copy(originalLevel = (value / 100f).coerceIn(0.0f, 1.0f))) }
                             }
                         )
                     }
@@ -682,6 +624,43 @@ fun ViperSettingsScreen(
 
     val clarity = viperConfig.viperClarity
     val clarityItems = buildList {
+        val tilt = viperConfig.tiltEq
+        add(
+            viperEffectItem(
+                icon = MaterialSymbolIcon("tonality", filled = true),
+                title = stringResource(R.string.viper_tilt_eq),
+                description = stringResource(R.string.viper_tilt_eq_desc),
+                effectEnabled = tilt.enabled,
+                available = masterEnabled,
+                onToggle = { enabled ->
+                    onUpdate { it.copy(tiltEq = it.tiltEq.copy(enabled = enabled)) }
+                }
+            )
+        )
+        if (masterEnabled && tilt.enabled) {
+            add(
+                viperParamItem(title = stringResource(R.string.viper_tilt_eq)) {
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_tilt_amount),
+                        value = tilt.tiltDb.coerceIn(-6.0f, 6.0f),
+                        valueRange = -6.0f..6.0f,
+                        valueFormatted = formatDb(tilt.tiltDb.coerceIn(-6.0f, 6.0f)),
+                        onValueChange = { value ->
+                            onUpdate { it.copy(tiltEq = it.tiltEq.copy(tiltDb = value.coerceIn(-6.0f, 6.0f))) }
+                        }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_tilt_pivot),
+                        value = tilt.pivotHz.coerceIn(250, 4000).toFloat(),
+                        valueRange = 250.0f..4000.0f,
+                        valueFormatted = formatHz(tilt.pivotHz.coerceIn(250, 4000)),
+                        onValueChange = { value ->
+                            onUpdate { it.copy(tiltEq = it.tiltEq.copy(pivotHz = value.toInt().coerceIn(250, 4000))) }
+                        }
+                    )
+                }
+            )
+        }
         add(
             viperEffectItem(
                 icon = MaterialSymbolIcon("waves", filled = true),
@@ -1041,6 +1020,52 @@ fun ViperSettingsScreen(
                             onUpdate { it.copy(reverberation = it.reverberation.copy(wet = value / 100f)) }
                         }
                     )
+                    ViperSliderRow(
+                        label = "Damping",
+                        value = reverberation.damp * 100f,
+                        valueRange = 0.0f..100.0f,
+                        valueFormatted = formatPercent(reverberation.damp),
+                        onValueChange = { value ->
+                            onUpdate { it.copy(reverberation = it.reverberation.copy(damp = value.coerceIn(0f, 100f) / 100f)) }
+                        }
+                    )
+                    ViperSliderRow(
+                        label = "Dry signal",
+                        value = reverberation.dry * 100f,
+                        valueRange = 0.0f..100.0f,
+                        valueFormatted = formatPercent(reverberation.dry),
+                        onValueChange = { value ->
+                            onUpdate { it.copy(reverberation = it.reverberation.copy(dry = value.coerceIn(0f, 100f) / 100f)) }
+                        }
+                    )
+                }
+            )
+        }
+
+        val crossfeed = viperConfig.cureCrossfeed
+        add(
+            viperEffectItem(
+                icon = MaterialSymbolIcon("headphones", filled = true),
+                title = stringResource(R.string.viper_crossfeed),
+                description = stringResource(R.string.viper_crossfeed_desc),
+                effectEnabled = crossfeed.enabled,
+                available = masterEnabled,
+                onToggle = { enabled ->
+                    onUpdate { it.copy(cureCrossfeed = it.cureCrossfeed.copy(enabled = enabled)) }
+                }
+            )
+        )
+        if (masterEnabled && crossfeed.enabled) {
+            add(
+                viperParamItem(title = stringResource(R.string.viper_crossfeed_strength)) {
+                    ViperSegmentedRow(
+                        label = stringResource(R.string.viper_crossfeed_preset),
+                        options = listOf("Slight", "Moderate", "Strong"),
+                        selectedIndex = crossfeed.preset.coerceIn(0, 2),
+                        onSelectIndex = { preset ->
+                            onUpdate { it.copy(cureCrossfeed = it.cureCrossfeed.copy(preset = preset.coerceIn(0, 2))) }
+                        }
+                    )
                 }
             )
         }
@@ -1073,48 +1098,161 @@ fun ViperSettingsScreen(
             )
         }
 
-        if (uiMode == ViperUiMode.EXPERT) {
-            val diffSurround = viperConfig.diffSurround
-            add(
-                viperEffectItem(
-                    icon = MaterialSymbolIcon("spatial_audio", filled = true),
-                    title = stringResource(R.string.viper_differential_surround),
-                    description = stringResource(R.string.viper_differential_surround_desc),
-                    effectEnabled = diffSurround.enabled,
-                    available = masterEnabled,
-                    onToggle = { enabled ->
-                        onUpdate { it.copy(diffSurround = it.diffSurround.copy(enabled = enabled)) }
-                    }
-                )
+        val diffSurround = viperConfig.diffSurround
+        add(
+            viperEffectItem(
+                icon = MaterialSymbolIcon("spatial_audio", filled = true),
+                title = stringResource(R.string.viper_differential_surround),
+                description = stringResource(R.string.viper_differential_surround_desc),
+                effectEnabled = diffSurround.enabled,
+                available = masterEnabled,
+                onToggle = { enabled ->
+                    onUpdate { it.copy(diffSurround = it.diffSurround.copy(enabled = enabled)) }
+                }
             )
-            if (masterEnabled && diffSurround.enabled) {
-                add(
-                    viperParamItem(title = stringResource(R.string.viper_section_haas_delay)) {
-                        ViperSliderRow(
-                            label = stringResource(R.string.viper_label_surround_delay),
-                            value = diffSurround.delayMs,
-                            valueRange = 1.0f..20.0f,
-                            valueFormatted = String.format(Locale.US, "%.1f ms", diffSurround.delayMs),
-                            onValueChange = { value ->
-                                onUpdate { it.copy(diffSurround = it.diffSurround.copy(delayMs = value)) }
-                            }
-                        )
-                        ViperSliderRow(
-                            label = stringResource(R.string.viper_label_wet_dry_mix),
-                            value = diffSurround.wetDryMix * 100f,
-                            valueRange = 0.0f..100.0f,
-                            valueFormatted = formatPercent(diffSurround.wetDryMix),
-                            onValueChange = { value ->
-                                onUpdate { it.copy(diffSurround = it.diffSurround.copy(wetDryMix = value / 100f)) }
-                            }
-                        )
-                    }
-                )
-            }
+        )
+        if (masterEnabled && diffSurround.enabled) {
+            add(
+                viperParamItem(title = stringResource(R.string.viper_section_haas_delay)) {
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_surround_delay),
+                        value = diffSurround.delayMs,
+                        valueRange = 1.0f..20.0f,
+                        valueFormatted = String.format(Locale.US, "%.1f ms", diffSurround.delayMs),
+                        onValueChange = { value ->
+                            onUpdate { it.copy(diffSurround = it.diffSurround.copy(delayMs = value)) }
+                        }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_wet_dry_mix),
+                        value = diffSurround.wetDryMix * 100f,
+                        valueRange = 0.0f..100.0f,
+                        valueFormatted = formatPercent(diffSurround.wetDryMix),
+                        onValueChange = { value ->
+                            onUpdate { it.copy(diffSurround = it.diffSurround.copy(wetDryMix = value / 100f)) }
+                        }
+                    )
+                }
+            )
         }
     }
 
     val dynamicsItems = buildList {
+        val noiseGate = viperConfig.noiseGate
+        add(
+            viperEffectItem(
+                icon = MaterialSymbolIcon("volume_off", filled = true),
+                title = stringResource(R.string.viper_noise_gate),
+                description = stringResource(R.string.viper_noise_gate_desc),
+                effectEnabled = noiseGate.enabled,
+                available = masterEnabled,
+                onToggle = { enabled ->
+                    onUpdate { it.copy(noiseGate = it.noiseGate.copy(enabled = enabled)) }
+                }
+            )
+        )
+        if (masterEnabled && noiseGate.enabled) {
+            add(
+                viperParamItem(title = stringResource(R.string.viper_noise_gate)) {
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_gate_threshold),
+                        value = noiseGate.thresholdDb.coerceIn(-60.0f, -20.0f),
+                        valueRange = -60.0f..-20.0f,
+                        valueFormatted = formatDb(noiseGate.thresholdDb.coerceIn(-60.0f, -20.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(noiseGate = it.noiseGate.copy(thresholdDb = value.coerceIn(-60.0f, -20.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_gate_hysteresis),
+                        value = noiseGate.hysteresisDb.coerceIn(0.0f, 12.0f),
+                        valueRange = 0.0f..12.0f,
+                        valueFormatted = formatDb(noiseGate.hysteresisDb.coerceIn(0.0f, 12.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(noiseGate = it.noiseGate.copy(hysteresisDb = value.coerceIn(0.0f, 12.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_gate_floor),
+                        value = noiseGate.floorDb.coerceIn(-80.0f, -20.0f),
+                        valueRange = -80.0f..-20.0f,
+                        valueFormatted = formatDb(noiseGate.floorDb.coerceIn(-80.0f, -20.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(noiseGate = it.noiseGate.copy(floorDb = value.coerceIn(-80.0f, -20.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_gate_attack),
+                        value = noiseGate.attackMs.coerceIn(0.1f, 20.0f),
+                        valueRange = 0.1f..20.0f,
+                        valueFormatted = String.format(Locale.US, "%.1f ms", noiseGate.attackMs.coerceIn(0.1f, 20.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(noiseGate = it.noiseGate.copy(attackMs = value.coerceIn(0.1f, 20.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_gate_hold),
+                        value = noiseGate.holdMs.coerceIn(0.0f, 250.0f),
+                        valueRange = 0.0f..250.0f,
+                        valueFormatted = String.format(Locale.US, "%.0f ms", noiseGate.holdMs.coerceIn(0.0f, 250.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(noiseGate = it.noiseGate.copy(holdMs = value.coerceIn(0.0f, 250.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_gate_release),
+                        value = noiseGate.releaseMs.coerceIn(10.0f, 500.0f),
+                        valueRange = 10.0f..500.0f,
+                        valueFormatted = String.format(Locale.US, "%.0f ms", noiseGate.releaseMs.coerceIn(10.0f, 500.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(noiseGate = it.noiseGate.copy(releaseMs = value.coerceIn(10.0f, 500.0f))) } }
+                    )
+                }
+            )
+        }
+
+        val expander = viperConfig.expander
+        add(
+            viperEffectItem(
+                icon = MaterialSymbolIcon("graphic_eq", filled = true),
+                title = stringResource(R.string.viper_expander),
+                description = stringResource(R.string.viper_expander_desc),
+                effectEnabled = expander.enabled,
+                available = masterEnabled,
+                onToggle = { enabled -> onUpdate { it.copy(expander = it.expander.copy(enabled = enabled)) } }
+            )
+        )
+        if (masterEnabled && expander.enabled) {
+            add(
+                viperParamItem(title = stringResource(R.string.viper_expander)) {
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_expander_threshold),
+                        value = expander.thresholdDb.coerceIn(-60.0f, -12.0f),
+                        valueRange = -60.0f..-12.0f,
+                        valueFormatted = formatDb(expander.thresholdDb.coerceIn(-60.0f, -12.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(expander = it.expander.copy(thresholdDb = value.coerceIn(-60.0f, -12.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_expander_ratio),
+                        value = expander.ratio.coerceIn(1.0f, 4.0f),
+                        valueRange = 1.0f..4.0f,
+                        valueFormatted = String.format(Locale.US, "%.1f:1", expander.ratio.coerceIn(1.0f, 4.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(expander = it.expander.copy(ratio = value.coerceIn(1.0f, 4.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_expander_range),
+                        value = expander.rangeDb.coerceIn(0.0f, 36.0f),
+                        valueRange = 0.0f..36.0f,
+                        valueFormatted = formatDb(-expander.rangeDb.coerceIn(0.0f, 36.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(expander = it.expander.copy(rangeDb = value.coerceIn(0.0f, 36.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_expander_attack),
+                        value = expander.attackMs.coerceIn(0.1f, 50.0f),
+                        valueRange = 0.1f..50.0f,
+                        valueFormatted = String.format(Locale.US, "%.1f ms", expander.attackMs.coerceIn(0.1f, 50.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(expander = it.expander.copy(attackMs = value.coerceIn(0.1f, 50.0f))) } }
+                    )
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_expander_release),
+                        value = expander.releaseMs.coerceIn(10.0f, 500.0f),
+                        valueRange = 10.0f..500.0f,
+                        valueFormatted = String.format(Locale.US, "%.0f ms", expander.releaseMs.coerceIn(10.0f, 500.0f)),
+                        onValueChange = { value -> onUpdate { it.copy(expander = it.expander.copy(releaseMs = value.coerceIn(10.0f, 500.0f))) } }
+                    )
+                }
+            )
+        }
+
         val playbackGain = viperConfig.playbackGain
         add(
             viperEffectItem(
@@ -1145,7 +1283,7 @@ fun ViperSettingsScreen(
                         valueRange = 0.0f..18.0f,
                         valueFormatted = formatDb(playbackGain.maxGainDb),
                         onValueChange = { value ->
-                            onUpdate { it.copy(playbackGain = it.playbackGain.copy(maxGainDb = value)) }
+                            onUpdate { it.copy(playbackGain = it.playbackGain.copy(maxGainDb = value.coerceIn(0.0f, 18.0f))) }
                         }
                     )
                     ViperSliderRow(
@@ -1154,7 +1292,7 @@ fun ViperSettingsScreen(
                         valueRange = -6.0f..0.0f,
                         valueFormatted = formatDb(playbackGain.outputThresholdDb),
                         onValueChange = { value ->
-                            onUpdate { it.copy(playbackGain = it.playbackGain.copy(outputThresholdDb = value)) }
+                            onUpdate { it.copy(playbackGain = it.playbackGain.copy(outputThresholdDb = value.coerceIn(-6.0f, 0.0f))) }
                         }
                     )
                 }
@@ -1243,7 +1381,7 @@ fun ViperSettingsScreen(
                 }
             )
         )
-        if (masterEnabled && masterGate.limiterEnabled) {
+        if (masterEnabled) {
             add(
                 viperParamItem(title = stringResource(R.string.viper_section_output_volume_pan)) {
                     ViperSliderRow(
@@ -1252,7 +1390,7 @@ fun ViperSettingsScreen(
                         valueRange = -20.0f..6.0f,
                         valueFormatted = formatDb(masterGate.outputVolumeDb),
                         onValueChange = { value ->
-                            onUpdate { it.copy(masterGate = it.masterGate.copy(outputVolumeDb = value)) }
+                            onUpdate { it.copy(masterGate = it.masterGate.copy(outputVolumeDb = value.coerceIn(-20.0f, 6.0f))) }
                         }
                     )
                     ViperSliderRow(
@@ -1265,11 +1403,13 @@ fun ViperSettingsScreen(
                             else -> "Center"
                         },
                         onValueChange = { value ->
-                            onUpdate { it.copy(masterGate = it.masterGate.copy(channelPan = value)) }
+                            onUpdate { it.copy(masterGate = it.masterGate.copy(channelPan = value.coerceIn(-1.0f, 1.0f))) }
                         }
                     )
                 }
             )
+        }
+        if (masterEnabled && masterGate.limiterEnabled) {
             add(
                 viperParamItem(title = stringResource(R.string.viper_section_peak_protection)) {
                     ViperSliderRow(
@@ -1288,7 +1428,6 @@ fun ViperSettingsScreen(
 
     val sections = buildList {
         add(ViperSection(R.string.viper_section_output, outputItems))
-        add(ViperSection(R.string.viper_section_tone, toneItems))
         add(ViperSection(R.string.viper_section_bass, bassItems))
         add(ViperSection(R.string.viper_section_clarity, clarityItems))
         if (uiMode != ViperUiMode.SIMPLE) {
@@ -1432,6 +1571,27 @@ fun ViperSettingsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item(key = "dsp_ab_comparator") {
+                DspAbComparatorControls(
+                    state = dspAbState,
+                    onBypassedChange = { bypassed ->
+                        viperRepo.updateDspAbState { it.copy(bypassed = bypassed) }
+                    },
+                    onCompensationChange = { compensationDb ->
+                        viperRepo.updateDspAbState { it.copy(compensationDb = compensationDb) }
+                    },
+                    onReset = viperRepo::resetDspAbState
+                )
+            }
+
+            item(key = "dsp_telemetry_hud") {
+                DspTelemetryHud(
+                    comparatorState = dspAbState,
+                    masterLimiterEnabled = viperTelemetry.masterLimiterEnabled,
+                    masterLimiterGainReductionDb = viperTelemetry.masterLimiterGainReductionDb
+                )
+            }
+
             item(key = "presets") {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
@@ -1515,7 +1675,7 @@ fun ViperSettingsScreen(
                         scope.launch {
                             isBusy = true
                             val json = withContext(Dispatchers.IO) { viperRepo.exportProfileJson() }
-                            clipboard.setPrimaryClip(ClipData.newPlainText("ViPER Profile", json))
+                            clipboard.setPrimaryClip(ClipData.newPlainText("DSP Profile", json))
                             Toast.makeText(context, context.getString(R.string.viper_profile_copied), Toast.LENGTH_SHORT).show()
                             isBusy = false
                         }
@@ -1697,6 +1857,139 @@ fun ViperSettingsScreen(
 }
 
 @Composable
+private fun DspTelemetryHud(
+    comparatorState: DspAbComparatorState,
+    masterLimiterEnabled: Boolean,
+    masterLimiterGainReductionDb: Float
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var snapshot by remember { mutableStateOf(RhythmParametricEqAudioProcessor.telemetrySnapshot()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            snapshot = RhythmParametricEqAudioProcessor.telemetrySnapshot()
+            delay(500)
+        }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "DSP Telemetry",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = if (expanded) "Hide" else "Show",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Text(
+                text = if (snapshot.isProcessing) "Live measurements" else if (snapshot.processorBypassed) "DSP bypassed / idle" else "Waiting for audio",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (expanded) {
+                TelemetryValueRow("A/B selection", if (comparatorState.bypassed) "Bypassed DSP" else "Active DSP")
+                TelemetryValueRow("A/B compensation setting", "${comparatorState.clampedCompensationDb} dB")
+                val appliedAbGain = if (comparatorState.bypassed) {
+                    DspAbComparator.gainForDb(comparatorState.clampedCompensationDb.toDouble())
+                } else {
+                    1.0
+                }
+                TelemetryValueRow("A/B applied gain", "${appliedAbGain.toString().take(6)}x")
+                TelemetryValueRow("Sample rate", "${snapshot.inputSampleRateHz} → ${snapshot.outputSampleRateHz} Hz")
+                TelemetryValueRow("Processing", snapshot.processingMode)
+                TelemetryValueRow("Bit depth", "${snapshot.inputBitDepth} → ${snapshot.outputBitDepth}")
+                TelemetryValueRow("Input peak", "${snapshot.inputPeakDbfs.toString().take(6)} dBFS")
+                TelemetryValueRow("Output peak", "${snapshot.outputPeakDbfs.toString().take(6)} dBFS")
+                TelemetryValueRow("4x cubic-interpolated peak estimate", "${snapshot.interpolatedPeakEstimateDbfs.toString().take(6)} dBFS")
+                TelemetryValueRow("EQ state", if (snapshot.eqBypassed) "Bypassed" else "Active")
+                TelemetryValueRow("PEQ sample-peak limiter", if (snapshot.limiterEnabled) "Enabled" else "Disabled")
+                TelemetryValueRow("PEQ limiter gain reduction", "${snapshot.limiterGainReductionDb.toString().take(6)} dB")
+                TelemetryValueRow("ViPER Master Limiter", if (masterLimiterEnabled) "Enabled" else "Disabled")
+                TelemetryValueRow("ViPER limiter gain reduction", "${masterLimiterGainReductionDb.toString().take(6)} dB")
+            }
+        }
+    }
+}
+
+@Composable
+private fun DspAbComparatorControls(
+    state: DspAbComparatorState,
+    onBypassedChange: (Boolean) -> Unit,
+    onCompensationChange: (Float) -> Unit,
+    onReset: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Loudness-Matched A/B",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (state.bypassed) {
+                    OutlinedButton(onClick = { onBypassedChange(false) }, modifier = Modifier.weight(1f)) {
+                        Text("Active DSP")
+                    }
+                    Button(onClick = { onBypassedChange(true) }, modifier = Modifier.weight(1f)) {
+                        Text("Bypassed DSP")
+                    }
+                } else {
+                    Button(onClick = { onBypassedChange(false) }, modifier = Modifier.weight(1f)) {
+                        Text("Active DSP")
+                    }
+                    OutlinedButton(onClick = { onBypassedChange(true) }, modifier = Modifier.weight(1f)) {
+                        Text("Bypassed DSP")
+                    }
+                }
+            }
+            ViperSliderRow(
+                label = "Bypassed DSP compensation",
+                value = state.clampedCompensationDb,
+                valueRange = DspAbComparator.MIN_COMPENSATION_DB..DspAbComparator.MAX_COMPENSATION_DB,
+                valueFormatted = String.format(Locale.US, "%.1f dB", state.clampedCompensationDb),
+                onValueChange = onCompensationChange
+            )
+            OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) {
+                Text("Reset")
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelemetryValueRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
 private fun ViperSectionGroup(section: ViperSection) {
     Material3SettingsGroup(
         title = stringResource(section.titleRes),
@@ -1732,21 +2025,28 @@ private fun viperEffectItem(
 private fun viperParamItem(
     title: String,
     content: @Composable () -> Unit
-): Material3SettingsItem = Material3SettingsItem(
-    title = { Text(title) },
-    description = { Column { content() } }
-)
+): Material3SettingsItem {
+    var expanded by rememberSaveable(title) { mutableStateOf(false) }
+    return Material3SettingsItem(
+        title = { Text(title) },
+        description = { if (expanded) Column { content() } },
+        trailingContent = {
+            Icon(
+                imageVector = MaterialSymbolIcon(if (expanded) "expand_less" else "expand_more", filled = true),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        },
+        onClick = { expanded = !expanded }
+    )
+}
 
 private fun applyViperPreset(repository: ViperSettingsRepository, key: String) {
     repository.updateConfig { config ->
         when (key) {
             "audiophile" -> config.copy(
                 masterEnabled = true,
-                fireEqualizer = FireEqualizerConfig(
-                    enabled = true,
-                    presetName = "Acoustic",
-                    bands = FireEqualizerConfig.BUILTIN_PRESETS["Acoustic"] ?: List(10) { 0.0f }
-                ),
                 viperClarity = config.viperClarity.copy(enabled = true, mode = 1, gainDb = 2.5f),
                 cureCrossfeed = config.cureCrossfeed.copy(enabled = true, preset = 1),
                 masterGate = config.masterGate.copy(limiterEnabled = true)
@@ -1754,11 +2054,6 @@ private fun applyViperPreset(repository: ViperSettingsRepository, key: String) {
 
             "basshead" -> config.copy(
                 masterEnabled = true,
-                fireEqualizer = FireEqualizerConfig(
-                    enabled = true,
-                    presetName = "Bass Booster",
-                    bands = FireEqualizerConfig.BUILTIN_PRESETS["Bass Booster"] ?: List(10) { 0.0f }
-                ),
                 viperBass = config.viperBass.copy(enabled = true, mode = 2, frequencyHz = 55, gainDb = 8.5f),
                 psychoacousticBass = config.psychoacousticBass.copy(enabled = true, cutoffHz = 75, intensity = 0.6f),
                 bassMono = config.bassMono.copy(enabled = true, frequencyHz = 85),
