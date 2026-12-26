@@ -180,15 +180,6 @@ import chromahub.rhythm.app.shared.presentation.screens.settings.SettingItem
 import chromahub.rhythm.app.shared.presentation.screens.settings.SettingGroup
 
 
-private fun SeasonVisualizationMode.displayLabel(locale: Locale): String {
-    if (locale.language.equals("fa", ignoreCase = true)) return persianLabel
-    return when (name) {
-        "AUTO" -> "Automatic"
-        "OFF" -> "Off"
-        else -> name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase(Locale.ROOT) }
-    }
-}
-
 // Player Customization Screen
 @Composable
 fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
@@ -293,7 +284,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                                     Text(stringResource(R.string.season_visualization_description))
                                     Spacer(modifier = Modifier.height(12.dp))
                                     OutlinedButton(onClick = { showSeasonModeDialog = true }) {
-                                        Text(seasonVisualizationMode.displayLabel(activeLocale))
+                                        Text(stringResource(seasonVisualizationMode.labelResId))
                                     }
                                 }
                             }
@@ -810,7 +801,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                                     }
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(option.displayLabel(activeLocale))
+                                Text(stringResource(option.labelResId))
                             }
                         }
                     }
