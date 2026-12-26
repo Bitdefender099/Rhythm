@@ -57,6 +57,10 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
     val discoveryErrorFormat = stringResource(R.string.dlna_status_discovery_error)
     val startErrorFormat = stringResource(R.string.dlna_status_start_error)
     var status by remember { mutableStateOf(initialStatus) }
+
+    LaunchedEffect(initialStatus) {
+        status = initialStatus
+    }
     val streaming = connectionState == DlnaConnectionState.CONNECTING ||
         connectionState == DlnaConnectionState.WAITING_FOR_RENDERER_GET ||
         connectionState == DlnaConnectionState.STREAMING
