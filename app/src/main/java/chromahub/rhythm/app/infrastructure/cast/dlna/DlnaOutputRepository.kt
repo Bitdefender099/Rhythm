@@ -54,6 +54,17 @@ object DlnaOutputRepository {
     private val _isDiscovering = MutableStateFlow(false)
     val isDiscovering: StateFlow<Boolean> = _isDiscovering
 
+    private val _settingsOutputRequest = MutableStateFlow(0L)
+    val settingsOutputRequest: StateFlow<Long> = _settingsOutputRequest
+
+    fun requestSettingsOutput() {
+        _settingsOutputRequest.value += 1L
+    }
+
+    fun consumeSettingsOutputRequest(requestId: Long) {
+        if (_settingsOutputRequest.value == requestId) _settingsOutputRequest.value = 0L
+    }
+
     suspend fun discover(context: Context): List<DlnaRenderer> = discoveryMutex.withLock {
         val startedAt = SystemClock.elapsedRealtime()
         Log.d("SadrDlna", "scan_start timeoutMs=4000 cached=${_devices.value.size} discovering=${_isDiscovering.value}")

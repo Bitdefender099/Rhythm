@@ -137,6 +137,7 @@ import chromahub.rhythm.app.ui.utils.LazyListStateSaver
 import chromahub.rhythm.app.ui.LocalMiniPlayerPadding
 import chromahub.rhythm.app.shared.data.model.AppSettings
 import chromahub.rhythm.app.shared.data.model.SeasonVisualizationMode
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaOutputRepository
 import chromahub.rhythm.app.features.local.presentation.components.settings.LanguageSwitcherBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.dialogs.FdroidUpdateWarningDialog
 import android.content.Context
@@ -268,6 +269,14 @@ fun SettingsScreen(
     var showLanguageSwitcher by remember { mutableStateOf(false) }
     var showFdroidWarningDialog by remember { mutableStateOf(false) }
     var showDlnaDialog by remember { mutableStateOf(false) }
+    val settingsOutputRequest by DlnaOutputRepository.settingsOutputRequest.collectAsState()
+
+    LaunchedEffect(settingsOutputRequest) {
+        if (settingsOutputRequest > 0L) {
+            showDlnaDialog = true
+            DlnaOutputRepository.consumeSettingsOutputRequest(settingsOutputRequest)
+        }
+    }
     var showVisualizationDialog by remember { mutableStateOf(false) }
     
     // Search state
@@ -460,7 +469,7 @@ fun SettingsScreen(
             SettingGroup(
                 title = context.getString(R.string.settings_section_audio_lyrics),
                 items = buildList {
-                    add(SettingItem(MaterialSymbolIcon("cast_connected"), stringResource(R.string.dlna_output_title), stringResource(R.string.dlna_output_description), palette = SettingsPalettes.Cyan, onClick = { showDlnaDialog = true }))
+                    add(SettingItem(MaterialSymbolIcon("cast_connected"), stringResource(R.string.dlna_output_title), stringResource(R.string.dlna_output_description), palette = SettingsPalettes.Cyan, onClick = { DlnaOutputRepository.requestSettingsOutput() }))
                     add(SettingItem(
                         icon = MaterialSymbolIcon("lyrics"),
                         title = context.getString(R.string.settings_lyrics_source),

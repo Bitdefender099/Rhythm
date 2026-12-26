@@ -128,6 +128,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.viewmodel.compose.viewModel
 import chromahub.rhythm.app.R
 import chromahub.rhythm.app.shared.data.model.AppSettings
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaOutputRepository
 import chromahub.rhythm.app.util.rememberOffMain
 import chromahub.rhythm.app.util.DevicePosture
 import chromahub.rhythm.app.util.rememberDevicePosture
@@ -2194,6 +2195,10 @@ private fun LocalNavigationContent(
                             },
                             onSettingsClick = {
                                 // Navigate to the settings screen
+                                navigateToTopLevel(Screen.Settings.route)
+                            },
+                            onDlnaOutputClick = {
+                                DlnaOutputRepository.requestSettingsOutput()
                                 navigateToTopLevel(Screen.Settings.route)
                             },
                             onNavigateToLibrary = {
