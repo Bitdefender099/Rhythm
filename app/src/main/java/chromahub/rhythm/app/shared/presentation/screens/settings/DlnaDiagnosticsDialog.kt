@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -50,6 +53,8 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
     val isDiscovering by DlnaOutputRepository.isDiscovering.collectAsState()
     var selectedUdn by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var showDiagnostics by remember { mutableStateOf(false) }
+    var diagnosticsSnapshot by remember { mutableStateOf(DlnaDiagnosticLog.snapshot()) }
     val initialStatus = stringResource(R.string.dlna_status_shared_devices)
     val searchingStatus = stringResource(R.string.dlna_status_searching)
     val noDevicesStatus = stringResource(R.string.dlna_status_no_devices)
@@ -79,6 +84,8 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
             status = searchingStatus
             try {
                 val found = DlnaOutputRepository.discover(context)
+                diagnosticsSnapshot = DlnaDiagnosticLog.snapshot()
+                if (found.isEmpty()) showDiagnostics = true
                 status = if (found.isEmpty()) {
                     noDevicesStatus
                 } else {
@@ -138,12 +145,27 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
                     DlnaConnectionState.DISCONNECTED -> Unit
                 }
                 if (devices.isEmpty() && isDiscovering) Text(stringResource(R.string.dlna_searching_devices))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = ::scan, enabled = !busy && !isDiscovering) { Text(stringResource(R.string.dlna_scan_devices)) }
-                    OutlinedButton(
-                        onClick = { clipboard.setText(AnnotatedString(DlnaDiagnosticLog.snapshot())) },
-                        enabled = DlnaDiagnosticLog.snapshot().isNotBlank()
-                    ) { Text(stringResource(R.string.dlna_copy_diagnostics)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            diagnosticsSnapshot = DlnaDiagnosticLog.snapshot()
+                            showDiagnostics = !showDiagnostics
+                        }) { Text(stringResource(R.string.dlna_view_diagnostics)) }
+                        OutlinedButton(onClick = {
+                            diagnosticsSnapshot = DlnaDiagnosticLog.snapshot()
+                            clipboard.setText(AnnotatedString(diagnosticsSnapshot))
+                        }, enabled = DlnaDiagnosticLog.snapshot().isNotBlank()) { Text(stringResource(R.string.dlna_copy_diagnostics)) }
+                    }
+                }
+                if (showDiagnostics) {
+                    SelectionContainer {
+                        Text(
+                            text = diagnosticsSnapshot.ifBlank { stringResource(R.string.dlna_diagnostics_empty) },
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState()),
+                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),

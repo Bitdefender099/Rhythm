@@ -5,6 +5,8 @@
 package chromahub.rhythm.app.infrastructure.cast.dlna
 
 import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -20,6 +22,7 @@ import net.mm2d.upnp.ControlPointFactory
 import net.mm2d.upnp.Device
 import net.mm2d.upnp.Service
 import java.net.URL
+import java.net.NetworkInterface
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -76,14 +79,18 @@ object DlnaClient {
                 DlnaAdaptiveLearning.initialize(it)
                 GoogleCastServiceDiscovery.start(it.applicationContext)
             }
-            DlnaDiagnosticLog.record("mmupnp SSDP discovery started; search=ssdp:all; timeout=${timeoutMs}ms")
-            Log.d("SadrDlna", "ssdp_start target=ssdp:all timeoutMs=$timeoutMs retries=mmupnp-managed")
+            val discoveryStartedAt = SystemClock.elapsedRealtime()
+            logNetworkSnapshot(context)
+            DlnaDiagnosticLog.record("SSDP M_SEARCH submit target=ssdp:all timeout=${timeoutMs}ms transport=mmupnp-managed")
+            Log.d("SadrDlna", "ssdp_msearch_send target=ssdp:all timeoutMs=$timeoutMs transport=mmupnp-managed")
             val point = getControlPoint()
+            val rootsBeforeSearch = point.deviceListSize
             // Keep existing UPnP services alive while refreshing the device list. Clearing
             // this map during a live stream invalidates the selected renderer's AVTransport.
             try {
                 point.search(null)
-                Log.d("SadrDlna", "ssdp_search_submitted deviceCountBeforeWait=${point.deviceListSize}")
+                Log.d("SadrDlna", "ssdp_msearch_submitted target=ssdp:all rootsBefore=$rootsBeforeSearch rootsImmediatelyAfter=${point.deviceListSize}")
+                DlnaDiagnosticLog.record("SSDP M_SEARCH submitted by mmupnp; rootsBefore=$rootsBeforeSearch rootsImmediatelyAfter=${point.deviceListSize}; raw UDP response packets are not exposed by mmupnp")
             } catch (error: Throwable) {
                 Log.w("SadrDlna", "ssdp_search_error type=${error.javaClass.simpleName} message=${error.message}", error)
                 throw error
@@ -99,11 +106,20 @@ object DlnaClient {
             }
             point.deviceList.forEach(::collect)
 
-            Log.d("SadrDlna", "ssdp_results roots=${point.deviceListSize} parsed=${allDevices.size} waitMs=$timeoutMs")
-            DlnaDiagnosticLog.record("mmupnp UPnP devices parsed=${allDevices.size}; roots=${point.deviceListSize}")
+            val elapsedMs = SystemClock.elapsedRealtime() - discoveryStartedAt
+            val rootsAfterSearch = point.deviceListSize
+            val responseDelta = (rootsAfterSearch - rootsBeforeSearch).coerceAtLeast(0)
+            Log.d("SadrDlna", "ssdp_responses rootsBefore=$rootsBeforeSearch rootsAfter=$rootsAfterSearch responseDelta=$responseDelta parsed=${allDevices.size} waitMs=$timeoutMs elapsedMs=$elapsedMs")
+            DlnaDiagnosticLog.record("SSDP_RESPONSE rootsBefore=$rootsBeforeSearch rootsAfter=$rootsAfterSearch rootDelta=$responseDelta parsedDevices=${allDevices.size} waitMs=$timeoutMs elapsedMs=$elapsedMs")
+            if (allDevices.isEmpty()) {
+                val reason = if (rootsAfterSearch == 0) "no UPnP device descriptions received before mmupnp wait expired" else "mmupnp roots existed but no device description parsed"
+                DlnaDiagnosticLog.record("DISCOVERY_TIMEOUT reason=$reason waitMs=$timeoutMs roots=$rootsAfterSearch elapsedMs=$elapsedMs")
+                Log.w("SadrDlna", "discovery_timeout reason=$reason waitMs=$timeoutMs roots=$rootsAfterSearch elapsedMs=$elapsedMs")
+            }
             val prefs = context?.applicationContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val renderers = allDevices.mapNotNull { device ->
                 val advertisedServices = readAdvertisedServices(device)
+                DlnaDiagnosticLog.record("DEVICE_XML parsed=success location=${device.location} udn=${device.udn} friendlyName=${device.friendlyName} deviceType=${device.deviceType} manufacturer=${device.manufacture.orEmpty()} model=${device.modelName}")
                 val isRenderer = device.deviceType.startsWith(RENDERER_DEVICE_PREFIX, ignoreCase = true)
                 val upnpHost = runCatching { URL(device.location).host }.getOrNull()
                 val castAdvertisement = GoogleCastServiceDiscovery.advertisementFor(upnpHost)
@@ -118,7 +134,9 @@ object DlnaClient {
                 if (service == null || !hasRequiredActions(service)) {
                     Log.w("SadrDlna", "device_rejected name=${device.friendlyName} udn=${device.udn} rendererType=$isRenderer avTransport=${service != null} requiredActions=${service?.let(::hasRequiredActions) == true}")
                     DlnaDiagnosticLog.record(
-                        "UPnP device ignored: name=${device.friendlyName}; type=${device.deviceType}; AVTransport=${service?.serviceType ?: "missing"}"
+                        "UPNP_REJECT name=${device.friendlyName}; type=${device.deviceType}; " +
+                            "AVTransport=${service?.serviceType ?: "missing"}; " +
+                            "SetAVTransportURI=${service?.findAction("SetAVTransportURI") != null}; Play=${service?.findAction("Play") != null}"
                     )
                     return@mapNotNull null
                 }
@@ -458,6 +476,23 @@ object DlnaClient {
             "Renderer does not implement Stop"
         }.invoke(mapOf("InstanceID" to "0"))
         DlnaDiagnosticLog.record("mmupnp AVTransport Stop accepted by ${renderer.friendlyName}")
+    }
+
+
+    /** Capture Wi-Fi and interface state relevant to SSDP multicast without logging MAC addresses. */
+    private fun logNetworkSnapshot(context: Context) {
+        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val wifiEnabled = runCatching { wifi?.isWifiEnabled }.getOrNull()
+        val wifiInfo = runCatching { wifi?.connectionInfo }.getOrNull()
+        DlnaDiagnosticLog.record("WIFI_INTERFACE enabled=$wifiEnabled ssid=${wifiInfo?.ssid ?: "unknown"} supplicant=${wifiInfo?.supplicantState ?: "unknown"} linkSpeedMbps=${wifiInfo?.linkSpeed ?: -1} frequencyMhz=${wifiInfo?.frequency ?: -1}")
+        val interfaces = runCatching {
+            NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().filter { it.isUp }.map { network ->
+                val addresses = network.inetAddresses.toList().joinToString(",") { it.hostAddress.orEmpty() }
+                "${network.name}(multicast=${runCatching { network.supportsMulticast() }.getOrDefault(false)},addresses=$addresses)"
+            }
+        }.onFailure { DlnaDiagnosticLog.record("WIFI_INTERFACE enumeration failed", it) }.getOrDefault(emptyList())
+        DlnaDiagnosticLog.record("WIFI_INTERFACE activeInterfaces=${interfaces.size} details=${interfaces.joinToString(" | ").ifBlank { "none" }}")
+        Log.d("SadrDlna", "wifi_state enabled=$wifiEnabled supplicant=${wifiInfo?.supplicantState} activeInterfaces=${interfaces.size} details=${interfaces.joinToString(" | ")}")
     }
 
     /**

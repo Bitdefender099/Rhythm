@@ -3586,6 +3586,8 @@
     <string name="dlna_searching_devices">در حال جست‌وجوی دستگاه‌های DLNA…</string>
     <string name="dlna_scan_devices">جست‌وجوی دستگاه‌ها</string>
     <string name="dlna_copy_diagnostics">کپی گزارش عیب‌یابی</string>
+    <string name="dlna_view_diagnostics">نمایش گزارش</string>
+    <string name="dlna_diagnostics_empty">هنوز گزارشی ثبت نشده است. ابتدا جست‌وجوی دستگاه‌ها را اجرا کنید.</string>
     <string name="dlna_selected_pcm">قالب PCM انتخاب‌شده: %1$s</string>
     <string name="dlna_processed_audio_description">این یک جریان زندهٔ PCM از صدای پردازش‌شدهٔ Rhythm (پس از EQ و DSP) است. برای ارسال صدا، موسیقی را در Rhythm پخش کنید. قالب خروجی بر اساس قابلیت‌های اعلام‌شدهٔ گیرنده انتخاب می‌شود.</string>
     <string name="dlna_stop">توقف DLNA</string>

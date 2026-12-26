@@ -3643,6 +3643,8 @@
     <string name="dlna_searching_devices">Searching for DLNA devices…</string>
     <string name="dlna_scan_devices">Scan for devices</string>
     <string name="dlna_copy_diagnostics">Copy diagnostics</string>
+    <string name="dlna_view_diagnostics">View log</string>
+    <string name="dlna_diagnostics_empty">No diagnostics recorded yet. Run a device scan first.</string>
     <string name="dlna_selected_pcm">Selected PCM: %1$s</string>
     <string name="dlna_processed_audio_description">This is a live PCM stream from Rhythm processed audio output (after EQ and DSP). Keep music playing in Rhythm to send audio. The output format is selected from the receiver advertised capabilities.</string>
     <string name="dlna_stop">Stop DLNA</string>

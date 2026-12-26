@@ -68,7 +68,10 @@ object DlnaOutputRepository {
                 }
             }.onFailure { Log.w("SadrDlna", "multicast_acquire_error type=${it.javaClass.simpleName} message=${it.message}", it) }
                 .getOrNull()
-            Log.d("SadrDlna", "multicast_lock available=${wifi != null} acquired=${multicastLock?.isHeld == true} refCounted=false")
+            val lockHeld = multicastLock?.isHeld == true
+            Log.d("SadrDlna", "multicast_lock available=${wifi != null} acquired=$lockHeld refCounted=false")
+            DlnaDiagnosticLog.record("MULTICAST_LOCK available=${wifi != null} acquired=$lockHeld refCounted=false wifiEnabled=${runCatching { wifi?.isWifiEnabled }.getOrNull()}")
+            if (!lockHeld) DlnaDiagnosticLog.record("MULTICAST_LOCK_WARNING acquisition unavailable; SSDP multicast may be filtered")
             val found = try {
                 withTimeout(12_000L) {
                     DlnaClient.discover(context.applicationContext, timeoutMs = 4_000)
@@ -78,6 +81,7 @@ object DlnaOutputRepository {
                 throw error
             }
             Log.d("SadrDlna", "scan_devices_found count=${found.size} names=${found.joinToString(limit = 12) { it.friendlyName }}")
+            if (found.isEmpty()) DlnaDiagnosticLog.record("DISCOVERY_RESULT zero compatible renderers; inspect WIFI_INTERFACE, MULTICAST_LOCK, SSDP_RESPONSE and DEVICE_XML events above")
             val previousCount = _devices.value.size
             val merged = mergeDlnaRenderers(_devices.value, found, _connectedRenderer.value)
             _devices.value = merged
@@ -89,6 +93,7 @@ object DlnaOutputRepository {
             runCatching { if (heldBeforeRelease) multicastLock?.release() }
                 .onFailure { Log.w("SadrDlna", "multicast_release_error type=${it.javaClass.simpleName} message=${it.message}", it) }
             Log.d("SadrDlna", "multicast_release heldBefore=$heldBeforeRelease heldAfter=${multicastLock?.isHeld == true}")
+            DlnaDiagnosticLog.record("MULTICAST_LOCK released heldBefore=$heldBeforeRelease heldAfter=${multicastLock?.isHeld == true}")
             _isDiscovering.value = false
             Log.d("SadrDlna", "scan_end discovering=false elapsedMs=${SystemClock.elapsedRealtime() - startedAt}")
         }
