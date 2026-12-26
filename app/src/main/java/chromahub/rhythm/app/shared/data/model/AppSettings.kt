@@ -21,6 +21,8 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import chromahub.rhythm.app.util.GsonUtils
 import chromahub.rhythm.app.util.ArtistSeparator
+import chromahub.rhythm.app.infrastructure.audio.peq.SmartEqLearningStore
+import chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64
 import chromahub.rhythm.app.util.StoragePathUtils
 import chromahub.rhythm.app.worker.BackupWorker
 import chromahub.rhythm.app.worker.RhythmPulseNotificationWorker
@@ -198,6 +200,7 @@ class AppSettings private constructor(context: Context) {
         // Player Theme Settings
         private const val KEY_PLAYER_THEME_ID = "player_theme_id" // ID of the selected player theme (default, compact, large, minimal)
         private const val KEY_MINI_PLAYER_THEME_ID = "miniplayer_theme_id"
+        private const val KEY_SEASON_VISUALIZATION_MODE = "season_visualization_mode"
         private const val KEY_USE_EXPERIMENTAL_PLAYER_UI = "use_experimental_player_ui"
         private const val KEY_ENABLE_ALBUM_EDITING = "enable_album_editing"
 
@@ -711,6 +714,7 @@ class AppSettings private constructor(context: Context) {
     val rhythmGuardPrefs by lazy { chromahub.rhythm.app.shared.data.model.settings.RhythmGuardPreferencesStore(prefs) }
     val diagnosticsPrefs by lazy { chromahub.rhythm.app.shared.data.model.settings.DiagnosticsPreferencesStore(prefs) }
     val presetsPrefs by lazy { chromahub.rhythm.app.shared.data.model.settings.PresetsPreferencesStore(prefs) }
+    val smartEqLearning by lazy { SmartEqLearningStore(prefs) }
 
     private val _pendingTopLevelRoute = MutableStateFlow<String?>(null)
     val pendingTopLevelRoute: StateFlow<String?> = _pendingTopLevelRoute.asStateFlow()
@@ -969,6 +973,16 @@ class AppSettings private constructor(context: Context) {
     // Player Theme Settings
     private val _playerThemeId = MutableStateFlow(prefs.getString(KEY_PLAYER_THEME_ID, "MATERIAL") ?: "MATERIAL")
     val playerThemeId: StateFlow<String> = _playerThemeId.asStateFlow()
+
+    private val _seasonVisualizationMode = MutableStateFlow(
+        SeasonVisualizationMode.fromName(prefs.getString(KEY_SEASON_VISUALIZATION_MODE, null))
+    )
+    val seasonVisualizationMode: StateFlow<SeasonVisualizationMode> = _seasonVisualizationMode.asStateFlow()
+
+    fun setSeasonVisualizationMode(mode: SeasonVisualizationMode) {
+        prefs.edit { putString(KEY_SEASON_VISUALIZATION_MODE, mode.name) }
+        _seasonVisualizationMode.value = mode
+    }
     
     private val _miniPlayerThemeId = MutableStateFlow(prefs.getString(KEY_MINI_PLAYER_THEME_ID, "EXPRESSIVE") ?: "EXPRESSIVE")
     val miniPlayerThemeId: StateFlow<String> = _miniPlayerThemeId.asStateFlow()
@@ -3337,6 +3351,17 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     fun setMonoAudioEnabled(enable: Boolean) {
         prefs.edit { putBoolean(KEY_MONO_AUDIO_ENABLED, enable) }
         _monoAudioEnabled.value = enable
+    }
+
+    fun saveMySmartEqualizerProfile(bands: List<Float>) {
+        val normalized = if (bands.size == GraphicEq64.BAND_COUNT) bands else GraphicEq64.legacyTenBandTo64(bands)
+        saveCustomEqualizerPreset(
+            CustomEqualizerPreset(
+                id = "my-smart-profile",
+                name = "My Smart Profile",
+                bands = normalized.take(GraphicEq64.BAND_COUNT)
+            )
+        )
     }
 
     fun saveCustomEqualizerPreset(preset: CustomEqualizerPreset) {

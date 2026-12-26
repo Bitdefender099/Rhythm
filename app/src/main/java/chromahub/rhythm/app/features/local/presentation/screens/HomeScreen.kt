@@ -30,6 +30,16 @@ import chromahub.rhythm.app.util.rememberOffMain
 import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
 
 import android.widget.Toast
+import android.content.Context
+import android.content.ContextWrapper
+import android.util.Log
+import android.content.res.Configuration
+import android.view.ContextThemeWrapper
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.mediarouter.app.MediaRouteButton
+import androidx.fragment.app.FragmentActivity
+import com.google.android.gms.cast.framework.CastButtonFactory
+import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.CoroutineScope
@@ -248,6 +258,18 @@ import chromahub.rhythm.app.util.windowScreenWidthDp
 import chromahub.rhythm.app.util.windowScreenHeightDp
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+private fun Context.findFragmentActivity(): FragmentActivity? {
+    var current: Context? = this
+    repeat(32) {
+        val candidate = current ?: return null
+        if (candidate is FragmentActivity) return candidate
+        val next = (candidate as? ContextWrapper)?.baseContext ?: return null
+        if (next === candidate) return null
+        current = next
+    }
+    return null
+}
+
 @Composable
 fun HomeScreen(
     musicViewModel: chromahub.rhythm.app.viewmodel.MusicViewModel,
@@ -274,6 +296,7 @@ fun HomeScreen(
     onNavigateToPlaylist: (String) -> Unit = {},
     onCreatePlaylist: (String) -> Unit = { _ -> },
     onNavigateToStats: () -> Unit = {},
+    onNavigateToMusicAssistant: () -> Unit = {},
     onNavigateToRhythmGuard: () -> Unit = {},
     onNavigateToReRhythm: () -> Unit = {},
     onNavigateToArtist: (Artist) -> Unit = {},
@@ -302,6 +325,21 @@ fun HomeScreen(
     val coroutineScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    // Keep the Cast chooser consistent with Rhythm's English player UI even when
+    // the device's system locale is Persian or another language.
+    val castButtonContext = remember(context, configuration) {
+        context.findFragmentActivity()?.let { activity ->
+            val englishConfiguration = Configuration(configuration).apply {
+                setLocale(Locale.ENGLISH)
+            }
+            // Keep the real FragmentActivity in the baseContext chain. A context
+            // returned by createConfigurationContext() is not a valid Cast host.
+            ContextThemeWrapper(activity, R.style.Theme_Rhythm_MediaRouteButton).apply {
+                applyOverrideConfiguration(englishConfiguration)
+            }
+        }
+    }
     val isTablet = windowScreenWidthDp() >= 600
     val isLandscapeTablet = isTablet && windowScreenWidthDp() > windowScreenHeightDp()
     val appSettings = remember { AppSettings.getInstance(context) }
@@ -610,6 +648,45 @@ fun HomeScreen(
                     )
                 }
             }
+        },
+        actions = {
+            IconButton(onClick = onNavigateToMusicAssistant) {
+                Icon(
+                    imageVector = MaterialSymbolIcon("auto_awesome", filled = true),
+                    contentDescription = "Music Assistant"
+                )
+            }
+            AndroidView(
+                factory = { viewContext ->
+                    val buttonContext = castButtonContext ?: viewContext
+                    object : MediaRouteButton(buttonContext) {
+                        override fun performClick(): Boolean {
+                            if (buttonContext.findFragmentActivity() == null) {
+                                Log.w("RhythmCast", "Ignoring Cast click: no FragmentActivity in ContextWrapper chain")
+                                return false
+                            }
+                            return try {
+                                super.performClick()
+                            } catch (error: IllegalStateException) {
+                                Log.w("RhythmCast", "Cast chooser could not be opened for this Activity", error)
+                                false
+                            }
+                        }
+                    }.also { button ->
+                        if (castButtonContext == null) {
+                            button.isEnabled = false
+                        } else {
+                            runCatching {
+                                CastButtonFactory.setUpMediaRouteButton(buttonContext, button)
+                            }.onFailure {
+                                button.isEnabled = false
+                                Log.w("RhythmCast", "Failed to initialize Cast route button", it)
+                            }
+                        }
+                    }
+                },
+                modifier = Modifier.size(40.dp)
+            )
         },
         headerActions = buildList {
             val showReorder = !isLandscapeTablet

@@ -13,7 +13,7 @@ object FtsQuerySanitizer {
     private val TOKEN_REGEX = Regex("[\\p{L}\\p{N}_]+")
 
     fun buildPrefixMatchQuery(rawQuery: String): String {
-        val tokens = TOKEN_REGEX.findAll(rawQuery)
+        val tokens = TOKEN_REGEX.findAll(chromahub.rhythm.app.util.PersianTextNormalizer.display(rawQuery))
             .map { it.value.trim().lowercase() }
             .filter { it.isNotEmpty() }
             .distinct()

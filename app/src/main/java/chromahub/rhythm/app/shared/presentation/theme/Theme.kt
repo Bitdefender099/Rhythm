@@ -30,6 +30,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -269,6 +272,12 @@ fun RhythmTheme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val appLayoutDirection = if (configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL) {
+        LayoutDirection.Rtl
+    } else {
+        LayoutDirection.Ltr
+    }
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isDoomTakeoverActive by RhythmThemeEffectTrigger.isDoomTakeoverActive.collectAsState()
@@ -435,7 +444,10 @@ fun RhythmTheme(
     }
 
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-    CompositionLocalProvider(LocalRhythmDynamicTheme provides activeDynamicTheme) {
+    CompositionLocalProvider(
+        LocalRhythmDynamicTheme provides activeDynamicTheme,
+        LocalLayoutDirection provides appLayoutDirection
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             motionScheme = MotionScheme.expressive(),

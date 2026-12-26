@@ -2,10 +2,8 @@ name: Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/adaptive-dlna-capability-negotiation, feat/64-band-parametric-equalizer]
   workflow_dispatch:
-  pull_request:
-    branches: [main]
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -38,7 +36,7 @@ jobs:
           SIGNING_BUNDLE_BASE64: ${{ secrets.SIGNING_BUNDLE_BASE64 }}
         run: |
           if [ -z "$SIGNING_BUNDLE_BASE64" ]; then
-            echo "::error::Missing SIGNING_BUNDLE_BASE64 repository secret. Add the generated signing bundle in Settings > Secrets and variables > Actions."
+            echo "::error::SIGNING_BUNDLE_BASE64 is required for a distributable release APK."
             exit 1
           fi
           mkdir -p .config
@@ -48,10 +46,12 @@ jobs:
           install -m 600 /tmp/rhythm-signing/rhythm_signing_bundle/.config/keystore.properties .config/keystore.properties
           test -s .config/rhythm-release.jks
           test -s .config/keystore.properties
+      - name: Run GitHub release unit tests
+        run: ./gradlew --no-daemon --stacktrace :app:testGithubDebugUnitTest
       - name: Build GitHub release APK
         env:
           APPLE_MUSIC_FALLBACK_TOKEN: ${{ secrets.APPLE_MUSIC_FALLBACK_TOKEN }}
-        run: ./gradlew --no-daemon --stacktrace assembleGithubRelease
+        run: ./gradlew --no-daemon --stacktrace :app:assembleGithubRelease
       - name: Verify APK integrity and Android signing
         shell: bash
         run: |
@@ -63,9 +63,29 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
           "$ZIPALIGN" -c -v 4 "$APK"
-          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          SIGNER_INFO="$("$APKSIGNER" verify --verbose --print-certs "$APK" 2>&1)"
+          printf '%s\\n' "$SIGNER_INFO"
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] && grep -q 'certificate DN:.*CN=Android Debug' <<< "$SIGNER_INFO"; then
+            echo "::error::Refusing to publish an APK signed with the Android debug certificate."
+            exit 1
+          fi
           "$AAPT" dump badging "$APK" | sed -n '1,5p'
+          unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/'
+          if unzip -Z1 "$APK" | grep -Eq '^lib/(armeabi-v7a|x86|x86_64)/'; then
+            echo "::error::Unexpected non-ARM64 native library found"
+            exit 1
+          fi
+          APK_BYTES="$(stat -c%s "$APK")"
+          APK_SHA256="$(sha256sum "$APK" | cut -d' ' -f1)"
+          {
+            echo "### Verified ARM64 APK"
+            echo "- File: $(basename "$APK")"
+            echo "- Size: $APK_BYTES bytes"
+            echo "- SHA-256: $APK_SHA256"
+            echo "- ABI: arm64-v8a only"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload APK artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: Rhythm-GitHub-Release-APK
@@ -73,12 +93,15 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish downloadable prerelease
-        if: github.event_name != 'pull_request'
+        if: >
+          github.event_name != 'pull_request' &&
+          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/adaptive-dlna-capability-negotiation' || github.ref == 'refs/heads/feat/64-band-parametric-equalizer')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="dlna-test-${GITHUB_RUN_ID}"
+          TAG="eq64-test-${GITHUB_RUN_ID}"
           gh release create "$TAG" app/build/outputs/apk/github/release/*.apk \
-            --title "Rhythm DLNA test build ${GITHUB_RUN_NUMBER}" \
-            --notes "Automated GitHub flavor APK for processed PCM DLNA output. Signed with the persistent Rhythm release key." \
+            --target "$GITHUB_SHA" \
+            --title "Rhythm 64-band EQ test build ${GITHUB_RUN_NUMBER}" \
+            --notes "Automated ARM64 GitHub flavor APK for 64-band Graphic/Parametric EQ validation. Signed with the persistent Rhythm release key." \
             --prerelease

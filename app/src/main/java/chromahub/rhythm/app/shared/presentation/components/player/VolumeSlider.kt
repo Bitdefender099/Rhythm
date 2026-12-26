@@ -14,8 +14,11 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -79,6 +82,7 @@ fun VolumeSlider(
 
     val sliderState = rememberSyncedSliderState(value = value)
 
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Slider(
         state = sliderState,
         onValueChange = onValueChange,
@@ -133,6 +137,7 @@ fun VolumeSlider(
             )
         }
     )
+    }
 }
 
 private fun DrawScope.drawVolumeIcon(

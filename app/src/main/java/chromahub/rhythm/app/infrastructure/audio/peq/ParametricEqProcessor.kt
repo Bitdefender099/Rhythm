@@ -2,136 +2,126 @@
  * SPDX-FileCopyrightText: 2024-2026 Anjishnu Nandi <https://github.com/cromaguy>
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-
 package chromahub.rhythm.app.infrastructure.audio.peq
 
-import chromahub.rhythm.app.infrastructure.audio.dsp.ParameterGlide
+import kotlin.math.abs
 import kotlin.math.pow
+import kotlin.math.tanh
 
-/**
- * Real-time 64-bit IEEE Double-precision parametric EQ engine supporting up to 20 cascaded
- * RBJ Direct Form II Transposed biquads + smoothed preamp gain + multi-channel layouts (up to 8ch).
- */
+/** 64-band RBJ peaking EQ with Double state and 10 ms coefficient/preamp ramps. */
 class ParametricEqProcessor {
-    private var sampleRate: Int = 48_000
-    private var channelCount: Int = 2
-    private var enabled: Boolean = false
-    private var settings: PeqSettings = PeqSettings()
+    private var sampleRate = 48_000
+    private var channelCount = 2
+    private var enabled = false
+    private var settings = PeqSettings()
+    private val count = PeqSettings.MAX_FILTERS
 
-    private class BiquadCoeffs(
-        var b0: Double = 1.0,
-        var b1: Double = 0.0,
-        var b2: Double = 0.0,
-        var a1: Double = 0.0,
-        var a2: Double = 0.0,
-        var active: Boolean = false
-    )
+    private class Biquad {
+        var b0 = 1.0; var b1 = 0.0; var b2 = 0.0; var a1 = 0.0; var a2 = 0.0
+        var t0 = 1.0; var t1 = 0.0; var t2 = 0.0; var ta1 = 0.0; var ta2 = 0.0
+        var active = false; var targetActive = false
+    }
 
-    private val coeffs = Array(PeqSettings.MAX_FILTERS) { BiquadCoeffs() }
-    private var z1 = Array(PeqSettings.MAX_FILTERS) { DoubleArray(2) }
-    private var z2 = Array(PeqSettings.MAX_FILTERS) { DoubleArray(2) }
-    private var activeFilterCount = 0
-
-    private val preampGlide = ParameterGlide(1.0)
-
-    @Volatile
-    private var dirty = true
+    private val filters = Array(count) { Biquad() }
+    private var z1 = Array(count) { DoubleArray(channelCount) }
+    private var z2 = Array(count) { DoubleArray(channelCount) }
+    private var transitionFrames = 0
+    private var preamp = 1.0
+    private var targetPreamp = 1.0
+    private var preampStep = 0.0
+    @Volatile private var dirty = true
 
     fun configure(sampleRate: Int, channelCount: Int) {
-        val safeRate = sampleRate.coerceAtLeast(8_000)
-        val safeChannels = channelCount.coerceIn(1, 8)
-        if (this.sampleRate != safeRate || this.channelCount != safeChannels) {
-            this.sampleRate = safeRate
-            this.channelCount = safeChannels
-            z1 = Array(PeqSettings.MAX_FILTERS) { DoubleArray(safeChannels) }
-            z2 = Array(PeqSettings.MAX_FILTERS) { DoubleArray(safeChannels) }
-            preampGlide.setSampleRate(safeRate)
-            dirty = true
+        val rate = sampleRate.coerceAtLeast(8_000)
+        val channels = channelCount.coerceIn(1, 8)
+        if (this.sampleRate != rate || this.channelCount != channels) {
+            this.sampleRate = rate; this.channelCount = channels
+            z1 = Array(count) { DoubleArray(channels) }; z2 = Array(count) { DoubleArray(channels) }
+            transitionFrames = 0; dirty = true
         }
     }
 
     fun setEnabled(enable: Boolean) {
-        if (this.enabled != enable) {
-            this.enabled = enable
-            if (!enable) resetState()
-        }
+        if (enabled != enable) { enabled = enable; if (!enable) resetState() else dirty = true }
     }
-
-    fun isBypassed(): Boolean = !enabled || settings.isFlat
-
+    fun isBypassed(): Boolean {
+        if (dirty) refreshTargets()
+        return !enabled || (settings.isFlat && transitionFrames <= 0)
+    }
     fun updateSettings(newSettings: PeqSettings) {
-        val sanitized = newSettings.sanitized()
-        if (sanitized != settings) {
-            settings = sanitized
-            dirty = true
-        }
+        val clean = newSettings.sanitized()
+        if (clean != settings) { settings = clean; dirty = true }
     }
-
     fun currentSettings(): PeqSettings = settings
 
     fun resetState() {
-        for (i in coeffs.indices) {
-            z1[i].fill(0.0)
-            z2[i].fill(0.0)
+        for (i in 0 until count) { z1[i].fill(0.0); z2[i].fill(0.0) }
+        for (f in filters) {
+            f.b0=1.0; f.b1=0.0; f.b2=0.0; f.a1=0.0; f.a2=0.0
+            f.t0=1.0; f.t1=0.0; f.t2=0.0; f.ta1=0.0; f.ta2=0.0
+            f.active=false; f.targetActive=false
         }
-        preampGlide.snapTo(if (enabled && !settings.isFlat) 10.0.pow(settings.preampDb / 20.0) else 1.0)
+        transitionFrames=0; preamp=1.0; targetPreamp=1.0; preampStep=0.0
     }
 
-    private fun refreshCoefficients() {
-        val list = settings.filters.take(PeqSettings.MAX_FILTERS)
-        activeFilterCount = list.size
-        val targetPreamp = 10.0.pow(settings.preampDb / 20.0)
-        preampGlide.setTarget(targetPreamp)
+    private fun refreshTargets() {
+        for (i in 0 until count) {
+            val f = filters[i]
+            val model = settings.filters.getOrNull(i)
+            val active = model != null && model.enabled && abs(model.gainDb) >= 0.05
+            val c = if (active) PeqMath.coefficients(model!!, sampleRate.toDouble())
+                    else doubleArrayOf(1.0,0.0,0.0,0.0,0.0)
+            f.t0=c[0]; f.t1=c[1]; f.t2=c[2]; f.ta1=c[3]; f.ta2=c[4]
+            f.targetActive=active
+        }
+        targetPreamp=if (settings.preampEnabled) 10.0.pow(settings.preampDb/20.0) else 1.0
+        transitionFrames=(sampleRate/100).coerceAtLeast(1)
+        preampStep=(targetPreamp-preamp)/transitionFrames
+        dirty=false
+    }
 
-        for (i in coeffs.indices) {
-            if (i < list.size) {
-                val filter = list[i]
-                val active = filter.enabled && (!filter.type.hasGain || kotlin.math.abs(filter.gainDb) >= 0.001)
-                if (active) {
-                    val c = PeqMath.coefficients(filter, sampleRate.toDouble())
-                    coeffs[i].b0 = c[0]
-                    coeffs[i].b1 = c[1]
-                    coeffs[i].b2 = c[2]
-                    coeffs[i].a1 = c[3]
-                    coeffs[i].a2 = c[4]
-                    coeffs[i].active = true
-                } else {
-                    coeffs[i].active = false
-                }
-            } else {
-                coeffs[i].active = false
+    private fun advanceTransition() {
+        if (transitionFrames<=0) return
+        val inv=1.0/transitionFrames
+        for (f in filters) {
+            f.b0+=(f.t0-f.b0)*inv; f.b1+=(f.t1-f.b1)*inv; f.b2+=(f.t2-f.b2)*inv
+            f.a1+=(f.ta1-f.a1)*inv; f.a2+=(f.ta2-f.a2)*inv
+            f.active=f.active || f.targetActive
+        }
+        preamp+=preampStep
+        transitionFrames--
+        if (transitionFrames==0) {
+            preamp=targetPreamp
+            for (f in filters) {
+                f.b0=f.t0; f.b1=f.t1; f.b2=f.t2; f.a1=f.ta1; f.a2=f.ta2
+                f.active=f.targetActive
             }
         }
-        dirty = false
     }
 
-    /** Processes interleaved normalized Double PCM frames `[-1.0, 1.0]` in-place. */
+    /** Processes interleaved normalized Double PCM in-place. */
     fun process(samples: DoubleArray, sampleCount: Int) {
-        if (dirty) refreshCoefficients()
-        if (isBypassed()) return
-
-        val chCount = channelCount
-        var idx = 0
-        while (idx + chCount <= sampleCount) {
-            val preamp = preampGlide.next()
-            for (ch in 0 until chCount) {
-                var x = samples[idx + ch] * preamp
-                for (f in 0 until activeFilterCount) {
-                    val c = coeffs[f]
-                    if (!c.active) continue
-                    val state1 = z1[f]
-                    val state2 = z2[f]
-                    val y = c.b0 * x + state1[ch]
-                    val nextZ1 = c.b1 * x - c.a1 * y + state2[ch]
-                    val nextZ2 = c.b2 * x - c.a2 * y
-                    // Subnormal flush prevents FPU stalls on silent sections
-                    state1[ch] = if (kotlin.math.abs(nextZ1) < 1e-24) 0.0 else nextZ1
-                    state2[ch] = if (kotlin.math.abs(nextZ2) < 1e-24) 0.0 else nextZ2
-                    x = y
+        if (dirty) refreshTargets()
+        if (!enabled || (settings.isFlat && transitionFrames<=0)) return
+        var index=0
+        while (index+channelCount<=sampleCount) {
+            advanceTransition()
+            for (ch in 0 until channelCount) {
+                var x=samples[index+ch]*preamp
+                for (band in 0 until count) {
+                    val f=filters[band]
+                    if (!f.active && !f.targetActive) continue
+                    val y=f.b0*x+z1[band][ch]
+                    val n1=f.b1*x-f.a1*y+z2[band][ch]
+                    val n2=f.b2*x-f.a2*y
+                    z1[band][ch]=if(abs(n1)<1e-24) 0.0 else n1
+                    z2[band][ch]=if(abs(n2)<1e-24) 0.0 else n2
+                    x=y
                 }
-                samples[idx + ch] = x
+                val mag=abs(x)
+                samples[index+ch]=if(mag<=0.98) x else (if(x<0.0) -1.0 else 1.0)*(0.98+0.02*tanh((mag-0.98)/0.02))
             }
-            idx += chCount
+            index+=channelCount
         }
     }
 }

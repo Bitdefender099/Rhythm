@@ -1,0 +1,42 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Rhythm contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+package chromahub.rhythm.app.infrastructure.cast.dlna
+
+internal object DlnaHttpRequestPolicy {
+    data class RequestLine(val method: String, val target: String, val path: String, val version: String)
+
+    fun parse(line: String): RequestLine? {
+        val fields = line.trim().split(Regex("\\s+"))
+        if (fields.size != 3 || fields.any(String::isBlank)) return null
+        val version = fields[2].uppercase()
+        if (version !in setOf("HTTP/1.0", "HTTP/1.1")) return null
+        val target = fields[1]
+        val path = target.substringBefore('?').substringBefore('#')
+        if (path.isBlank()) return null
+        return RequestLine(fields[0].uppercase(), target, path, version)
+    }
+
+    fun allowsChunked(version: String): Boolean = version.equals("HTTP/1.1", ignoreCase = true)
+
+    fun shouldUseChunked(method: String, version: String, transferMethod: String): Boolean =
+        method.equals("GET", ignoreCase = true) &&
+            transferMethod == DlnaAdaptiveLearning.CHUNKED && allowsChunked(version)
+}
+
+internal class DlnaStreamSessions<K : Any, V : Any> {
+    private val sessions = java.util.concurrent.ConcurrentHashMap<K, V>()
+    fun putIfAbsent(key: K, value: V): Boolean = sessions.putIfAbsent(key, value) == null
+    fun remove(key: K, value: V): Boolean = sessions.remove(key, value)
+    fun containsKey(key: K): Boolean = sessions.containsKey(key)
+    fun isNotEmpty(): Boolean = sessions.isNotEmpty()
+    fun isEmpty(): Boolean = sessions.isEmpty()
+    val size: Int get() = sessions.size
+    fun values(): List<V> = sessions.values.toList()
+    fun clear(onRemove: (K, V) -> Unit) {
+        sessions.entries.toList().forEach { entry ->
+            if (sessions.remove(entry.key, entry.value)) onRemove(entry.key, entry.value)
+        }
+    }
+}

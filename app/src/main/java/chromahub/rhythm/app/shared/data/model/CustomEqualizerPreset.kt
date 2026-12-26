@@ -9,9 +9,10 @@ import androidx.compose.runtime.Immutable
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import java.util.UUID
+import chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64
 
 /**
- * Represents a user-created custom equalizer preset with 10 frequency bands
+ * Represents a user-created custom equalizer preset with up to 64 logarithmic frequency bands
  */
 @Immutable
 data class CustomEqualizerPreset(
@@ -31,7 +32,10 @@ data class CustomEqualizerPreset(
             if (json.isNullOrBlank()) return emptyList()
             return try {
                 val type = object : TypeToken<List<CustomEqualizerPreset>>() {}.type
-                gson.fromJson(json, type) ?: emptyList()
+                (gson.fromJson<List<CustomEqualizerPreset>>(json, type) ?: emptyList()).map { preset ->
+                if (preset.bands.size == 10) preset.copy(bands = GraphicEq64.legacyTenBandTo64(preset.bands))
+                else preset.copy(bands = preset.bands.take(GraphicEq64.BAND_COUNT))
+            }
             } catch (_: Exception) {
                 emptyList()
             }

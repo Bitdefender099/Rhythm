@@ -82,19 +82,49 @@ object RhythmDoubleDspPipeline {
         else -> 2
     }
 
-    /** Soft-knee limiter preserving transients without hard digital clipping. */
-    fun applySoftKneeLimiter(samples: DoubleArray, sampleCount: Int, ceilingDb: Double = -0.1) {
-        val ceiling = 10.0.pow(ceilingDb / 20.0).coerceIn(0.1, 1.0)
+    /**
+     * Optional sample-peak soft-knee ceiling. Values below the knee are untouched;
+     * finite over-ceiling values are smoothly limited to [ceilingDb], and non-finite
+     * samples are silenced. This is not an oversampled true-peak limiter.
+     */
+    /**
+     * Applies the sample-peak soft-knee ceiling and returns the maximum measured gain reduction
+     * in dB for this buffer. This is sample-domain gain reduction, not an oversampled true-peak
+     * limiter measurement.
+     */
+    fun applySoftKneeLimiter(
+        samples: DoubleArray,
+        sampleCount: Int,
+        ceilingDb: Double = -0.1,
+        measureGainReduction: Boolean = true
+    ): Double {
+        val count = sampleCount.coerceIn(0, samples.size)
+        val safeCeilingDb = if (ceilingDb.isFinite()) ceilingDb.coerceIn(-24.0, 0.0) else -0.1
+        val ceiling = 10.0.pow(safeCeilingDb / 20.0)
         val knee = ceiling * 0.88
-        val headroom = (ceiling - knee).coerceAtLeast(1e-5)
-        for (i in 0 until sampleCount) {
+        val headroom = (ceiling - knee).coerceAtLeast(1e-9)
+        var maximumGainReductionDb = 0.0
+        for (i in 0 until count) {
             val v = samples[i]
+            if (!v.isFinite()) {
+                samples[i] = 0.0
+                continue
+            }
             val mag = abs(v)
             if (mag > knee) {
                 val excess = (mag - knee) / headroom
-                samples[i] = (knee + tanh(excess) * headroom) * sign(v)
+                val limited = (knee + tanh(excess) * headroom) * sign(v)
+                samples[i] = limited
+                val limitedMagnitude = abs(limited)
+                if (measureGainReduction && limitedMagnitude > 0.0) {
+                    maximumGainReductionDb = maxOf(
+                        maximumGainReductionDb,
+                        20.0 * kotlin.math.log10(mag / limitedMagnitude)
+                    )
+                }
             }
         }
+        return maximumGainReductionDb
     }
 
     /** Reads interleaved PCM from [input] into normalized [outSamples] `[-1.0, 1.0]`. Returns sample count. */

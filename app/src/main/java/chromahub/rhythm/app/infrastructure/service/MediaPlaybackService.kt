@@ -46,10 +46,18 @@ import chromahub.rhythm.app.RhythmApplication
 import chromahub.rhythm.app.activities.MainActivity
 import chromahub.rhythm.app.infrastructure.audio.usb.BitPerfectUsbAudioOutputProvider
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaFileCast
 import chromahub.rhythm.app.infrastructure.audio.usb.UsbBitPerfectPolicy
 import chromahub.rhythm.app.infrastructure.audio.usb.UsbMixerCandidate
 import chromahub.rhythm.app.shared.data.model.AppSettings
+import chromahub.rhythm.app.infrastructure.audio.peq.SmartEqTrackContext
+import chromahub.rhythm.app.infrastructure.audio.peq.SmartEqRestoreSnapshot
+import chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings
+import chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter
+import chromahub.rhythm.app.infrastructure.audio.peq.PeqFilterType
+import chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64
 import chromahub.rhythm.app.shared.data.model.Song
+import chromahub.rhythm.app.shared.data.repository.DislikeDeleteRepository
 import chromahub.rhythm.app.infrastructure.service.player.RhythmPlayerEngine
 import chromahub.rhythm.app.infrastructure.service.player.TransitionController
 import chromahub.rhythm.app.infrastructure.service.player.PreloadController
@@ -117,6 +125,12 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     @Volatile
     private var rhythmGuardTrackedMediaId: String? = null
     private var lastFavoriteState: Boolean? = null
+    private var lastSmartEqContext: SmartEqTrackContext? = null
+    private var lastExplicitSmartEqNegativeMediaId: String? = null
+    private var lastDislikedState: Boolean? = null
+    private var lastPlayingState: Boolean? = null
+    private var lastMediaId: String? = null
+    private val dislikeDeleteRepository by lazy { DislikeDeleteRepository.getInstance(applicationContext) }
     private var lastWidgetSnapshotKey: String? = null
     private var lastHandledPlayerTransitionMediaId: String? = null
     private var lastHandledControllerTransitionMediaId: String? = null
@@ -529,6 +543,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         const val ACTION_SKIP_NEXT = "chromahub.rhythm.app.action.SKIP_NEXT"
         const val ACTION_SKIP_PREVIOUS = "chromahub.rhythm.app.action.SKIP_PREVIOUS"
         const val ACTION_TOGGLE_FAVORITE = "chromahub.rhythm.app.action.TOGGLE_FAVORITE"
+        const val ACTION_DISLIKE_SKIP = "chromahub.rhythm.app.action.DISLIKE_SKIP"
         const val ACTION_TOGGLE_SHUFFLE = "chromahub.rhythm.app.action.TOGGLE_SHUFFLE"
         const val ACTION_TOGGLE_REPEAT = "chromahub.rhythm.app.action.TOGGLE_REPEAT"
         
@@ -564,6 +579,10 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         const val SHUFFLE_MODE_OFF = "shuffle_off"
         const val FAVORITE_ON = "favorite_on"
         const val FAVORITE_OFF = "favorite_off"
+        const val LIKE_ON = "like_on"
+        const val LIKE_OFF = "like_off"
+        const val DISLIKE_ON = "dislike_on"
+        const val DISLIKE_OFF = "dislike_off"
         const val UPDATE_CURRENT_ITEM_METADATA = QueueTimelinePolicy.CMD_UPDATE_CURRENT_ITEM_METADATA
     }
 
@@ -610,9 +629,11 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             rhythmViperProcessor = chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply {
                 setApplicationContext(applicationContext)
                 updateConfig(viperRepo.configFlow.value)
+                setDspAbComparatorState(viperRepo.dspAbState.value)
             }
             rhythmParametricEqProcessor = chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor().also {
                 syncParametricEqFromSettings(it)
+                it.setDspAbComparatorState(viperRepo.dspAbState.value)
             }
             musicHapticsController = chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsController(applicationContext).apply {
                 val initialMode = chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsMode.entries
@@ -663,6 +684,12 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             serviceScope.launch {
                 viperRepo.configFlow.collect { newConfig ->
                     rhythmViperProcessor?.updateConfig(newConfig)
+                }
+            }
+            serviceScope.launch {
+                viperRepo.dspAbState.collect { state ->
+                    rhythmViperProcessor?.setDspAbComparatorState(state)
+                    rhythmParametricEqProcessor?.setDspAbComparatorState(state)
                 }
             }
             isBassBoostAvailable = true
@@ -752,6 +779,11 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
 
             // Create the media session (required synchronously)
             mediaSession = createMediaSession()
+            serviceScope.launch {
+                dislikeDeleteRepository.dislikedIds.collect {
+                    scheduleCustomLayoutUpdate(50)
+                }
+            }
 
             // Initialize controller asynchronously to avoid blocking
             createController()
@@ -1146,6 +1178,8 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         
         // The master player is exposed to MediaSession and used everywhere
         player = wrapPlayer(rhythmPlayerEngine.masterPlayer)
+        DlnaFileCast.playerProvider = { player }
+        DlnaFileCast.processorProvider = { rhythmPlayerEngine.createCastProcessors() }
         
         // Restore saved shuffle and repeat states on startup
         if (appSettings.shuffleModePersistence.value) {
@@ -1282,6 +1316,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             }
             
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                scheduleCustomLayoutUpdate(60)
                 musicHapticsController?.isPlaybackActive = isPlaying
                 SessionMarker.updateBreadcrumb(
                     applicationContext,
@@ -1337,6 +1372,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 }
 
                 handleActiveTrackChanged(mediaItem, reason)
+                scheduleCustomLayoutUpdate(60)
             }
             
             // NEW in Media3 1.9.0: Monitor audio capabilities changes
@@ -1439,19 +1475,26 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         serviceScope.launch {
             var previousDoublePeq = appSettings.presetsPrefs.doublePrecisionPeqEnabled.value
             var previousEqEnabled = appSettings.equalizerEnabled.value
-            kotlinx.coroutines.flow.combine(
-                appSettings.equalizerEnabled,
-                appSettings.equalizerBandLevels,
-                appSettings.presetsPrefs.parametricEqJson,
-                appSettings.presetsPrefs.doublePrecisionPeqEnabled,
-                appSettings.audioRoutingMode
-            ) { eqEnabled, _, _, doublePeq, routingMode ->
-                Triple(eqEnabled, doublePeq, routingMode)
-            }.drop(1).collect { (eqEnabled, doublePeq, routingMode) ->
+            var previousDspMode = appSettings.presetsPrefs.equalizerDspMode.value
+            kotlinx.coroutines.flow.combine<Any, Pair<Triple<Boolean, Boolean, String>, String>>(
+                listOf(
+                    appSettings.equalizerEnabled,
+                    appSettings.equalizerBandLevels,
+                    appSettings.presetsPrefs.parametricEqJson,
+                    appSettings.presetsPrefs.graphicEq64Json,
+                    appSettings.presetsPrefs.doublePrecisionPeqEnabled,
+                    appSettings.audioRoutingMode,
+                    appSettings.presetsPrefs.equalizerDspMode
+                )
+            ) { values ->
+                Triple(values[0] as Boolean, values[4] as Boolean, values[5] as String) to (values[6] as String)
+            }.drop(1).collect { (state, dspMode) ->
+                val (eqEnabled, doublePeq, routingMode) = state
                 syncParametricEqFromSettings()
-                if (doublePeq != previousDoublePeq || eqEnabled != previousEqEnabled) {
+                if (doublePeq != previousDoublePeq || eqEnabled != previousEqEnabled || dspMode != previousDspMode) {
                     previousDoublePeq = doublePeq
                     previousEqEnabled = eqEnabled
+                    previousDspMode = dspMode
                     val shouldAttach = AudioEffectsCoordinator.shouldAttachPlatformEqualizer(
                         audioRoutingMode = routingMode,
                         doublePrecisionPeqEnabled = doublePeq,
@@ -1462,6 +1505,12 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                         useVolumeGuard = true
                     )
                 }
+            }
+        }
+
+        serviceScope.launch {
+            appSettings.presetsPrefs.smartEqAutoSwitchEnabled.drop(1).collect { enabled ->
+                if (!enabled) restoreSmartEqBaseProfile()
             }
         }
 
@@ -1866,9 +1915,20 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 "Remove from favorites",
                 FAVORITE_OFF,
                 chromahub.rhythm.app.R.drawable.ic_favorite_filled
-            )
+            ),
+            createThumbActionButton(CommandButton.ICON_THUMB_UP_UNFILLED, "Like", LIKE_ON, CommandButton.SLOT_BACK_SECONDARY),
+            createThumbActionButton(CommandButton.ICON_THUMB_UP_FILLED, "Unlike", LIKE_OFF, CommandButton.SLOT_BACK_SECONDARY),
+            createThumbActionButton(CommandButton.ICON_THUMB_DOWN_UNFILLED, "Dislike", DISLIKE_ON, CommandButton.SLOT_FORWARD_SECONDARY),
+            createThumbActionButton(CommandButton.ICON_THUMB_DOWN_FILLED, "Remove dislike", DISLIKE_OFF, CommandButton.SLOT_FORWARD_SECONDARY)
         )
     }
+
+    private fun createThumbActionButton(icon: Int, displayName: String, commandAction: String, slot: Int): CommandButton =
+        CommandButton.Builder(icon)
+            .setDisplayName(displayName)
+            .setSessionCommand(SessionCommand(commandAction, Bundle.EMPTY))
+            .setSlots(slot, CommandButton.SLOT_OVERFLOW)
+            .build()
 
     private fun createCustomIconButton(displayName: String, commandAction: String, iconResId: Int): CommandButton {
         val extras = Bundle().apply {
@@ -1879,6 +1939,64 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             .setSessionCommand(SessionCommand(commandAction, extras))
             .setExtras(extras)
             .build()
+    }
+
+    private fun isCurrentSongDisliked(): Boolean {
+        val mediaId = player.currentMediaItem?.mediaId ?: return false
+        return mediaId in dislikeDeleteRepository.dislikedIds.value
+    }
+
+    private fun getCurrentLikeCommand(): CommandButton {
+        val liked = isCurrentSongFavorite()
+        return CommandButton.Builder(
+            if (liked) CommandButton.ICON_THUMB_UP_FILLED else CommandButton.ICON_THUMB_UP_UNFILLED
+        )
+            .setDisplayName(if (liked) "Unlike" else "Like")
+            .setSessionCommand(SessionCommand(if (liked) LIKE_OFF else LIKE_ON, Bundle.EMPTY))
+            .setEnabled(player.currentMediaItem != null)
+            .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)
+            .build()
+    }
+
+    private fun getCurrentDislikeCommand(): CommandButton {
+        val disliked = isCurrentSongDisliked()
+        return CommandButton.Builder(
+            if (disliked) CommandButton.ICON_THUMB_DOWN_FILLED else CommandButton.ICON_THUMB_DOWN_UNFILLED
+        )
+            .setDisplayName(if (disliked) "Remove dislike" else "Dislike")
+            .setSessionCommand(SessionCommand(if (disliked) DISLIKE_OFF else DISLIKE_ON, Bundle.EMPTY))
+            .setEnabled(player.currentMediaItem != null)
+            .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
+            .build()
+    }
+
+    private fun buildMediaButtonPreferences(): List<CommandButton> {
+        val previous = CommandButton.Builder(CommandButton.ICON_PREVIOUS)
+            .setDisplayName("Previous")
+            .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+            .setSlots(CommandButton.SLOT_BACK)
+            .build()
+        val playPause = CommandButton.Builder(
+            if (player.isPlaying) CommandButton.ICON_PAUSE else CommandButton.ICON_PLAY
+        )
+            .setDisplayName(if (player.isPlaying) "Pause" else "Play")
+            .setPlayerCommand(Player.COMMAND_PLAY_PAUSE)
+            .setSlots(CommandButton.SLOT_CENTRAL)
+            .build()
+        val next = CommandButton.Builder(CommandButton.ICON_NEXT)
+            .setDisplayName("Next")
+            .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+            .setSlots(CommandButton.SLOT_FORWARD)
+            .build()
+        return listOf(
+            previous,
+            playPause,
+            next,
+            getCurrentLikeCommand(),
+            getCurrentDislikeCommand(),
+            shuffleCommand,
+            repeatCommand
+        )
     }
 
     private fun createMediaSession(): MediaLibrarySession {
@@ -1901,6 +2019,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             MediaSessionCallback()
         ).setSessionActivity(pendingIntent)
             .setBitmapLoader(rhythmBitmapLoader)
+            .setMediaButtonPreferences(buildMediaButtonPreferences())
             .build()
     }
     
@@ -1926,6 +2045,39 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         }
     }
     
+    private fun setCurrentTrackLiked(shouldLike: Boolean) {
+        val currentItem = player.currentMediaItem ?: return
+        val mediaId = currentItem.mediaId.takeIf { it.isNotBlank() } ?: return
+        if (shouldLike) {
+            if (isCurrentSongDisliked()) dislikeDeleteRepository.restoreToLibrary(mediaId)
+            if (!isCurrentSongFavorite()) {
+                toggleCurrentSongFavorite()
+            } else {
+                appSettings.smartEqLearning.recordSignal(SmartEqTrackContext.fromMediaItem(currentItem), liked = true)
+            }
+        } else if (isCurrentSongFavorite()) {
+            toggleCurrentSongFavorite()
+        }
+        scheduleCustomLayoutUpdate(60)
+    }
+
+    /** Dislike queues the current track for later deletion and advances without confirmation. */
+    private fun setCurrentTrackDisliked(shouldDislike: Boolean) {
+        val currentItem = player.currentMediaItem ?: return
+        val mediaId = currentItem.mediaId.takeIf { it.isNotBlank() } ?: return
+        if (shouldDislike) {
+            appSettings.smartEqLearning.recordSignal(SmartEqTrackContext.fromMediaItem(currentItem), liked = false)
+            lastExplicitSmartEqNegativeMediaId = mediaId
+            val song = convertMediaItemToSong(currentItem) ?: return
+            if (isCurrentSongFavorite()) toggleCurrentSongFavorite()
+            dislikeDeleteRepository.markDisliked(song, queueForDelete = true)
+            player.seekToNext()
+        } else if (isCurrentSongDisliked()) {
+            dislikeDeleteRepository.restoreToLibrary(mediaId)
+        }
+        scheduleCustomLayoutUpdate(60)
+    }
+
     private fun toggleCurrentSongFavorite() {
         val currentMediaItem = player.currentMediaItem
         val songId = currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() } ?: run {
@@ -1953,6 +2105,13 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 val isAdding = !currentFavorites.contains(songId)
 
                 if (isAdding) {
+                    val likedSong = currentMediaItem?.let(::convertMediaItemToSong)
+                    if (likedSong != null) {
+                        appSettings.smartEqLearning.recordSignal(
+                            SmartEqTrackContext(likedSong.id, likedSong.title, likedSong.artist, likedSong.genre.orEmpty(), ""),
+                            liked = true
+                        )
+                    }
                     currentFavorites.add(songId)
                     Log.d(TAG, "Added song to favorites via widget/notification: $songId")
                 } else {
@@ -2031,17 +2190,15 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
     
     private fun updateCustomLayout() {
         try {
-            // Create a new instance of the favorite command to avoid reference issues
-            val currentFavoriteCommand = getCurrentFavoriteCommand()
-            val currentShuffleCommand = shuffleCommand
-            val currentRepeatCommand = repeatCommand
-            
-            mediaSession?.setCustomLayout(ImmutableList.of(currentShuffleCommand, currentRepeatCommand))
+            mediaSession?.setMediaButtonPreferences(buildMediaButtonPreferences())
             
             // Update state tracking after successful update
             lastShuffleState = if (::player.isInitialized) player.shuffleModeEnabled else (controller?.shuffleModeEnabled ?: false)
             lastRepeatMode = if (::player.isInitialized) player.repeatMode else (controller?.repeatMode ?: Player.REPEAT_MODE_OFF)
             lastFavoriteState = isCurrentSongFavorite()
+            lastDislikedState = isCurrentSongDisliked()
+            lastPlayingState = player.isPlaying
+            lastMediaId = player.currentMediaItem?.mediaId
             
             val currentMediaItem = player.currentMediaItem
             Log.d(TAG, "Updated custom layout - Song: ${currentMediaItem?.mediaMetadata?.title}, " +
@@ -2069,11 +2226,17 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                     controller?.repeatMode ?: Player.REPEAT_MODE_OFF
                 }
                 val currentFavoriteState = isCurrentSongFavorite()
+                val currentDislikedState = isCurrentSongDisliked()
+                val currentPlayingState = player.isPlaying
+                val currentMediaId = player.currentMediaItem?.mediaId
                 
                 // Check if anything actually changed
                 if (currentShuffleState == lastShuffleState &&
                     currentRepeatMode == lastRepeatMode &&
-                    currentFavoriteState == lastFavoriteState) {
+                    currentFavoriteState == lastFavoriteState &&
+                    currentDislikedState == lastDislikedState &&
+                    currentPlayingState == lastPlayingState &&
+                    currentMediaId == lastMediaId) {
                     Log.d(TAG, "Custom layout state unchanged, skipping update")
                     return
                 }
@@ -2082,15 +2245,16 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 lastShuffleState = currentShuffleState
                 lastRepeatMode = currentRepeatMode
                 lastFavoriteState = currentFavoriteState
+                lastDislikedState = currentDislikedState
+                lastPlayingState = currentPlayingState
+                lastMediaId = currentMediaId
                 
-                val currentFavoriteCommand = getCurrentFavoriteCommand()
-                val currentShuffleCommand = shuffleCommand
-                val currentRepeatCommand = repeatCommand
+                // Keep the standard transport controls in their primary slots and the
+                // optional Like/Dislike and shuffle/repeat actions in secondary/overflow slots.
+                session.setMediaButtonPreferences(buildMediaButtonPreferences())
                 
-                // Create the layout
-                session.setCustomLayout(ImmutableList.of(currentShuffleCommand, currentRepeatCommand))
-                
-                Log.d(TAG, "Smart updated custom layout - Favorite: $currentFavoriteState, " +
+                Log.d(TAG, "Smart updated media buttons - Like: $currentFavoriteState, " +
+                          "Dislike: $currentDislikedState, Playing: $currentPlayingState, " +
                           "Shuffle: $currentShuffleState, Repeat: $currentRepeatMode")
             } catch (e: Exception) {
                 Log.e(TAG, "Error in smart custom layout update", e)
@@ -2412,6 +2576,10 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                     }
                 }
             }
+            ACTION_DISLIKE_SKIP -> {
+                Log.d(TAG, "Widget dislike-and-skip action")
+                setCurrentTrackDisliked(true)
+            }
             ACTION_TOGGLE_FAVORITE -> {
                 Log.d(TAG, "Widget toggle favorite action")
                 toggleCurrentSongFavorite()
@@ -2500,7 +2668,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         if (::player.isInitialized && !player.isPlaying) {
             when (intent?.action) {
                 ACTION_PLAY_PAUSE, ACTION_SKIP_NEXT, ACTION_SKIP_PREVIOUS,
-                ACTION_TOGGLE_FAVORITE, ACTION_TOGGLE_SHUFFLE, ACTION_TOGGLE_REPEAT -> {
+                ACTION_TOGGLE_FAVORITE, ACTION_DISLIKE_SKIP, ACTION_TOGGLE_SHUFFLE, ACTION_TOGGLE_REPEAT -> {
                     try {
                         startForegroundWithNotification(
                             getString(chromahub.rhythm.app.R.string.service_rhythm_music),
@@ -2835,6 +3003,8 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
     }
 
     override fun onDestroy() {
+        DlnaFileCast.playerProvider = null
+        DlnaFileCast.processorProvider = null
         instanceForWidgetAndLyricsOnly = null
         Log.d(TAG, "Service being destroyed")
 
@@ -3168,11 +3338,30 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                         // Remove current song from favorites  
                         Log.d(TAG, "Favorite OFF command received")
                         toggleCurrentSongFavorite()
-                        // Immediate UI feedback for responsive feel
                         serviceScope.launch {
-                            kotlinx.coroutines.delay(50) // Very short delay for immediate response
+                            kotlinx.coroutines.delay(50)
                             updateCustomLayoutSmart()
                         }
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
+
+                    LIKE_ON -> {
+                        setCurrentTrackLiked(true)
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
+
+                    LIKE_OFF -> {
+                        setCurrentTrackLiked(false)
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
+
+                    DISLIKE_ON -> {
+                        setCurrentTrackDisliked(true)
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
+
+                    DISLIKE_OFF -> {
+                        setCurrentTrackDisliked(false)
                         SessionResult(SessionResult.RESULT_SUCCESS)
                     }
 
@@ -3390,6 +3579,23 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
     
     private fun handleActiveTrackChanged(mediaItem: MediaItem?, reason: Int) {
         val transitionMediaId = mediaItem?.mediaId
+        val previousSmartContext = lastSmartEqContext
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && previousSmartContext != null) {
+            if (previousSmartContext.trackId != lastExplicitSmartEqNegativeMediaId &&
+                previousSmartContext.trackId !in dislikeDeleteRepository.dislikedIds.value
+            ) {
+                appSettings.smartEqLearning.recordSignal(previousSmartContext, liked = false)
+            }
+            lastExplicitSmartEqNegativeMediaId = null
+        }
+        val smartContext = mediaItem?.let(SmartEqTrackContext::fromMediaItem)
+        if (smartContext != null) {
+            appSettings.smartEqLearning.recordTrackStarted(smartContext)
+            lastSmartEqContext = smartContext
+            if (appSettings.presetsPrefs.smartEqAutoSwitchEnabled.value) {
+                applyLearnedSmartEq(smartContext)
+            }
+        }
 
         rhythmGuardInFlightElapsedMs = 0L
         rhythmGuardTrackedMediaId = transitionMediaId
@@ -3452,6 +3658,76 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         lastHandledPlayerTransitionMediaId = transitionMediaId
     }
 
+    private fun applyLearnedSmartEq(context: SmartEqTrackContext) {
+        val learned = appSettings.smartEqLearning.resolve(context)
+        if (learned == null) {
+            restoreSmartEqBaseProfile()
+            return
+        }
+        if (!appSettings.presetsPrefs.smartEqDualApplyEnabled.value &&
+            appSettings.presetsPrefs.smartEqRestoreSnapshotJson.value.isBlank()
+        ) {
+            val snapshot = SmartEqRestoreSnapshot(
+                parametricJson = appSettings.presetsPrefs.parametricEqJson.value,
+                graphicJson = appSettings.presetsPrefs.graphicEq64Json.value,
+                bandLevels = appSettings.equalizerBandLevels.value,
+                preset = appSettings.equalizerPreset.value,
+                autoEqProfile = appSettings.autoEQProfile.value,
+                dspMode = appSettings.presetsPrefs.equalizerDspMode.value,
+                doublePrecisionEnabled = appSettings.presetsPrefs.doublePrecisionPeqEnabled.value,
+                equalizerEnabled = appSettings.equalizerEnabled.value
+            )
+            appSettings.presetsPrefs.setSmartEqRestoreSnapshotJson(GsonUtils.gson.toJson(snapshot))
+        }
+        val graphic = PeqSettings(
+            filters = GraphicEq64.CENTER_FREQUENCIES_HZ.mapIndexed { index, frequency ->
+                PeqFilter(
+                    type = PeqFilterType.PEAKING,
+                    frequencyHz = frequency,
+                    gainDb = learned.bandsDb[index].toDouble(),
+                    q = GraphicEq64.BAND_Q
+                )
+            },
+            sourceName = "My Smart Profile"
+        ).sanitized()
+        val parametric = learned.toParametricSettings()
+        appSettings.presetsPrefs.setGraphicEq64Json(PeqSettings.toJson(graphic))
+        appSettings.presetsPrefs.setParametricEqJson(PeqSettings.toJson(parametric))
+        appSettings.presetsPrefs.setEqualizerDspMode("PARAMETRIC")
+        appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(true)
+        appSettings.presetsPrefs.setSmartEqDualApplyEnabled(true)
+        appSettings.presetsPrefs.setSmartEqActiveMatchKey(learned.scope)
+        appSettings.saveMySmartEqualizerProfile(learned.bandsDb)
+        appSettings.setEqualizerPreset("My Smart Profile")
+        val previewBands = listOf(0, 5, 10, 16, 22, 28, 35, 42, 49, 56).map { learned.bandsDb[it] }
+        appSettings.setEqualizerBandLevels(previewBands.joinToString(","))
+        Log.i(TAG, "Smart EQ matched " + learned.key + " (confidence=" + learned.confidence + "); dual PEQ+64-band Graphic EQ prepared")
+    }
+
+    private fun restoreSmartEqBaseProfile() {
+        val snapshotJson = appSettings.presetsPrefs.smartEqRestoreSnapshotJson.value
+        if (snapshotJson.isBlank()) {
+            appSettings.presetsPrefs.setSmartEqDualApplyEnabled(false)
+            appSettings.presetsPrefs.setSmartEqActiveMatchKey(null)
+            return
+        }
+        val snapshot = runCatching {
+            GsonUtils.gson.fromJson(snapshotJson, SmartEqRestoreSnapshot::class.java)
+        }.getOrNull() ?: return
+        appSettings.presetsPrefs.setParametricEqJson(snapshot.parametricJson)
+        appSettings.presetsPrefs.setGraphicEq64Json(snapshot.graphicJson)
+        appSettings.presetsPrefs.setEqualizerDspMode(snapshot.dspMode)
+        appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(snapshot.doublePrecisionEnabled)
+        appSettings.setEqualizerPreset(snapshot.preset)
+        appSettings.setEqualizerBandLevels(snapshot.bandLevels)
+        appSettings.setAutoEQProfile(snapshot.autoEqProfile)
+        appSettings.setEqualizerEnabled(snapshot.equalizerEnabled)
+        appSettings.presetsPrefs.setSmartEqDualApplyEnabled(false)
+        appSettings.presetsPrefs.setSmartEqActiveMatchKey(null)
+        appSettings.presetsPrefs.setSmartEqRestoreSnapshotJson("")
+        Log.i(TAG, "Restored manual EQ after leaving learned profile")
+    }
+
     private fun isPlaybackActiveForBroadcast(targetPlayer: Player = player): Boolean {
         return targetPlayer.isPlaying ||
             (targetPlayer.playWhenReady &&
@@ -3490,7 +3766,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                     ?: 0L,
                 trackNumber = 0,
                 year = 0,
-                genre = "",
+                genre = extras?.getString(QueueTimelinePolicy.EXTRA_ORIGINAL_GENRE).orEmpty(),
                 albumId = "",
                 albumArtist = mediaItem.mediaMetadata.albumArtist?.toString()
             )
@@ -4131,6 +4407,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 rhythmViperProcessor = chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply {
                     setApplicationContext(applicationContext)
                     updateConfig(viperRepo.configFlow.value)
+                    setDspAbComparatorState(viperRepo.dspAbState.value)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to create ViPER processor", e)
@@ -4141,6 +4418,9 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             try {
                 rhythmParametricEqProcessor = chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor().also {
                     syncParametricEqFromSettings(it)
+                    val state = chromahub.rhythm.app.infrastructure.audio.viper.ViperSettingsRepository
+                        .getInstance(applicationContext).dspAbState.value
+                    it.setDspAbComparatorState(state)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to create Double-precision PEQ processor", e)
@@ -4154,19 +4434,54 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         val peq = target ?: return
         val bitPerfect = appSettings.audioRoutingMode.value == "app"
         val useDoublePeq = appSettings.presetsPrefs.doublePrecisionPeqEnabled.value
-        val eqEnabled = appSettings.equalizerEnabled.value && !bitPerfect && useDoublePeq
-        val storedPeq = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(
-            appSettings.presetsPrefs.parametricEqJson.value
-        ) ?: run {
-            val bands = AudioEffectsCoordinator.parseBandLevels(appSettings.equalizerBandLevels.value)
-                ?.toList().orEmpty()
-            if (bands.any { kotlin.math.abs(it) >= 0.01f }) {
-                chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(bands)
-            } else {
-                chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings()
-            }
+        if (!appSettings.presetsPrefs.smartEqAutoSwitchEnabled.value &&
+            appSettings.presetsPrefs.smartEqDualApplyEnabled.value
+        ) {
+            restoreSmartEqBaseProfile()
         }
-        peq.updateSettings(storedPeq)
+        val dspMode = chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.fromStored(
+            appSettings.presetsPrefs.equalizerDspMode.value
+        )
+        if (appSettings.presetsPrefs.smartEqDualApplyEnabled.value) {
+            val parametric = PeqSettings.fromJson(appSettings.presetsPrefs.parametricEqJson.value) ?: PeqSettings()
+            val graphic = PeqSettings.fromJson(appSettings.presetsPrefs.graphicEq64Json.value) ?: PeqSettings()
+            peq.updateSettings(parametric)
+            peq.updateGraphicSettings(graphic)
+            val dualEnabled = appSettings.equalizerEnabled.value && !bitPerfect && useDoublePeq &&
+                (!parametric.isFlat || !graphic.isFlat)
+            peq.setEnabled(dualEnabled)
+            return
+        } else {
+            peq.updateGraphicSettings(PeqSettings())
+        }
+        val activeJson = when (dspMode) {
+            chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64 ->
+                appSettings.presetsPrefs.graphicEq64Json.value
+            chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC ->
+                appSettings.presetsPrefs.parametricEqJson.value
+        }
+        val storedPeq = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(activeJson)
+            ?: if (dspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64) {
+                val legacyGraphic = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(
+                    appSettings.presetsPrefs.parametricEqJson.value
+                )?.takeIf { it.sourceName == "64-band Graphic EQ" && it.filters.size == 64 }
+                legacyGraphic ?: run {
+                    val bands = AudioEffectsCoordinator.parseBandLevels(appSettings.equalizerBandLevels.value)
+                        ?.toList().orEmpty()
+                    if (bands.any { kotlin.math.abs(it) >= 0.01f }) {
+                        if (bands.size == 64) chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+                            bands,
+                            chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.map { it.toInt() }
+                        ) else chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(bands)
+                    } else chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings()
+                }
+            } else chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings()
+        // One software processor executes exactly one selected topology and one settings document.
+        val modeCompatible = chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.accepts(
+            dspMode, storedPeq
+        )
+        val eqEnabled = appSettings.equalizerEnabled.value && !bitPerfect && useDoublePeq && modeCompatible
+        peq.updateSettings(if (modeCompatible) storedPeq else chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings())
         peq.setEnabled(eqEnabled && !storedPeq.isFlat)
     }
 

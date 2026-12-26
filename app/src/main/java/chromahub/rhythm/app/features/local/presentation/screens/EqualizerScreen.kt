@@ -7,6 +7,7 @@ package chromahub.rhythm.app.features.local.presentation.screens
 
 import chromahub.rhythm.app.features.local.presentation.screens.equalizer.*
 
+import chromahub.rhythm.app.shared.presentation.screens.settings.TunerAnimatedSwitch
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
 import chromahub.rhythm.app.shared.presentation.components.icons.MaterialSymbolIcon
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
@@ -41,7 +42,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.material3.*
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -59,6 +63,11 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -231,6 +240,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -345,6 +355,7 @@ fun EqualizerScreen(
     val isBassBoostAvailableState by viewModel.isBassBoostAvailable.collectAsState()
 
     val appSettings = remember { AppSettings.getInstance(context) }
+    val replayGainDrc by appSettings.replayGainDrc.collectAsState()
     val audioRoutingMode by appSettings.audioRoutingMode.collectAsState()
     val isBitPerfectActive = audioRoutingMode == "app"
     val isAudioOffloadActive by appSettings.isAudioOffloadActive.collectAsState()
@@ -619,12 +630,22 @@ fun EqualizerScreen(
     var showMenu by remember { mutableStateOf(false) }
 
     val doublePrecisionPeqEnabled by viewModel.appSettings.presetsPrefs.doublePrecisionPeqEnabled.collectAsState()
+    val equalizerDspMode by viewModel.appSettings.presetsPrefs.equalizerDspMode.collectAsState()
     val parametricEqJson by viewModel.appSettings.presetsPrefs.parametricEqJson.collectAsState()
+    val graphicEq64Json by viewModel.appSettings.presetsPrefs.graphicEq64Json.collectAsState()
     val peqBassGainDb by viewModel.appSettings.presetsPrefs.peqBassGainDb.collectAsState()
     val peqTiltDbPerOctave by viewModel.appSettings.presetsPrefs.peqTiltDbPerOctave.collectAsState()
     val activePeqSettings = remember(parametricEqJson) {
         chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(parametricEqJson)
     }
+    val smartEqAutoSwitch by appSettings.presetsPrefs.smartEqAutoSwitchEnabled.collectAsState()
+    val smartEqActiveMatch by appSettings.presetsPrefs.smartEqActiveMatchKey.collectAsState()
+    var smartBassCharacter by rememberSaveable { mutableStateOf(0f) }
+    var smartCymbals by rememberSaveable { mutableStateOf(0f) }
+    var smartAir by rememberSaveable { mutableStateOf(0f) }
+    var smartVocalClarity by rememberSaveable { mutableStateOf(0f) }
+    var smartInstrumentSeparation by rememberSaveable { mutableStateOf(0f) }
+    var isGuidedTuningExpanded by rememberSaveable { mutableStateOf(false) }
 
     val importApoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -762,6 +783,53 @@ fun EqualizerScreen(
                         )
                     )
                 )
+                val selectedDspMode = chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.fromStored(equalizerDspMode)
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.equalizer_graphic_mode)) },
+                    onClick = {
+                        showMenu = false
+                        viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64)
+                        viewModel.setEqualizerEnabled(true)
+                        navController.navigate(Screen.Equalizer.route) { launchSingleTop = true }
+                    },
+                    trailingIcon = {
+                        Switch(
+                            checked = isEqualizerEnabled && selectedDspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64,
+                            onCheckedChange = { enabled ->
+                                showMenu = false
+                                if (enabled) {
+                                    viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64)
+                                    viewModel.setEqualizerEnabled(true)
+                                } else {
+                                    viewModel.setEqualizerEnabled(false)
+                                }
+                            }
+                        )
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.equalizer_parametric_mode)) },
+                    onClick = {
+                        showMenu = false
+                        viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC)
+                        viewModel.setEqualizerEnabled(true)
+                        navController.navigate(Screen.Equalizer.route) { launchSingleTop = true }
+                    },
+                    trailingIcon = {
+                        Switch(
+                            checked = isEqualizerEnabled && selectedDspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC,
+                            onCheckedChange = { enabled ->
+                                showMenu = false
+                                if (enabled) {
+                                    viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC)
+                                    viewModel.setEqualizerEnabled(true)
+                                } else {
+                                    viewModel.setEqualizerEnabled(false)
+                                }
+                            }
+                        )
+                    }
+                )
             }
         },
         headerContent = {
@@ -798,8 +866,8 @@ fun EqualizerScreen(
                         ) {
                             Text(
                                 text = when {
-                                    isOffloadEnforced -> "Disabled (Lite Mode)"
-                                    isBitPerfectActive -> "Disabled (Bit-Perfect Mode)"
+                                    isOffloadEnforced -> stringResource(R.string.equalizer_status_disabled_lite_mode)
+                                    isBitPerfectActive -> stringResource(R.string.equalizer_status_disabled_bitperfect_mode)
                                     isEqualizerEnabled -> stringResource(R.string.common_active)
                                     else -> stringResource(R.string.common_disabled)
                                 },
@@ -839,6 +907,7 @@ fun EqualizerScreen(
                     )
                 }
             }
+            Spacer(modifier = Modifier.height(10.dp))
         }
     ) { modifier ->
         val lazyListState = rememberSaveable(
@@ -1010,276 +1079,418 @@ fun EqualizerScreen(
         }
 
         val frequencyBandsContent: @Composable () -> Unit = {
+            val dspMode = chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.fromStored(equalizerDspMode)
+            val graphicSettings = remember(graphicEq64Json) {
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(graphicEq64Json)
+            }
+            val baseSettings = if (dspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64) {
+                graphicSettings
+                    ?: activePeqSettings?.takeIf { it.sourceName == "64-band Graphic EQ" && it.filters.size == 64 }
+                    ?: if (bandLevels.size == 64) {
+                        chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+                            bandLevels,
+                            chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.map { it.toInt() },
+                            "Migrated legacy preset"
+                        )
+                    } else chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(bandLevels, sourceName = "Migrated legacy preset")
+            } else activePeqSettings ?: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.flatParametric()
+            val currentGains = remember(parametricEqJson, graphicEq64Json, equalizerDspMode) {
+                DoubleArray(64) { index -> baseSettings.filters.getOrNull(index)?.gainDb ?: 0.0 }
+            }
+            var displayedGains by remember(parametricEqJson, graphicEq64Json, equalizerDspMode) {
+                mutableStateOf(currentGains.map { it.toFloat() })
+            }
+            var displayedPreamp by remember(parametricEqJson, graphicEq64Json, equalizerDspMode) {
+                mutableFloatStateOf(baseSettings.preampDb.toFloat())
+            }
+            var displayedPreampEnabled by remember(parametricEqJson, graphicEq64Json, equalizerDspMode) {
+                mutableStateOf(baseSettings.preampEnabled)
+            }
+
+            var peqDraft by remember(parametricEqJson) {
+                mutableStateOf(activePeqSettings ?: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.flatParametric())
+            }
+
+            fun publishGraphicEq(
+                gains: List<Float>,
+                preampDb: Float = displayedPreamp,
+                preampEnabled: Boolean = displayedPreampEnabled
+            ) {
+                val filters = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ
+                    .mapIndexed { index, frequency ->
+                        chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(
+                            type = chromahub.rhythm.app.infrastructure.audio.peq.PeqFilterType.PEAKING,
+                            frequencyHz = frequency,
+                            gainDb = gains[index].toDouble().coerceIn(-15.0, 15.0),
+                            q = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.BAND_Q,
+                            enabled = kotlin.math.abs(gains[index]) >= 0.05f
+                        )
+                    }
+                val settings = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings(
+                    preampDb = preampDb.toDouble().coerceIn(-24.0, 12.0),
+                    preampEnabled = preampEnabled,
+                    filters = filters,
+                    sourceName = "64-band Graphic EQ"
+                )
+                viewModel.saveGraphicEq64Settings(settings, gains)
+                bandLevels = gains
+            }
+
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = context.getString(R.string.frequency_bands),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                    FilterChip(
+                        selected = dspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64,
+                        onClick = { viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64) },
+                        label = { Text(stringResource(R.string.equalizer_graphic_mode)) }
                     )
                     FilterChip(
-                        selected = doublePrecisionPeqEnabled,
-                        onClick = {
-                            HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
-                            viewModel.appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(!doublePrecisionPeqEnabled)
-                        },
-                        label = {
-                            val preampLabel = activePeqSettings?.let {
-                                String.format(Locale.ROOT, "64-bit PEQ %.1fdB", it.preampDb)
-                            } ?: "64-bit PEQ"
-                            Text(
-                                text = if (doublePrecisionPeqEnabled) preampLabel else "Hardware EQ",
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
+                        selected = dspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC,
+                        onClick = { viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC) },
+                        label = { Text(stringResource(R.string.equalizer_parametric_mode)) }
                     )
                 }
 
-                if (doublePrecisionPeqEnabled && isAutoEQPresetActive && isEqualizerEnabled) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.replay_gain_prevent_clipping),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = stringResource(R.string.replay_gain_prevent_clipping_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TunerAnimatedSwitch(
+                            checked = replayGainDrc,
+                            onCheckedChange = { appSettings.setReplayGainDrc(it) }
+                        )
+                    }
+                }
+
+                if (dspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            text = stringResource(R.string.equalizer_graphic_precision_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = stringResource(R.string.equalizer_graphic_spectrum_summary),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(
+                        enabled = !isOffloadEnforced && !isBitPerfectActive,
+                        onClick = {
+                            val flat = List(64) { 0f }
+                            displayedGains = flat
+                            displayedPreamp = 0f
+                            publishGraphicEq(flat, 0f)
+                        }
+                    ) { Text(stringResource(R.string.equalizer_graphic_reset_flat)) }
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        ManualPreampControls(
+                            value = displayedPreamp,
+                            preampEnabled = displayedPreampEnabled,
+                            canEdit = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
+                            onEnabledChange = { enabled ->
+                                displayedPreampEnabled = enabled
+                                publishGraphicEq(displayedGains, displayedPreamp, enabled)
+                            },
+                            onValueChange = { value ->
+                                displayedPreamp = value
+                                publishGraphicEq(displayedGains, value, displayedPreampEnabled)
+                            }
+                        )
+                    }
+                }
+
+                val graphicResponseAt: (Double) -> Double = { frequency ->
+                    chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.graphicEqResponseDb(
+                        gainsDb = displayedGains,
+                        frequency = frequency,
+                        preampDb = displayedPreamp.toDouble(),
+                        preampEnabled = displayedPreampEnabled
+                    )
+                }
+                val graphicNodeFrequencies = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.toList()
+                FrequencyResponseCurve(
+                    modifier = Modifier.fillMaxWidth(),
+                    nodeFrequenciesHz = graphicNodeFrequencies,
+                    nodeGainsDb = graphicNodeFrequencies.map(graphicResponseAt),
+                    responseKey = listOf(displayedGains, displayedPreamp, displayedPreampEnabled),
+                    responseAt = graphicResponseAt
+                )
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(vertical = 12.dp)) {
+                        Text(
+                            stringResource(R.string.equalizer_graphic_band_count),
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        androidx.compose.foundation.lazy.LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            items(64) { index ->
+                                val frequency = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ[index]
+                                val label = when {
+                                    frequency >= 1000.0 -> String.format(Locale.ROOT, "%.1fk", frequency / 1000.0)
+                                    else -> String.format(Locale.ROOT, "%.0f", frequency)
+                                }
+                                val sliderState = rememberSliderState(value = displayedGains[index], trackRange = -15f..15f)
+                                LaunchedEffect(sliderState) {
+                                    snapshotFlow { sliderState.value }.collect { value ->
+                                        val normalized = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.sanitizeGainDb(value)
+                                        if (normalized != displayedGains[index]) {
+                                            val next = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.updateBandGain(
+                                                displayedGains,
+                                                index,
+                                                normalized
+                                            )
+                                            displayedGains = next
+                                            publishGraphicEq(next)
+                                        }
+                                    }
+                                }
+                                SideEffect {
+                                    val externalValue = displayedGains[index]
+                                    if (sliderState.value != externalValue) sliderState.value = externalValue
+                                }
+                                Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(text = String.format(Locale.ROOT, "%+.1f", displayedGains[index]), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                                        VerticalSlider(state = sliderState, onValueChange = { value -> sliderState.value = value }, topToBottom = false, enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled, modifier = Modifier.width(48.dp).height(176.dp))
+                                        Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                                        Text(text = if (frequency >= 1000.0) "kHz" else "Hz", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    }
+                            }
+                        }
+                        }
+                    }
+                }
+
+                } else {
+                    FrequencyResponseCurve(
+                        modifier = Modifier.fillMaxWidth(),
+                        nodeFrequenciesHz = peqDraft.filters.filter { it.enabled }.map { it.frequencyHz },
+                        nodeGainsDb = peqDraft.filters.filter { it.enabled }.map { filter ->
+                            chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.responseDb(peqDraft, filter.frequencyHz)
+                        },
+                        responseKey = peqDraft,
+                        responseAt = { frequency ->
+                            chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.responseDb(peqDraft, frequency)
+                        }
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(stringResource(R.string.equalizer_parametric_editor_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            ManualPreampControls(
+                                value = peqDraft.preampDb.toFloat(),
+                                preampEnabled = peqDraft.preampEnabled,
+                                canEdit = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
+                                onEnabledChange = { enabled ->
+                                    val updated = peqDraft.copy(preampEnabled = enabled, sourceName = "Manual PEQ").sanitized()
+                                    peqDraft = updated
+                                    viewModel.saveParametricEqSettings(updated)
+                                },
+                                onValueChange = { value ->
+                                    val updated = peqDraft.copy(preampDb = value.toDouble(), sourceName = "Manual PEQ").sanitized()
+                                    peqDraft = updated
+                                    viewModel.saveParametricEqSettings(updated)
+                                }
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(stringResource(R.string.equalizer_parametric_filter_count, peqDraft.filters.size), modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                                TextButton(
+                                    enabled = peqDraft.filters.size < 64 && !isOffloadEnforced && !isBitPerfectActive,
+                                    onClick = {
+                                        // Search the full usable spectrum, preferring frequencies near 1 kHz.
+                                        // The previous >=1 kHz-only search had too few unique candidates and
+                                        // fell back to 1 kHz, creating duplicate bands once those were occupied.
+                                        val occupied = peqDraft.filters.map { it.frequencyHz }
+                                        // Use a dense logarithmic candidate grid so even imported/custom
+                                        // frequencies cannot exhaust the choices before the 64-band limit.
+                                        val nextFrequency = (0..4095)
+                                            .map { 10.0 * Math.pow(2400.0, it / 4095.0) }
+                                            .sortedBy { kotlin.math.abs(kotlin.math.ln(it / 1_000.0)) }
+                                            .firstOrNull { candidate ->
+                                                occupied.none { kotlin.math.abs(it - candidate) < 0.01 }
+                                            } ?: 1_000.0
+                                        val updated = viewModel.appendParametricEqFilter(
+                                            fallbackSettings = peqDraft,
+                                            filter = chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(
+                                                frequencyHz = nextFrequency
+                                            )
+                                        )
+                                        peqDraft = updated
+                                    }
+                                ) { Text(stringResource(R.string.equalizer_add_band)) }
+                            }
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                peqDraft.filters.forEachIndexed { index, filter ->
+                                    key(filter.id) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(stringResource(R.string.equalizer_filter_index, index + 1), modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                                                PeqFilterTypePicker(
+                                                    selected = filter.type,
+                                                    enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
+                                                    onSelected = { type ->
+                                                        val updated = peqDraft.copy(
+                                                            filters = peqDraft.filters.toMutableList().also { it[index] = filter.copy(type = type) },
+                                                            sourceName = "Manual PEQ"
+                                                        ).sanitized()
+                                                        peqDraft = updated
+                                                        viewModel.saveParametricEqSettings(updated)
+                                                    }
+                                                )
+                                                TextButton(
+                                                    enabled = peqDraft.filters.size > 1 && !isOffloadEnforced && !isBitPerfectActive,
+                                                    onClick = {
+                                                        val updated = peqDraft.copy(filters = peqDraft.filters.filterIndexed { i, _ -> i != index })
+                                                        peqDraft = updated
+                                                        viewModel.saveParametricEqSettings(updated)
+                                                    }
+                                                ) { Text(stringResource(R.string.equalizer_remove_filter)) }
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                NumericPeqField(
+                                                    label = stringResource(R.string.equalizer_frequency_hz),
+                                                    value = filter.frequencyHz,
+                                                    enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
+                                                    clamp = chromahub.rhythm.app.infrastructure.audio.peq.PeqNumericInput::frequencyHz,
+                                                    modifier = Modifier.weight(1f),
+                                                    onCommit = { value ->
+                                                        val updated = peqDraft.copy(filters = peqDraft.filters.toMutableList().also { it[index] = filter.copy(frequencyHz = value) }, sourceName = "Manual PEQ").sanitized()
+                                                        peqDraft = updated; viewModel.saveParametricEqSettings(updated)
+                                                    }
+                                                )
+                                                NumericPeqField(
+                                                    label = stringResource(R.string.equalizer_gain_db),
+                                                    value = filter.gainDb,
+                                                    enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled && filter.type.hasGain,
+                                                    clamp = chromahub.rhythm.app.infrastructure.audio.peq.PeqNumericInput::gainDb,
+                                                    modifier = Modifier.weight(1f),
+                                                    onCommit = { value ->
+                                                        val updated = peqDraft.copy(filters = peqDraft.filters.toMutableList().also { it[index] = filter.copy(gainDb = value) }, sourceName = "Manual PEQ").sanitized()
+                                                        peqDraft = updated; viewModel.saveParametricEqSettings(updated)
+                                                    }
+                                                )
+                                                NumericPeqField(
+                                                    label = stringResource(R.string.equalizer_q_factor),
+                                                    value = filter.q,
+                                                    enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
+                                                    clamp = chromahub.rhythm.app.infrastructure.audio.peq.PeqNumericInput::q,
+                                                    modifier = Modifier.weight(1f),
+                                                    onCommit = { value ->
+                                                        val updated = peqDraft.copy(filters = peqDraft.filters.toMutableList().also { it[index] = filter.copy(q = value) }, sourceName = "Manual PEQ").sanitized()
+                                                        peqDraft = updated; viewModel.saveParametricEqSettings(updated)
+                                                    }
+                                                )
+                                            }
+                                            PeqFilterSliderControls(
+                                                filter = filter,
+                                                enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
+                                                onUpdate = { changedFilter ->
+                                                    val updated = peqDraft.copy(
+                                                        filters = peqDraft.filters.toMutableList().also { it[index] = changedFilter },
+                                                        sourceName = "Manual PEQ"
+                                                    ).sanitized()
+                                                    peqDraft = updated
+                                                    viewModel.saveParametricEqSettings(updated)
+                                                }
+                                            )
+                                        }
+                                    }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (dspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC &&
+                    doublePrecisionPeqEnabled && isAutoEQPresetActive && isEqualizerEnabled) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = RoundedCornerShape(20.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Parametric Target Tuner",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                activePeqSettings?.fitRmsErrorDb?.let { rms ->
-                                    Text(
-                                        text = String.format(Locale.ROOT, "RMS %.2f dB • %d filters", rms, activePeqSettings.filters.size),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(stringResource(R.string.equalizer_band_bass), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(36.dp))
-                                CookieHorizontalSlider(
-                                    value = peqBassGainDb,
-                                    onValueChange = { v -> viewModel.refitActiveParametricEq(v, peqTiltDbPerOctave) },
-                                    valueRange = -6f..9f,
-                                    modifier = Modifier.weight(1f).height(28.dp)
-                                )
-                                Text(
-                                    text = String.format(Locale.ROOT, "%+.1fdB", peqBassGainDb),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.width(46.dp),
-                                    textAlign = TextAlign.End
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(stringResource(R.string.equalizer_band_tilt), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(36.dp))
-                                CookieHorizontalSlider(
-                                    value = peqTiltDbPerOctave,
-                                    onValueChange = { v -> viewModel.refitActiveParametricEq(peqBassGainDb, v) },
-                                    valueRange = -2f..2f,
-                                    modifier = Modifier.weight(1f).height(28.dp)
-                                )
-                                Text(
-                                    text = String.format(Locale.ROOT, "%+.1f/oct", peqTiltDbPerOctave),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.width(46.dp),
-                                    textAlign = TextAlign.End
-                                )
-                            }
+                            Text(stringResource(R.string.equalizer_parametric_target_tuner), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            NumericPeqField(
+                                label = stringResource(R.string.equalizer_bass_gain_db),
+                                value = peqBassGainDb.toDouble(),
+                                enabled = !isOffloadEnforced && !isBitPerfectActive,
+                                clamp = { it.takeIf(Double::isFinite)?.coerceIn(-6.0, 9.0) ?: 0.0 },
+                                onCommit = { viewModel.refitActiveParametricEq(it.toFloat(), peqTiltDbPerOctave) }
+                            )
+                            NumericPeqField(
+                                label = stringResource(R.string.equalizer_tilt_db_oct),
+                                value = peqTiltDbPerOctave.toDouble(),
+                                enabled = !isOffloadEnforced && !isBitPerfectActive,
+                                clamp = { it.takeIf(Double::isFinite)?.coerceIn(-2.0, 2.0) ?: 0.0 },
+                                onCommit = { viewModel.refitActiveParametricEq(peqBassGainDb, it.toFloat()) }
+                            )
                         }
                     }
-                }
-
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        val primaryColor = MaterialTheme.colorScheme.primary
-                        val secondaryColor = MaterialTheme.colorScheme.secondary
-                        val tertiaryColor = MaterialTheme.colorScheme.tertiary
-                        val outlineColor = MaterialTheme.colorScheme.outline
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(80.dp)
-                        ) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val width = size.width
-                                val height = size.height
-                                val bandWidth = width / bandLevels.size
-
-                                drawLine(
-                                    color = outlineColor.copy(alpha = 0.3f),
-                                    start = Offset(0f, height / 2),
-                                    end = Offset(width, height / 2),
-                                    strokeWidth = 2.dp.toPx(),
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
-                                )
-
-                                val points = bandLevels.mapIndexed { index, level ->
-                                    val x = (index + 0.5f) * bandWidth
-                                    val normalizedLevel = ((level + 15f) / 30f).coerceIn(0.05f, 0.95f)
-                                    val y = height * (1f - normalizedLevel)
-                                    Offset(x, y)
-                                }
-
-                                if (points.size > 1) {
-                                    val filledPath = Path().apply {
-                                        moveTo(0f, height / 2)
-                                        lineTo(points[0].x, points[0].y)
-                                        for (i in 1 until points.size) {
-                                            val p0 = points[i - 1]
-                                            val p1 = points[i]
-                                            val controlX = (p0.x + p1.x) / 2
-                                            quadraticTo(controlX, p0.y, p1.x, p1.y)
-                                        }
-                                        lineTo(width, height / 2)
-                                        close()
-                                    }
-
-                                    drawPath(
-                                        path = filledPath,
-                                        brush = Brush.verticalGradient(
-                                            colors = listOf(
-                                                primaryColor.copy(alpha = 0.3f),
-                                                Color.Transparent
-                                            )
-                                        )
-                                    )
-
-                                    val curvePath = Path().apply {
-                                        moveTo(points[0].x, points[0].y)
-                                        for (i in 1 until points.size) {
-                                            val p0 = points[i - 1]
-                                            val p1 = points[i]
-                                            val controlX = (p0.x + p1.x) / 2
-                                            quadraticTo(controlX, p0.y, p1.x, p1.y)
-                                        }
-                                    }
-
-                                    drawPath(
-                                        path = curvePath,
-                                        brush = Brush.horizontalGradient(
-                                            colors = listOf(secondaryColor, primaryColor, tertiaryColor)
-                                        ),
-                                        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
-                                    )
-                                }
-
-                                points.forEachIndexed { index, point ->
-                                    val pointColor = when (index) {
-                                        0, 1 -> secondaryColor
-                                        2, 3, 4, 5, 6, 7 -> primaryColor
-                                        else -> tertiaryColor
-                                    }
-                                    drawCircle(
-                                        color = pointColor,
-                                        radius = 5.dp.toPx(),
-                                        center = point
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    val secondaryColor = MaterialTheme.colorScheme.secondary
-                    val primaryColor = MaterialTheme.colorScheme.primary
-                    val tertiaryColor = MaterialTheme.colorScheme.tertiary
-
-                    bandLevels.forEachIndexed { index, level ->
-                        key(index) {
-                            val bandColor = when (index) {
-                                0, 1 -> secondaryColor
-                                2, 3, 4, 5, 6, 7 -> primaryColor
-                                else -> tertiaryColor
-                            }
-                            val bandThumbColor = when (index) {
-                                0, 1 -> MaterialTheme.colorScheme.onSecondary
-                                2, 3, 4, 5, 6, 7 -> MaterialTheme.colorScheme.onPrimary
-                                else -> MaterialTheme.colorScheme.onTertiary
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.width(48.dp),
-                                    horizontalAlignment = Alignment.End
-                                ) {
-                                    Text(
-                                        text = frequencyLabels[index],
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-
-                                CookieHorizontalSlider(
-                                    value = level,
-                                    onValueChange = { roundedLevel ->
-                                        updateBandLevel(index, roundedLevel)
-                                    },
-                                    valueRange = -15f..15f,
-                                    enabled = !isOffloadEnforced && !isBitPerfectActive && isEqualizerEnabled,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(36.dp),
-                                    activeTrackColor = bandColor,
-                                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    thumbColor = bandThumbColor
-                                )
-
-                                Text(
-                                    text = if (level > 0) "+${String.format(Locale.ROOT, "%.1f", level)}" else String.format(Locale.ROOT, "%.1f", level),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = bandColor,
-                                    modifier = Modifier.width(40.dp),
-                                    textAlign = TextAlign.End
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
         }
@@ -1405,6 +1616,49 @@ fun EqualizerScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
+            item(key = "smart_eq_guided_tuning") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.28f)),
+                    shape = ActiveItemShape
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).clickable { isGuidedTuningExpanded = !isGuidedTuningExpanded }) {
+                                Text(stringResource(R.string.smart_eq_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(text = if (smartEqActiveMatch != null) stringResource(R.string.smart_eq_active, smartEqActiveMatch.orEmpty()) else stringResource(R.string.smart_eq_waiting), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TunerAnimatedSwitch(checked = smartEqAutoSwitch, onCheckedChange = viewModel::setSmartEqAutoSwitchEnabled)
+                            IconButton(onClick = { isGuidedTuningExpanded = !isGuidedTuningExpanded }) {
+                                Icon(imageVector = MaterialSymbolIcon(if (isGuidedTuningExpanded) "expand_less" else "expand_more", filled = true), contentDescription = stringResource(if (isGuidedTuningExpanded) R.string.smart_eq_tuning_collapse else R.string.smart_eq_tuning_expand))
+                            }
+                        }
+                        AnimatedVisibility(visible = isGuidedTuningExpanded) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(stringResource(R.string.smart_eq_tuning_title), style = MaterialTheme.typography.labelLarge)
+                                Text(stringResource(R.string.smart_eq_bass), style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.smart_eq_bass_plain), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Slider(value = smartBassCharacter, onValueChange = { smartBassCharacter = it }, valueRange = -1f..1f)
+                                Text(stringResource(R.string.smart_eq_vocals), style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.smart_eq_vocals_plain), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Slider(value = smartVocalClarity, onValueChange = { smartVocalClarity = it }, valueRange = -1f..1f)
+                                Text(stringResource(R.string.smart_eq_separation), style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.smart_eq_separation_plain), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Slider(value = smartInstrumentSeparation, onValueChange = { smartInstrumentSeparation = it }, valueRange = -1f..1f)
+                                Text(stringResource(R.string.smart_eq_cymbals), style = MaterialTheme.typography.bodySmall)
+                                Slider(value = smartCymbals, onValueChange = { smartCymbals = it }, valueRange = -1f..1f)
+                                Text(stringResource(R.string.smart_eq_air), style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.smart_eq_air_plain), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Slider(value = smartAir, onValueChange = { smartAir = it }, valueRange = -1f..1f)
+                                Button(onClick = { viewModel.applyGuidedSmartTuning(smartBassCharacter, smartCymbals, smartAir, smartVocalClarity, smartInstrumentSeparation) }, modifier = Modifier.fillMaxWidth(), enabled = !isOffloadEnforced && !isBitPerfectActive) {
+                                    Text(stringResource(R.string.smart_eq_apply))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (isTablet) {
                 item {
                     if (isEqualizerEnabled) {
@@ -1530,6 +1784,162 @@ fun EqualizerScreen(
     }
 }
 
+
+@Composable
+private fun FrequencyResponseCurve(
+    modifier: Modifier = Modifier,
+    nodeFrequenciesHz: List<Double>,
+    nodeGainsDb: List<Double>,
+    responseKey: Any,
+    responseAt: (Double) -> Double
+) {
+    val frequencies = remember { DoubleArray(121) { index -> 20.0 * Math.pow(1000.0, index / 120.0) } }
+    val response = remember(responseKey) {
+        frequencies.map { frequency -> responseAt(frequency).takeIf { it.isFinite() }?.toFloat() ?: 0f }
+    }
+    val nodes = remember(nodeFrequenciesHz, nodeGainsDb) {
+        nodeFrequenciesHz.zip(nodeGainsDb).filter { (frequency, gain) ->
+            frequency.isFinite() && gain.isFinite() && frequency in 20.0..20_000.0
+        }
+    }
+    val lineColor = MaterialTheme.colorScheme.primary
+    val axisColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    Surface(modifier = modifier.height(116.dp), color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(16.dp)) {
+        Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 12.dp)) {
+            val left = 2.dp.toPx()
+            val right = size.width - 2.dp.toPx()
+            val top = 4.dp.toPx()
+            val bottom = size.height - 4.dp.toPx()
+            fun xFor(frequency: Double) = left + (kotlin.math.ln(frequency.coerceIn(20.0, 20_000.0) / 20.0) / kotlin.math.ln(1000.0)).toFloat() * (right - left)
+            fun yFor(db: Float) = bottom - ((db.coerceIn(-18f, 18f) + 18f) / 36f) * (bottom - top)
+            val zeroY = yFor(0f)
+            drawLine(axisColor, Offset(left, zeroY), Offset(right, zeroY), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
+            val curve = Path()
+            response.forEachIndexed { index, gain ->
+                val point = Offset(left + (right - left) * index / (response.size - 1), yFor(gain))
+                if (index == 0) curve.moveTo(point.x, point.y) else curve.lineTo(point.x, point.y)
+            }
+            val fill = Path().apply { addPath(curve); lineTo(right, zeroY); lineTo(left, zeroY); close() }
+            drawPath(fill, Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.24f), lineColor.copy(alpha = 0.015f)), top, bottom))
+            drawPath(curve, lineColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+            nodes.forEach { (frequency, gain) ->
+                val point = Offset(xFor(frequency), yFor(gain.toFloat()))
+                drawCircle(surfaceColor, 4.dp.toPx(), point)
+                drawCircle(lineColor, 2.7.dp.toPx(), point)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManualPreampControls(
+    value: Float,
+    preampEnabled: Boolean,
+    canEdit: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    onValueChange: (Float) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.equalizer_manual_preamp_headroom), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.equalizer_preamp_only_enabled), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Text(stringResource(R.string.equalizer_preamp_value, String.format(Locale.ROOT, "%+.1f", value)), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold ) }
+            Spacer(Modifier.width(8.dp))
+            TunerAnimatedSwitch(checked = preampEnabled, onCheckedChange = onEnabledChange, enabled = canEdit)
+        }
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(value = value.coerceIn(-24f, 12f), onValueChange = onValueChange, valueRange = -24f..12f, enabled = canEdit && preampEnabled)
+}
+    }
+}
+
+@Composable
+private fun PeqFilterSliderControls(
+    filter: chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter,
+    enabled: Boolean,
+    onUpdate: (chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter) -> Unit
+) {
+    var frequencyProgress by remember(filter.frequencyHz) {
+        mutableFloatStateOf((Math.log(filter.frequencyHz.coerceIn(20.0, 20_000.0) / 20.0) / Math.log(1000.0)).toFloat().coerceIn(0f, 1f))
+    }
+    var gain by remember(filter.gainDb) { mutableFloatStateOf(filter.gainDb.toFloat().coerceIn(-15f, 15f)) }
+    var qProgress by remember(filter.q) {
+        mutableFloatStateOf((Math.log(filter.q.coerceIn(0.1, 16.0) / 0.1) / Math.log(160.0)).toFloat().coerceIn(0f, 1f))
+    }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(R.string.equalizer_frequency_readout, String.format(Locale.ROOT, "%.0f", 20.0 * Math.pow(1000.0, frequencyProgress.toDouble()))), style = MaterialTheme.typography.labelMedium)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(value = frequencyProgress, onValueChange = { frequencyProgress = it; onUpdate(filter.copy(frequencyHz = 20.0 * Math.pow(1000.0, it.toDouble()))) }, valueRange = 0f..1f, enabled = enabled)
+}
+        Text(stringResource(R.string.equalizer_gain_readout, String.format(Locale.ROOT, "%+.1f", gain)), style = MaterialTheme.typography.labelMedium)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(value = gain, onValueChange = { gain = it; onUpdate(filter.copy(gainDb = it.toDouble())) }, valueRange = -15f..15f, enabled = enabled && filter.type.hasGain)
+}
+        Text(stringResource(R.string.equalizer_q_readout, String.format(Locale.ROOT, "%.2f", 0.1 * Math.pow(160.0, qProgress.toDouble()))), style = MaterialTheme.typography.labelMedium)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+Slider(value = qProgress, onValueChange = { qProgress = it; onUpdate(filter.copy(q = 0.1 * Math.pow(160.0, it.toDouble()))) }, valueRange = 0f..1f, enabled = enabled)
+}
+    }
+    }
+}
+
+@Composable
+private fun NumericPeqField(
+    label: String,
+    value: Double,
+    enabled: Boolean,
+    clamp: (Double) -> Double,
+    modifier: Modifier = Modifier,
+    onCommit: (Double) -> Unit
+) {
+    var draft by remember(value) { mutableStateOf(String.format(Locale.ROOT, "%.3f", value)) }
+    LaunchedEffect(value) { draft = String.format(Locale.ROOT, "%.3f", value) }
+    fun commit() {
+        val parsed = draft.trim().replace(',', '.').toDoubleOrNull()
+        val safe = clamp(parsed ?: value)
+        draft = String.format(Locale.ROOT, "%.3f", safe)
+        onCommit(safe)
+    }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    OutlinedTextField(
+        value = draft,
+        onValueChange = { input -> if (input.length <= 16 && input.matches(Regex("[-+]?\\d*\\.?\\d*"))) draft = input },
+        label = { Text(label, maxLines = 1) },
+        singleLine = true,
+        enabled = enabled,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { commit() }),
+        modifier = modifier.onFocusChanged { state -> if (!state.isFocused) commit() }
+    )
+    }
+}
+
+@Composable
+private fun PeqFilterTypePicker(
+    selected: chromahub.rhythm.app.infrastructure.audio.peq.PeqFilterType,
+    enabled: Boolean,
+    onSelected: (chromahub.rhythm.app.infrastructure.audio.peq.PeqFilterType) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(enabled = enabled, onClick = { expanded = true }) {
+            Text(selected.name.replace('_', ' '))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            chromahub.rhythm.app.infrastructure.audio.peq.PeqFilterType.entries.forEach { type ->
+                DropdownMenuItem(
+                    text = { Text(type.name.replace('_', ' ')) },
+                    onClick = { expanded = false; onSelected(type) }
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ExpressiveEffectCard(
     title: String,
@@ -1589,7 +1999,8 @@ private fun ExpressiveEffectCard(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(110.dp)
             ) {
-                ArcProgressSlider(
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+ArcProgressSlider(
                     value = value,
                     onValueChange = onValueChange,
                     modifier = Modifier.fillMaxSize(),
@@ -1600,6 +2011,7 @@ private fun ExpressiveEffectCard(
                     thumbColor = if (isEnabled) activeColor else MaterialTheme.colorScheme.outline,
                     waveAmplitude = 2.dp
                 )
+}
 
                 val percentage = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start) * 100).toInt()
                 Text(

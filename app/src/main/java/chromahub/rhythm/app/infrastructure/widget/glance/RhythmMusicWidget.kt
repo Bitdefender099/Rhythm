@@ -845,6 +845,15 @@ class RhythmMusicWidget : GlanceAppWidget() {
                         cornerRadius = 26.dp
                     )
                 }
+                Spacer(GlanceModifier.height((6 * scale).dp))
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth().height((30 * scale).dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LikeActionButton(modifier = GlanceModifier.defaultWeight(), height = (30 * scale).dp)
+                    Spacer(GlanceModifier.width((8 * scale).dp))
+                    DislikeActionButton(modifier = GlanceModifier.defaultWeight(), height = (30 * scale).dp)
+                }
             }
         }
     }
@@ -950,7 +959,7 @@ class RhythmMusicWidget : GlanceAppWidget() {
         val useStacked = size.height > size.width * 1.1f
         // On the big layouts the favorite always sits below the controls as a
         // wide button (it moves out of the header entirely).
-        val showWideFavorite = data.showFavoriteButton
+        val showWideFavorite = true
         // Vertical room the wide favorite needs under the controls: the button
         // itself is fixed 44dp plus the scaled gap before it.
         val favRoom = if (showWideFavorite) (10 * scale).dp + 44.dp else 0.dp
@@ -1083,10 +1092,14 @@ class RhythmMusicWidget : GlanceAppWidget() {
 
                 if (showWideFavorite) {
                     Spacer(GlanceModifier.height((10 * scale).dp))
-                    FavoriteWideButton(
-                        isFavorite = data.isFavorite,
-                        cardCornerRadius = data.cornerRadius
-                    )
+                    Row(
+                        modifier = GlanceModifier.fillMaxWidth().height(44.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LikeActionButton(modifier = GlanceModifier.defaultWeight(), height = 44.dp)
+                        Spacer(GlanceModifier.width((8 * scale).dp))
+                        DislikeActionButton(modifier = GlanceModifier.defaultWeight(), height = 44.dp)
+                    }
                 }
 
                 if (size.height >= 260.dp && data.upNextQueue.isNotEmpty()) {
@@ -1263,6 +1276,40 @@ class RhythmMusicWidget : GlanceAppWidget() {
         }
     }
     
+    @Composable
+    private fun LikeActionButton(modifier: GlanceModifier = GlanceModifier, height: Dp) {
+        Box(
+            modifier = modifier
+                .height(height)
+                .cornerRadius(18.dp)
+                .background(ColorProvider(Color(0x2422C55E)))
+                .clickable(actionRunCallback<ToggleFavoriteAction>()),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "👍  Like",
+                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ColorProvider(Color(0xFF4ADE80)))
+            )
+        }
+    }
+
+    @Composable
+    private fun DislikeActionButton(modifier: GlanceModifier = GlanceModifier, height: Dp) {
+        Box(
+            modifier = modifier
+                .height(height)
+                .cornerRadius(18.dp)
+                .background(ColorProvider(Color(0x24EF4444)))
+                .clickable(actionRunCallback<DislikeAndSkipAction>()),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "👎  Dislike",
+                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ColorProvider(Color(0xFFF87171)))
+            )
+        }
+    }
+
     /**
      * Wide favorite button shown below the controls on the big widget layouts.
      * Uses a reddish translucent fill with a red heart so it reads as the

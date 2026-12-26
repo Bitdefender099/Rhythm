@@ -136,6 +136,7 @@ import chromahub.rhythm.app.shared.presentation.components.common.CollapsibleHea
 import chromahub.rhythm.app.ui.utils.LazyListStateSaver
 import chromahub.rhythm.app.ui.LocalMiniPlayerPadding
 import chromahub.rhythm.app.shared.data.model.AppSettings
+import chromahub.rhythm.app.shared.data.model.SeasonVisualizationMode
 import chromahub.rhythm.app.features.local.presentation.components.settings.LanguageSwitcherBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.dialogs.FdroidUpdateWarningDialog
 import android.content.Context
@@ -144,6 +145,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import chromahub.rhythm.app.ui.theme.RhythmTheme
 import chromahub.rhythm.app.util.HapticUtils
 import chromahub.rhythm.app.util.HapticType
@@ -179,6 +181,7 @@ object SettingsRoutes {
     const val MINIPLAYER_CUSTOMIZATION = "miniplayer_customization_settings"
     const val EXTERNAL_PLAYER_CUSTOMIZATION = "tuner_external_player_customization_settings"
     const val EQUALIZER = "equalizer_settings"
+    const val ASSISTANT = "assistant_smart_tuning_settings"
     const val VIPER = "viper_settings"
     const val SLEEP_TIMER = "sleep_timer_settings"
     const val CRASH_LOG_HISTORY = "crash_log_history_settings"
@@ -249,11 +252,13 @@ fun SettingsScreen(
     val rhythmGuardMode by appSettings.rhythmGuardMode.collectAsState()
     val showSettingsSuggestions by appSettings.showSettingsSuggestions.collectAsState()
     val showKeyboardOnSearchOpen by appSettings.showKeyboardOnSearchOpen.collectAsState()
+    val seasonVisualizationMode by appSettings.seasonVisualizationMode.collectAsState()
 
     var showDefaultScreenDialog by remember { mutableStateOf(false) }
     var showLanguageSwitcher by remember { mutableStateOf(false) }
     var showFdroidWarningDialog by remember { mutableStateOf(false) }
     var showDlnaDialog by remember { mutableStateOf(false) }
+    var showVisualizationDialog by remember { mutableStateOf(false) }
     
     // Search state
     var searchQuery by remember { mutableStateOf("") }
@@ -358,6 +363,19 @@ fun SettingsScreen(
                         toggleState = showSettingsSuggestions,
                         onToggleChange = { appSettings.setShowSettingsSuggestions(it) }
                     ))
+                    add(SettingItem(
+                        MaterialSymbolIcon("equalizer"),
+                        "Visualization",
+                        "Choose automatic or a fixed season for the player visualization.",
+                        palette = SettingsPalettes.Purple,
+                        onClick = { showVisualizationDialog = true },
+                        toggleState = seasonVisualizationMode != SeasonVisualizationMode.OFF,
+                        onToggleChange = { enabled ->
+                            appSettings.setSeasonVisualizationMode(
+                                if (enabled) SeasonVisualizationMode.AUTO else SeasonVisualizationMode.OFF
+                            )
+                        }
+                    ))
                 }
             ),
             // 4. Queue & Playback
@@ -376,6 +394,7 @@ fun SettingsScreen(
                 items = buildList {
                     // Equalizer is available in both LOCAL and STREAMING modes
                     add(SettingItem(RhythmIcons.Equalizer, context.getString(R.string.settings_equalizer_title), context.getString(R.string.settings_equalizer_desc), palette = SettingsPalettes.Coral, onClick = { onNavigateTo(SettingsRoutes.EQUALIZER) }))
+                    add(SettingItem(MaterialSymbolIcon("auto_awesome"), context.getString(R.string.assistant_title), context.getString(R.string.assistant_desc), palette = SettingsPalettes.Purple, onClick = { onNavigateTo(SettingsRoutes.ASSISTANT) }))
                     add(SettingItem(MaterialSymbolIcon("cast_connected"), "DLNA output", "Stream processed audio to a network player", palette = SettingsPalettes.Cyan, onClick = { showDlnaDialog = true }))
                     add(SettingItem(
                         icon = MaterialSymbolIcon("lyrics"),
@@ -650,6 +669,32 @@ fun SettingsScreen(
             DlnaDiagnosticsDialog(onDismiss = { showDlnaDialog = false })
         }
 
+        if (showVisualizationDialog) {
+            AlertDialog(
+                onDismissRequest = { showVisualizationDialog = false },
+                title = { Text(stringResource(R.string.season_visualization_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SeasonVisualizationMode.entries.forEach { mode ->
+                            Button(
+                                onClick = {
+                                    appSettings.setSeasonVisualizationMode(mode)
+                                    showVisualizationDialog = false
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = mode != seasonVisualizationMode
+                            ) {
+                                Text(mode.persianLabel)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { showVisualizationDialog = false }) { Text(stringResource(R.string.ui_close)) }
+                }
+            )
+        }
+
         if (showFdroidWarningDialog) {
             FdroidUpdateWarningDialog(
                 onDismiss = { showFdroidWarningDialog = false },
@@ -898,7 +943,7 @@ fun SettingsScreenWrapper(
                     }
                 }
             }
-        } else if (route == SettingsRoutes.EQUALIZER) {
+        } else if (route == SettingsRoutes.EQUALIZER || route == SettingsRoutes.ASSISTANT) {
             navController.navigate(Screen.Equalizer.route)
         } else if (route == SettingsRoutes.VIPER) {
             navController.navigate(Screen.TunerViper.route)
@@ -924,7 +969,7 @@ fun SettingsScreenWrapper(
                 SettingsScreen(
                     onBackClick = handleBack,
                     onNavigateTo = { route ->
-                        if (route == SettingsRoutes.RHYTHM_STATS || route == SettingsRoutes.EQUALIZER || route == SettingsRoutes.VIPER || route == SettingsRoutes.SLEEP_TIMER) {
+                        if (route == SettingsRoutes.RHYTHM_STATS || route == SettingsRoutes.EQUALIZER || route == SettingsRoutes.ASSISTANT || route == SettingsRoutes.VIPER || route == SettingsRoutes.SLEEP_TIMER) {
                             onNavigateToSubsetting(route)
                         } else {
                             routeStack = listOf(route)

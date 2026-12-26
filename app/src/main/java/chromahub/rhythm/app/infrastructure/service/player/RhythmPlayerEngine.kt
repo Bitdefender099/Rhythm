@@ -37,6 +37,9 @@ import chromahub.rhythm.app.infrastructure.audio.RhythmSpatializationProcessor
 import chromahub.rhythm.app.infrastructure.audio.RhythmMonoAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.StreamHealthTracker
 import chromahub.rhythm.app.infrastructure.audio.dsp.AudioPipelineTelemetry
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmTapAudioProcessor
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaBoundedPcmCapture
 import chromahub.rhythm.app.infrastructure.audio.dsp.RhythmAudioSinkCoordinator
 import chromahub.rhythm.app.infrastructure.audio.dsp.SampleRateCapAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.dsp.SurroundDownmixAudioProcessor
@@ -53,6 +56,7 @@ import chromahub.rhythm.app.infrastructure.service.player.replaygain.ReplayGainC
 import chromahub.rhythm.app.infrastructure.service.player.replaygain.ReplayGainUtil
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
@@ -138,6 +142,8 @@ class RhythmPlayerEngine(
     private var playerBDeckEq: DeckEqAudioProcessor? = null
     private var playerAHapticsTap: MusicHapticsTapProcessor? = null
     private var playerBHapticsTap: MusicHapticsTapProcessor? = null
+    private var playerADlnaTap: DlnaPcmTapAudioProcessor? = null
+    private var playerBDlnaTap: DlnaPcmTapAudioProcessor? = null
     private lateinit var playerAReplayGain: ReplayGainAudioProcessor
     private lateinit var playerBReplayGain: ReplayGainAudioProcessor
     private var activeReplayGainProcessor: ReplayGainAudioProcessor? = null
@@ -241,6 +247,20 @@ class RhythmPlayerEngine(
 
     // Listener attached to the active master player (playerA) for audio focus management
     private val masterPlayerListener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (DlnaPcmStreamServer.isActive && mediaItem != null) {
+                DlnaBoundedPcmCapture.beginTrack()
+            } else {
+                DlnaBoundedPcmCapture.cancelTrack()
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) {
+                DlnaBoundedPcmCapture.completeTrack()
+            }
+        }
+
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             _playWhenReadyFlow.value = playWhenReady
             if (::playerA.isInitialized) {
@@ -408,8 +428,8 @@ class RhythmPlayerEngine(
         applyReplayGainSettingsOnProcessor(aReplayGain, appSettings.replayGain.value)
         applyReplayGainSettingsOnProcessor(bReplayGain, appSettings.replayGain.value)
 
-        playerA = buildPlayer(handleAudioFocus = false, bassProcessor = aBass, spatialProcessor = aSpatial, monoProcessor = aMono, replayGainProcessor = aReplayGain, viperProcessor = aViper, parametricEqProcessor = aPeq, downmixProcessor = aDownmix, sampleRateCapProcessor = aRateCap, deckEqProcessor = aDeckEq, hapticsTapProcessor = aHapticsTap)
-        playerB = buildPlayer(handleAudioFocus = false, bassProcessor = bBass, spatialProcessor = bSpatial, monoProcessor = bMono, replayGainProcessor = bReplayGain, viperProcessor = bViper, parametricEqProcessor = bPeq, downmixProcessor = bDownmix, sampleRateCapProcessor = bRateCap, deckEqProcessor = bDeckEq, hapticsTapProcessor = bHapticsTap)
+        playerA = buildPlayer(handleAudioFocus = false, bassProcessor = aBass, spatialProcessor = aSpatial, monoProcessor = aMono, replayGainProcessor = aReplayGain, viperProcessor = aViper, parametricEqProcessor = aPeq, downmixProcessor = aDownmix, sampleRateCapProcessor = aRateCap, deckEqProcessor = aDeckEq, hapticsTapProcessor = aHapticsTap, captureBoundedWav = true, onDlnaTapCreated = { playerADlnaTap = it })
+        playerB = buildPlayer(handleAudioFocus = false, bassProcessor = bBass, spatialProcessor = bSpatial, monoProcessor = bMono, replayGainProcessor = bReplayGain, viperProcessor = bViper, parametricEqProcessor = bPeq, downmixProcessor = bDownmix, sampleRateCapProcessor = bRateCap, deckEqProcessor = bDeckEq, hapticsTapProcessor = bHapticsTap, captureBoundedWav = false, onDlnaTapCreated = { playerBDlnaTap = it })
 
         val initVolume = if (appSettings.useSystemVolume.value) 1.0f else appSettings.appVolume.value
         userVolume = initVolume
@@ -529,7 +549,9 @@ class RhythmPlayerEngine(
         downmixProcessor: SurroundDownmixAudioProcessor? = null,
         sampleRateCapProcessor: SampleRateCapAudioProcessor? = null,
         deckEqProcessor: DeckEqAudioProcessor? = null,
-        hapticsTapProcessor: MusicHapticsTapProcessor? = null
+        hapticsTapProcessor: MusicHapticsTapProcessor? = null,
+        captureBoundedWav: Boolean = false,
+        onDlnaTapCreated: (DlnaPcmTapAudioProcessor) -> Unit = {}
     ): ExoPlayer {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 30_000, 1_500, 2_500)
@@ -580,6 +602,8 @@ class RhythmPlayerEngine(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): androidx.media3.exoplayer.audio.AudioSink? {
+                val dlnaPcmTapProcessor = DlnaPcmTapAudioProcessor(captureBoundedWav)
+                onDlnaTapCreated(dlnaPcmTapProcessor)
                 val processors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
                 if (downmixProcessor != null) {
                     processors.add(downmixProcessor)
@@ -622,7 +646,7 @@ class RhythmPlayerEngine(
                 val safeSilenceSkippingProcessor = SafeSilenceSkippingAudioProcessor(silenceSkippingDelegate)
                 val sonicAudioProcessor = SonicAudioProcessor()
                 val allProcessors: Array<androidx.media3.common.audio.AudioProcessor> =
-                    (listOf(safeSilenceSkippingProcessor) + processors + sonicAudioProcessor).toTypedArray()
+                    (listOf(safeSilenceSkippingProcessor) + processors + sonicAudioProcessor + dlnaPcmTapProcessor).toTypedArray()
                 val processorChain = object : androidx.media3.common.audio.AudioProcessorChain {
                     override fun getAudioProcessors(): Array<androidx.media3.common.audio.AudioProcessor> = allProcessors
 
@@ -1127,6 +1151,16 @@ class RhythmPlayerEngine(
         playerBDeckEq = outgoingDeckEq
         playerAHapticsTap = incomingHapticsTap
         playerBHapticsTap = outgoingHapticsTap
+        val outgoingDlnaTap = playerADlnaTap
+        playerADlnaTap = playerBDlnaTap
+        playerBDlnaTap = outgoingDlnaTap
+        playerADlnaTap?.setCaptureBoundedWav(true)
+        playerBDlnaTap?.setCaptureBoundedWav(false)
+        if (DlnaPcmStreamServer.isActive && playerA.currentMediaItem != null) {
+            DlnaBoundedPcmCapture.beginTrack()
+        } else {
+            DlnaBoundedPcmCapture.cancelTrack()
+        }
         activeReplayGainProcessor = incomingReplayGain
 
         // Sync ReplayGain formats for the incoming player
@@ -1328,6 +1362,38 @@ class RhythmPlayerEngine(
                 }
             }
         }
+    }
+
+
+    fun createCastProcessors(): List<AudioProcessor> {
+        val s = AppSettings.getInstance(appContext)
+        if (s.audioRoutingMode.value == "app") return emptyList()
+        val downmix = SurroundDownmixAudioProcessor().apply {
+            setEnabled(s.playbackPrefs.surroundDownmixEnabled.value)
+        }
+        val cap = SampleRateCapAudioProcessor().apply {
+            setMaxSampleRateHz(s.playbackPrefs.sampleRateCapHz.value)
+        }
+        val gain = ReplayGainAudioProcessor()
+        applyReplayGainSettingsOnProcessor(gain, s.replayGain.value)
+        playerA.audioFormat?.let { gain.setRootFormat(it) }
+        playerA.currentMediaItem?.mediaId
+            ?.let { ReplayGainCache.get(it) }?.let { gain.setTags(it) }
+        val sonic = SonicAudioProcessor().apply {
+            setSpeed(s.playbackSpeed.value.coerceIn(0.25f, 3f))
+            setPitch(s.playbackPitch.value.coerceIn(0.5f, 2f))
+        }
+        return listOfNotNull(
+            downmix, cap, gain,
+            parametricEqProcessor?.let { p -> RhythmParametricEqAudioProcessor().apply { setParent(p) } },
+            bassBoostProcessor?.let { p -> RhythmBassBoostProcessor().apply { setParent(p) } },
+            spatializationProcessor?.let { p -> RhythmSpatializationProcessor().apply { setParent(p) } },
+            monoProcessor?.let { p -> RhythmMonoAudioProcessor().apply { setParent(p) } },
+            viperProcessor?.let { p ->
+                chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply { setParent(p) }
+            },
+            sonic
+        )
     }
 
     fun getActiveReplayGainProcessor(): ReplayGainAudioProcessor? = activeReplayGainProcessor

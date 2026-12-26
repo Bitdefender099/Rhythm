@@ -10,6 +10,8 @@ import android.content.SharedPreferences
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import androidx.core.content.edit
+import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparator
+import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparatorState
 import chromahub.rhythm.app.util.AudioDeviceManager
 import chromahub.rhythm.app.util.GsonUtils
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +31,8 @@ class ViperSettingsRepository private constructor(context: Context) {
     companion object {
         private const val PREFS_NAME = "rhythm_viper_audio_settings"
         private const val KEY_GLOBAL_MASTER_ENABLE = "viper_master_enabled"
+        private const val KEY_DSP_AB_BYPASSED = "dsp_ab_bypassed"
+        private const val KEY_DSP_AB_COMPENSATION_DB = "dsp_ab_compensation_db"
 
         @Volatile
         private var instance: ViperSettingsRepository? = null
@@ -45,6 +49,9 @@ class ViperSettingsRepository private constructor(context: Context) {
 
     private val _configFlow = MutableStateFlow(loadConfigFromPrefs())
     val configFlow: StateFlow<ViperMasterConfig> = _configFlow.asStateFlow()
+
+    private val _dspAbState = MutableStateFlow(loadDspAbState())
+    val dspAbState: StateFlow<DspAbComparatorState> = _dspAbState.asStateFlow()
 
     init {
         // Monitor audio device changes to auto-switch profile if enabled
@@ -88,6 +95,23 @@ class ViperSettingsRepository private constructor(context: Context) {
     fun setMasterEnabled(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_GLOBAL_MASTER_ENABLE, enabled) }
         updateConfig { it.copy(masterEnabled = enabled) }
+    }
+
+    @Synchronized
+    fun updateDspAbState(updater: (DspAbComparatorState) -> DspAbComparatorState) {
+        val requested = updater(_dspAbState.value)
+        val state = requested.copy(
+            compensationDb = DspAbComparator.clampCompensationDb(requested.compensationDb)
+        )
+        _dspAbState.value = state
+        prefs.edit {
+            putBoolean(KEY_DSP_AB_BYPASSED, state.bypassed)
+            putFloat(KEY_DSP_AB_COMPENSATION_DB, state.compensationDb)
+        }
+    }
+
+    fun resetDspAbState() {
+        updateDspAbState { DspAbComparatorState() }
     }
 
     fun setUiMode(mode: ViperUiMode) {
@@ -182,6 +206,10 @@ class ViperSettingsRepository private constructor(context: Context) {
         val sanitizedFeq = feq.copy(bands = sanitizedBands)
         return c.copy(
             masterGate = if (c.masterGate != null) c.masterGate else default.masterGate,
+            dcRemover = if (c.dcRemover != null) c.dcRemover else default.dcRemover,
+            noiseGate = if (c.noiseGate != null) c.noiseGate else default.noiseGate,
+            expander = if (c.expander != null) c.expander else default.expander,
+            tiltEq = if (c.tiltEq != null) c.tiltEq else default.tiltEq,
             playbackGain = if (c.playbackGain != null) c.playbackGain else default.playbackGain,
             fetCompressor = if (c.fetCompressor != null) c.fetCompressor else default.fetCompressor,
             fireEqualizer = sanitizedFeq,
@@ -363,6 +391,13 @@ class ViperSettingsRepository private constructor(context: Context) {
             )
         )
     }
+
+    private fun loadDspAbState(): DspAbComparatorState = DspAbComparatorState(
+        bypassed = prefs.getBoolean(KEY_DSP_AB_BYPASSED, false),
+        compensationDb = DspAbComparator.clampCompensationDb(
+            prefs.getFloat(KEY_DSP_AB_COMPENSATION_DB, 0.0f)
+        )
+    )
 
     private fun saveConfigToPrefs(c: ViperMasterConfig) {
         prefs.edit {
