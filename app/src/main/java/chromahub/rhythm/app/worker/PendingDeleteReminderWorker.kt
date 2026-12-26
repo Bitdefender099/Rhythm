@@ -18,6 +18,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import chromahub.rhythm.app.R
 import chromahub.rhythm.app.activities.MainActivity
 import chromahub.rhythm.app.shared.data.repository.DislikeDeleteRepository
 
@@ -29,13 +30,18 @@ class PendingDeleteReminderWorker(
     override suspend fun doWork(): Result {
         val repository = DislikeDeleteRepository.getInstance(applicationContext)
         val pendingCount = repository.pendingDeleteQueue.value.size
-        val reminderDue = repository.shouldShowMonthlyReminder()
-        if (pendingCount == 0 || !reminderDue) return Result.success()
+        if (pendingCount == 0) return Result.success()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Pending delete reminders", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(
+                    CHANNEL_ID,
+                    applicationContext.getString(R.string.disliked_queue_notification_channel),
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = applicationContext.getString(R.string.disliked_queue_notification_channel_description)
+                }
             )
         }
 
@@ -44,6 +50,10 @@ class PendingDeleteReminderWorker(
         ) {
             return Result.success()
         }
+
+        val notifications = NotificationManagerCompat.from(applicationContext)
+        if (!notifications.areNotificationsEnabled()) return Result.success()
+        if (!repository.shouldShowMonthlyReminder()) return Result.success()
 
         val openQueue = Intent(applicationContext, MainActivity::class.java).apply {
             action = ACTION_OPEN_PENDING_DELETE_QUEUE
@@ -55,13 +65,10 @@ class PendingDeleteReminderWorker(
             openQueue,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notifications = NotificationManagerCompat.from(applicationContext)
-        if (!notifications.areNotificationsEnabled()) return Result.success()
-
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("Tracks waiting for deletion")
-            .setContentText("$pendingCount track(s) are in your pending-delete queue.")
+            .setContentTitle(applicationContext.getString(R.string.disliked_queue_notification_title))
+            .setContentText(applicationContext.getString(R.string.disliked_queue_notification_body, pendingCount))
             .setContentIntent(contentIntent)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)

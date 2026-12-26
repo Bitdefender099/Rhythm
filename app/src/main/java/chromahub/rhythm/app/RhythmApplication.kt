@@ -17,6 +17,11 @@ import android.os.StatFs
 import android.util.Log
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import chromahub.rhythm.app.worker.PendingDeleteReminderWorker
+import java.util.concurrent.TimeUnit
 import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
@@ -105,6 +110,11 @@ class RhythmApplication : Application(), ImageLoaderFactory {
         
         // Initialize AppSettings early (singleton, uses application context)
         val settings = AppSettings.getInstance(applicationContext)
+        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+            PendingDeleteReminderWorker.WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<PendingDeleteReminderWorker>(30, TimeUnit.DAYS).build()
+        )
         Log.d(TAG, "✓ AppSettings initialized")
 
         // Apply the user's theme preference to the system configuration so the

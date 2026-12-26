@@ -2131,7 +2131,7 @@ private fun MaterialPlayerActionBar(
         )
         // Music Assistant has a single canonical entry in the Home top bar.
         // Strip stale saved player-bar entries so old preferences cannot resurrect it.
-        configured.filterNot { it == "ASSISTANT" }
+        configured.filterNot { it == "ASSISTANT" || it == "FAVORITE" }
     }
 
     val deviceIcon = when {
@@ -2155,11 +2155,15 @@ private fun MaterialPlayerActionBar(
         uiState.showMaterialControlsOrderSheet = true
     }
 
-    RhythmGroupedButton(
-        size = RhythmButtonSize.Small,
-        isFillMaxWidth = true,
-        modifier = modifier
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        RhythmGroupedButton(
+            size = RhythmButtonSize.Small,
+            isFillMaxWidth = true,
+            modifier = Modifier.fillMaxWidth()
+        ) {
         orderedTopActions.forEachIndexed { index, actionId ->
             val isFirst = index == 0
             val isLast = index == orderedTopActions.lastIndex
@@ -2297,6 +2301,50 @@ private fun MaterialPlayerActionBar(
                     }
                 }
             }
+        }
+        }
+
+        RhythmGroupedButton(
+            size = RhythmButtonSize.Small,
+            isFillMaxWidth = true,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            RhythmDetailActionButton(
+                onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onToggleFavorite() },
+                onLongClick = openControlsOrderEditor,
+                weight = 1f,
+                height = 46.dp,
+                enabled = song != null,
+                isFirst = true,
+                isLast = false,
+                type = RhythmButtonType.Tonal,
+                icon = MaterialSymbolIcon("thumb_up", filled = isFavorite),
+                iconSize = barExpandedIconSize,
+                text = stringResource(R.string.action_like),
+                textStyle = barTextStyle,
+                contentDescription = stringResource(R.string.action_like),
+                containerColor = if (isFavorite) activeBarContainer else barContainer,
+                contentColor = if (isFavorite) activeBarContent else barContentColor,
+                contentPadding = PaddingValues(horizontal = 10.dp)
+            )
+            RhythmDetailActionButton(
+                onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onDislikeClick() },
+                onLongClick = openControlsOrderEditor,
+                weight = 1f,
+                height = 46.dp,
+                enabled = song != null,
+                isFirst = false,
+                isLast = true,
+                type = RhythmButtonType.Tonal,
+                icon = MaterialSymbolIcon(if (isQueuedForDelete) "delete_forever" else "thumb_down", filled = isDisliked || isQueuedForDelete),
+                iconSize = barExpandedIconSize,
+                text = stringResource(R.string.action_dislike),
+                textStyle = barTextStyle,
+                contentDescription = stringResource(R.string.action_dislike),
+                containerColor = if (isDisliked || isQueuedForDelete) activeBarContainer else barContainer,
+                contentColor = if (isDisliked || isQueuedForDelete) activeBarContent else barContentColor,
+                contentPadding = PaddingValues(horizontal = 10.dp)
+            )
         }
     }
 }

@@ -41,9 +41,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import chromahub.rhythm.app.R
 import chromahub.rhythm.app.features.local.presentation.viewmodel.MusicViewModel
-import chromahub.rhythm.app.shared.data.repository.DeleteReminderPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,7 +59,6 @@ fun DislikeDeleteQueueScreen(
     val scope = rememberCoroutineScope()
     val dislikedTracks by musicViewModel.dislikedTracks.collectAsState()
     val pendingTracks by musicViewModel.pendingDeleteQueue.collectAsState()
-    val reminder by musicViewModel.deleteReminderPreference.collectAsState()
     val pendingResultIds = remember { mutableStateListOf<String>() }
     val selectedIds = remember { mutableStateListOf<String>() }
     val selectedTracks = pendingTracks.filter { it.mediaId in selectedIds }
@@ -100,7 +100,7 @@ fun DislikeDeleteQueueScreen(
                 }
                 withContext(Dispatchers.Main) {
                     musicViewModel.markPendingDeleteCompleted(confirmedDeleted)
-                    feedback = "Deleted ${confirmedDeleted.size} queued track(s). ${stillPresent + inaccessibleResultCount} item(s) remain queued because they are still present or inaccessible."
+                    feedback = context.getString(R.string.disliked_queue_feedback_deleted, confirmedDeleted.size, stillPresent + inaccessibleResultCount)
                     pendingResultIds.clear()
                     inaccessibleResultCount = 0
                     deleting = false
@@ -108,7 +108,7 @@ fun DislikeDeleteQueueScreen(
             }
         } else {
             deleting = false
-            feedback = "Deletion cancelled. The remaining queue was preserved."
+            feedback = context.getString(R.string.disliked_queue_feedback_cancelled)
             pendingResultIds.clear()
         }
     }
@@ -116,7 +116,7 @@ fun DislikeDeleteQueueScreen(
     fun requestDeleteAll() {
         if (deleting || selectedTracks.isEmpty()) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            feedback = "Bulk MediaStore deletion requires Android 11 or newer."
+            feedback = context.getString(R.string.disliked_queue_feedback_android_11)
             return
         }
         deleting = true
@@ -160,9 +160,9 @@ fun DislikeDeleteQueueScreen(
                 withContext(Dispatchers.Main) {
                     deleting = false
                     feedback = buildString {
-                        append("No existing queued files could be deleted.")
-                        if (missingIds.isNotEmpty()) append(" Removed ${missingIds.size} missing item(s).")
-                        if (inaccessible > 0) append(" ${inaccessible} item(s) could not be checked and remain queued.")
+                        append(context.getString(R.string.disliked_queue_feedback_none_deleted))
+                        if (missingIds.isNotEmpty()) append(" " + context.getString(R.string.disliked_queue_feedback_missing_removed, missingIds.size))
+                        if (inaccessible > 0) append(" " + context.getString(R.string.disliked_queue_feedback_inaccessible, inaccessible))
                     }
                 }
                 return@launch
@@ -174,7 +174,7 @@ fun DislikeDeleteQueueScreen(
             if (!releaseSucceeded) {
                 withContext(Dispatchers.Main) {
                     deleting = false
-                    feedback = "Playback did not release the active file. The queue was preserved; retry after playback stops."
+                    feedback = context.getString(R.string.disliked_queue_feedback_playback_active)
                 }
                 return@launch
             }
@@ -190,7 +190,7 @@ fun DislikeDeleteQueueScreen(
                     deleting = false
                     pendingResultIds.clear()
                     inaccessibleResultCount = 0
-                    feedback = "Android could not start the delete request. Queued items were preserved: ${error.message ?: "unknown error"}"
+                    feedback = context.getString(R.string.disliked_queue_feedback_delete_request_failed, error.message ?: context.getString(R.string.unknown_error))
                 }
             }
         }
@@ -199,9 +199,9 @@ fun DislikeDeleteQueueScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Disliked & pending delete") },
+                title = { Text(stringResource(R.string.disliked_queue_title)) },
                 navigationIcon = {
-                    TextButton(onClick = onBack) { Text("Back") }
+                    TextButton(onClick = onBack) { Text(stringResource(R.string.action_back)) }
                 }
             )
         }
@@ -211,11 +211,11 @@ fun DislikeDeleteQueueScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                "Pending delete: ${pendingTracks.size}   •   Disliked: ${dislikedTracks.size}",
+                stringResource(R.string.disliked_queue_counts, pendingTracks.size, dislikedTracks.size),
                 style = MaterialTheme.typography.titleMedium
             )
             Text(
-                "A quiet reminder appears about once a month while this queue is non-empty.",
+                stringResource(R.string.disliked_queue_monthly_reminder),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -232,24 +232,24 @@ fun DislikeDeleteQueueScreen(
                         }
                     },
                     enabled = pendingTracks.isNotEmpty() && !deleting
-                ) { Text(if (selectedIds.size == pendingTracks.size) "Deselect all" else "Select all") }
+                ) { Text(stringResource(if (selectedIds.size == pendingTracks.size) R.string.disliked_queue_deselect_all else R.string.disliked_queue_select_all)) }
                 Button(
                     onClick = ::requestDeleteAll,
                     enabled = selectedTracks.isNotEmpty() && !deleting,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(if (deleting) "Preparing…" else "Delete selected (${selectedTracks.size})")
+                    Text(if (deleting) stringResource(R.string.disliked_queue_preparing) else stringResource(R.string.disliked_queue_delete_selected, selectedTracks.size))
                 }
             }
             feedback?.let { Text(it, color = MaterialTheme.colorScheme.secondary) }
             HorizontalDivider()
-            Text("Pending Delete Queue", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.disliked_queue_pending_title), style = MaterialTheme.typography.titleMedium)
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (pendingTracks.isEmpty()) {
-                    item { Text("No tracks are queued for deletion.", style = MaterialTheme.typography.bodyMedium) }
+                    item { Text(stringResource(R.string.disliked_queue_no_pending), style = MaterialTheme.typography.bodyMedium) }
                 } else {
                     items(pendingTracks, key = { it.mediaId }) { track ->
                         ListItem(
@@ -272,28 +272,28 @@ fun DislikeDeleteQueueScreen(
                                     TextButton(onClick = {
                                         selectedIds.remove(track.mediaId)
                                         musicViewModel.removeFromPendingDeleteQueue(track.mediaId)
-                                    }) { Text("Remove") }
+                                    }) { Text(stringResource(R.string.action_remove)) }
                                     TextButton(onClick = {
                                         selectedIds.remove(track.mediaId)
                                         musicViewModel.restoreDislikedSong(track.mediaId)
-                                    }) { Text("Restore") }
+                                    }) { Text(stringResource(R.string.action_restore)) }
                                 }
                             }
                         )
                     }
                 }
                 item { HorizontalDivider() }
-                item { Text("Disliked only", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+                item { Text(stringResource(R.string.disliked_queue_disliked_only), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
                 val dislikedOnly = dislikedTracks.filterNot { it.queuedForDelete }
                 if (dislikedOnly.isEmpty()) {
-                    item { Text("No disliked-only tracks.", style = MaterialTheme.typography.bodyMedium) }
+                    item { Text(stringResource(R.string.disliked_queue_no_disliked_only), style = MaterialTheme.typography.bodyMedium) }
                 } else {
                     items(dislikedOnly, key = { it.mediaId }) { track ->
                         ListItem(
                             headlineContent = { Text(track.title, maxLines = 1) },
                             supportingContent = { Text("${track.artist} • ${track.album}", maxLines = 1) },
                             trailingContent = {
-                                TextButton(onClick = { musicViewModel.restoreDislikedSong(track.mediaId) }) { Text("Restore") }
+                                TextButton(onClick = { musicViewModel.restoreDislikedSong(track.mediaId) }) { Text(stringResource(R.string.action_restore)) }
                             }
                         )
                     }

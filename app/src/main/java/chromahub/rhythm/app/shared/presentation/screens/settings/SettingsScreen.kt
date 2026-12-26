@@ -185,6 +185,7 @@ object SettingsRoutes {
     const val SLEEP_TIMER = "sleep_timer_settings"
     const val CRASH_LOG_HISTORY = "crash_log_history_settings"
     const val QUEUE = "queue_settings"
+    const val DISLIKED_QUEUE = "disliked_queue_settings"
     const val PLAYBACK = "playback_settings"
     const val LYRICS = "lyrics_settings"
     const val WIDGET = "widget_settings"
@@ -382,6 +383,7 @@ fun SettingsScreen(
                 title = context.getString(R.string.settings_section_queue_playback),
                 items = buildList {
                     add(SettingItem(RhythmIcons.Queue, context.getString(R.string.settings_queue), context.getString(R.string.settings_queue_desc), palette = SettingsPalettes.SkyBlue, onClick = { onNavigateTo(SettingsRoutes.QUEUE) }))
+                    add(SettingItem(MaterialSymbolIcon("thumb_down"), context.getString(R.string.disliked_queue_title), context.getString(R.string.disliked_queue_description), palette = SettingsPalettes.Rose, onClick = { onNavigateTo(SettingsRoutes.DISLIKED_QUEUE) }))
                     add(SettingItem(RhythmIcons.Play, context.getString(R.string.settings_playback), context.getString(R.string.settings_playback_desc), palette = SettingsPalettes.Emerald, onClick = { onNavigateTo(SettingsRoutes.PLAYBACK) }))
                     // Sleep Timer is available in both LOCAL and STREAMING modes
                     add(SettingItem(RhythmIcons.AccessTime, context.getString(R.string.sleep_timer), context.getString(R.string.sleep_timer_set_control), palette = SettingsPalettes.Orange, onClick = { onNavigateTo(SettingsRoutes.SLEEP_TIMER) }))
@@ -947,6 +949,8 @@ fun SettingsScreenWrapper(
             navController.navigate(Screen.TunerViper.route)
         } else if (route == SettingsRoutes.SLEEP_TIMER) {
             showSleepTimerBottomSheet = true
+        } else if (route == SettingsRoutes.DISLIKED_QUEUE) {
+            navController.navigate(Screen.DislikeQueue.route) { launchSingleTop = true }
         } else {
             if (routeStack.lastOrNull() != route) {
                 routeStack = routeStack + route
@@ -967,7 +971,7 @@ fun SettingsScreenWrapper(
                 SettingsScreen(
                     onBackClick = handleBack,
                     onNavigateTo = { route ->
-                        if (route == SettingsRoutes.RHYTHM_STATS || route == SettingsRoutes.EQUALIZER || route == SettingsRoutes.VIPER || route == SettingsRoutes.SLEEP_TIMER) {
+                        if (route == SettingsRoutes.RHYTHM_STATS || route == SettingsRoutes.EQUALIZER || route == SettingsRoutes.VIPER || route == SettingsRoutes.SLEEP_TIMER || route == SettingsRoutes.DISLIKED_QUEUE) {
                             onNavigateToSubsetting(route)
                         } else {
                             routeStack = listOf(route)
