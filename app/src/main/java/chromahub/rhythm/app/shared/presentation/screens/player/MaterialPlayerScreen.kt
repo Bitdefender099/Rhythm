@@ -2208,7 +2208,6 @@ private fun MaterialPlayerActionBar(
                         else -> false
                     }
                     val actionIcon = when (actionId) {
-                        "ASSISTANT" -> MaterialSymbolIcon("auto_awesome", filled = true)
                         "DEVICE" -> deviceIcon
                         "QUEUE" -> RhythmIcons.Queue
                         "FAVORITE" -> MaterialSymbolIcon("thumb_up", filled = isFavorite)
@@ -2220,7 +2219,6 @@ private fun MaterialPlayerActionBar(
                         else -> descriptor.icon
                     }
                     val itemLabel = when (actionId) {
-                        "ASSISTANT" -> stringResource(R.string.assistant_action)
                         "DEVICE" -> deviceValue
                         "QUEUE" -> queueValue
                         "FAVORITE" -> stringResource(R.string.action_like)
@@ -2243,7 +2241,6 @@ private fun MaterialPlayerActionBar(
                             }
                             HapticUtils.performHapticFeedback(context, haptic, feedback)
                             when (actionId) {
-                                "ASSISTANT" -> navController.navigate(Screen.MusicAssistant.route)
                                 "DEVICE" -> uiState.showDeviceOutputSheet = true
                                 "QUEUE" -> if (song != null) uiState.showQueueSheet = true else onQueueClick()
                                 "FAVORITE" -> onToggleFavorite()
