@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import chromahub.rhythm.app.R
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaDiagnosticLog
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaOutputRepository
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaConnectionState
