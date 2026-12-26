@@ -373,6 +373,9 @@ fun EqualizerScreen(
 
     // Local mutable states for UI
     var isEqualizerEnabled by remember { mutableStateOf(equalizerEnabledState) }
+    // Own the PEQ accordion selection at screen scope so nested LazyColumn content
+    // recomposition cannot recreate it or let a filter snapshot effect dismiss it.
+    var expandedPeqFilterId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPreset by remember { mutableStateOf(equalizerPresetState) }
     var bandLevels by remember {
         mutableStateOf(
@@ -1111,12 +1114,6 @@ fun EqualizerScreen(
             var peqDraft by remember(parametricEqJson) {
                 mutableStateOf(activePeqSettings ?: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.flatParametric())
             }
-            var expandedPeqFilterId by rememberSaveable { mutableStateOf<String?>(null) }
-            LaunchedEffect(peqDraft.filters) {
-                expandedPeqFilterId = chromahub.rhythm.app.infrastructure.audio.peq.PeqAccordionSelection
-                    .retainExisting(expandedPeqFilterId, peqDraft.filters)
-            }
-
             fun publishGraphicEq(
                 gains: List<Float>,
                 preampDb: Float = displayedPreamp,
