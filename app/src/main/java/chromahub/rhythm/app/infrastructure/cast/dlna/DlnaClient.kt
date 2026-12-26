@@ -480,8 +480,8 @@ object DlnaClient {
 
 
     /** Capture Wi-Fi and interface state relevant to SSDP multicast without logging MAC addresses. */
-    private fun logNetworkSnapshot(context: Context) {
-        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+    private fun logNetworkSnapshot(context: Context?) {
+        val wifi = context?.applicationContext?.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         val wifiEnabled = runCatching { wifi?.isWifiEnabled }.getOrNull()
         val wifiInfo = runCatching { wifi?.connectionInfo }.getOrNull()
         DlnaDiagnosticLog.record("WIFI_INTERFACE enabled=$wifiEnabled ssid=${wifiInfo?.ssid ?: "unknown"} supplicant=${wifiInfo?.supplicantState ?: "unknown"} linkSpeedMbps=${wifiInfo?.linkSpeed ?: -1} frequencyMhz=${wifiInfo?.frequency ?: -1}")
