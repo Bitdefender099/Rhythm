@@ -33,13 +33,11 @@ import android.widget.Toast
 import android.content.Context
 import android.content.ContextWrapper
 import android.util.Log
-import android.content.res.Configuration
 import android.view.ContextThemeWrapper
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.mediarouter.app.MediaRouteButton
 import androidx.fragment.app.FragmentActivity
 import com.google.android.gms.cast.framework.CastButtonFactory
-import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.CoroutineScope
@@ -183,7 +181,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -324,19 +321,11 @@ fun HomeScreen(
     val coroutineScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    // Keep the Cast chooser consistent with Rhythm's English player UI even when
-    // the device's system locale is Persian or another language.
-    val castButtonContext = remember(context, configuration) {
+    // Keep the real FragmentActivity in the baseContext chain while inheriting
+    // the app-selected locale for the Cast device chooser.
+    val castButtonContext = remember(context) {
         context.findFragmentActivity()?.let { activity ->
-            val englishConfiguration = Configuration(configuration).apply {
-                setLocale(Locale.ENGLISH)
-            }
-            // Keep the real FragmentActivity in the baseContext chain. A context
-            // returned by createConfigurationContext() is not a valid Cast host.
-            ContextThemeWrapper(activity, R.style.Theme_Rhythm_MediaRouteButton).apply {
-                applyOverrideConfiguration(englishConfiguration)
-            }
+            ContextThemeWrapper(activity, R.style.Theme_Rhythm_MediaRouteButton)
         }
     }
     val isTablet = windowScreenWidthDp() >= 600

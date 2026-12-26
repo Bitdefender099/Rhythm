@@ -181,5 +181,4 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_close)) }
         }
     )
-    }
 }
