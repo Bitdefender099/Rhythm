@@ -136,6 +136,8 @@ import chromahub.rhythm.app.shared.presentation.components.common.CollapsibleHea
 import chromahub.rhythm.app.ui.utils.LazyListStateSaver
 import chromahub.rhythm.app.ui.LocalMiniPlayerPadding
 import chromahub.rhythm.app.shared.data.model.AppSettings
+import chromahub.rhythm.app.shared.data.model.SeasonVisualizationMode
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaOutputRepository
 import chromahub.rhythm.app.features.local.presentation.components.settings.LanguageSwitcherBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.dialogs.FdroidUpdateWarningDialog
 import android.content.Context
@@ -144,6 +146,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import chromahub.rhythm.app.ui.theme.RhythmTheme
 import chromahub.rhythm.app.util.HapticUtils
 import chromahub.rhythm.app.util.HapticType
@@ -151,6 +154,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import chromahub.rhythm.app.shared.presentation.components.player.SleepTimerBottomSheetNew
 import chromahub.rhythm.app.features.local.presentation.navigation.Screen
 import chromahub.rhythm.app.features.local.presentation.viewmodel.MusicViewModel
+import chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode
+import chromahub.rhythm.app.infrastructure.audio.viper.ViperSettingsRepository
 import chromahub.rhythm.app.shared.presentation.components.Material3SettingsGroup
 import chromahub.rhythm.app.shared.presentation.components.Material3SettingsItem
 import androidx.compose.ui.res.stringResource
@@ -183,6 +188,7 @@ object SettingsRoutes {
     const val SLEEP_TIMER = "sleep_timer_settings"
     const val CRASH_LOG_HISTORY = "crash_log_history_settings"
     const val QUEUE = "queue_settings"
+    const val DISLIKED_QUEUE = "disliked_queue_settings"
     const val PLAYBACK = "playback_settings"
     const val LYRICS = "lyrics_settings"
     const val WIDGET = "widget_settings"
@@ -238,6 +244,14 @@ fun SettingsScreen(
     val hapticFeedback = LocalHapticFeedback.current
     val context = LocalContext.current
     val appSettings = AppSettings.getInstance(context)
+    val musicViewModel: MusicViewModel = viewModel()
+    val equalizerEnabled by appSettings.equalizerEnabled.collectAsState()
+    val equalizerDspMode by appSettings.presetsPrefs.equalizerDspMode.collectAsState()
+    val selectedEqMode = EqualizerDspMode.fromStored(equalizerDspMode)
+    val parametricEqEnabled = equalizerEnabled && selectedEqMode == EqualizerDspMode.PARAMETRIC
+    val graphicEqEnabled = equalizerEnabled && selectedEqMode == EqualizerDspMode.GRAPHIC_64
+    val viperRepository = remember(context) { ViperSettingsRepository.getInstance(context) }
+    val viperConfig by viperRepository.configFlow.collectAsState()
     
     // Collect states for toggles
     val updatesEnabled by appSettings.updatesEnabled.collectAsState()
@@ -249,11 +263,21 @@ fun SettingsScreen(
     val rhythmGuardMode by appSettings.rhythmGuardMode.collectAsState()
     val showSettingsSuggestions by appSettings.showSettingsSuggestions.collectAsState()
     val showKeyboardOnSearchOpen by appSettings.showKeyboardOnSearchOpen.collectAsState()
+    val seasonVisualizationMode by appSettings.seasonVisualizationMode.collectAsState()
 
     var showDefaultScreenDialog by remember { mutableStateOf(false) }
     var showLanguageSwitcher by remember { mutableStateOf(false) }
     var showFdroidWarningDialog by remember { mutableStateOf(false) }
     var showDlnaDialog by remember { mutableStateOf(false) }
+    val settingsOutputRequest by DlnaOutputRepository.settingsOutputRequest.collectAsState()
+
+    LaunchedEffect(settingsOutputRequest) {
+        if (settingsOutputRequest > 0L) {
+            showDlnaDialog = true
+            DlnaOutputRepository.consumeSettingsOutputRequest(settingsOutputRequest)
+        }
+    }
+    var showVisualizationDialog by remember { mutableStateOf(false) }
     
     // Search state
     var searchQuery by remember { mutableStateOf("") }
@@ -358,6 +382,19 @@ fun SettingsScreen(
                         toggleState = showSettingsSuggestions,
                         onToggleChange = { appSettings.setShowSettingsSuggestions(it) }
                     ))
+                    add(SettingItem(
+                        MaterialSymbolIcon("equalizer"),
+                        stringResource(R.string.season_visualization_setting_title),
+                        stringResource(R.string.season_visualization_setting_description),
+                        palette = SettingsPalettes.Purple,
+                        onClick = { showVisualizationDialog = true },
+                        toggleState = seasonVisualizationMode != SeasonVisualizationMode.OFF,
+                        onToggleChange = { enabled ->
+                            appSettings.setSeasonVisualizationMode(
+                                if (enabled) SeasonVisualizationMode.AUTO else SeasonVisualizationMode.OFF
+                            )
+                        }
+                    ))
                 }
             ),
             // 4. Queue & Playback
@@ -365,18 +402,74 @@ fun SettingsScreen(
                 title = context.getString(R.string.settings_section_queue_playback),
                 items = buildList {
                     add(SettingItem(RhythmIcons.Queue, context.getString(R.string.settings_queue), context.getString(R.string.settings_queue_desc), palette = SettingsPalettes.SkyBlue, onClick = { onNavigateTo(SettingsRoutes.QUEUE) }))
+                    add(SettingItem(MaterialSymbolIcon("thumb_down"), context.getString(R.string.disliked_queue_title), context.getString(R.string.disliked_queue_description), palette = SettingsPalettes.Rose, onClick = { onNavigateTo(SettingsRoutes.DISLIKED_QUEUE) }))
                     add(SettingItem(RhythmIcons.Play, context.getString(R.string.settings_playback), context.getString(R.string.settings_playback_desc), palette = SettingsPalettes.Emerald, onClick = { onNavigateTo(SettingsRoutes.PLAYBACK) }))
                     // Sleep Timer is available in both LOCAL and STREAMING modes
                     add(SettingItem(RhythmIcons.AccessTime, context.getString(R.string.sleep_timer), context.getString(R.string.sleep_timer_set_control), palette = SettingsPalettes.Orange, onClick = { onNavigateTo(SettingsRoutes.SLEEP_TIMER) }))
                 }
             ),
+            // Dedicated software EQ sections: one persisted active mode guarantees mutual exclusion.
+            SettingGroup(
+                title = context.getString(R.string.settings_section_parametric_eq),
+                items = listOf(
+                    SettingItem(
+                        MaterialSymbolIcon("tune"),
+                        context.getString(R.string.settings_parametric_eq_title),
+                        context.getString(R.string.settings_parametric_eq_desc),
+                        palette = SettingsPalettes.Coral,
+                        onClick = if (parametricEqEnabled) ({ onNavigateTo(SettingsRoutes.EQUALIZER) }) else null,
+                        toggleState = parametricEqEnabled,
+                        onToggleChange = { enabled ->
+                            if (enabled) {
+                                musicViewModel.selectEqualizerDspMode(EqualizerDspMode.PARAMETRIC)
+                                musicViewModel.setEqualizerEnabled(true)
+                            } else if (parametricEqEnabled) {
+                                musicViewModel.setEqualizerEnabled(false)
+                            }
+                        }
+                    )
+                )
+            ),
+            SettingGroup(
+                title = context.getString(R.string.settings_section_graphic_eq),
+                items = listOf(
+                    SettingItem(
+                        MaterialSymbolIcon("graphic_eq"),
+                        context.getString(R.string.settings_graphic_eq_title),
+                        context.getString(R.string.settings_graphic_eq_desc),
+                        palette = SettingsPalettes.Coral,
+                        onClick = if (graphicEqEnabled) ({ onNavigateTo(SettingsRoutes.EQUALIZER) }) else null,
+                        toggleState = graphicEqEnabled,
+                        onToggleChange = { enabled ->
+                            if (enabled) {
+                                musicViewModel.selectEqualizerDspMode(EqualizerDspMode.GRAPHIC_64)
+                                musicViewModel.setEqualizerEnabled(true)
+                            } else if (graphicEqEnabled) {
+                                musicViewModel.setEqualizerEnabled(false)
+                            }
+                        }
+                    )
+                )
+            ),
+            SettingGroup(
+                title = context.getString(R.string.settings_section_dsp),
+                items = listOf(
+                    SettingItem(
+                        MaterialSymbolIcon("developer_board"),
+                        context.getString(R.string.settings_viper_title),
+                        context.getString(R.string.settings_viper_desc),
+                        palette = SettingsPalettes.Cyan,
+                        onClick = { onNavigateTo(SettingsRoutes.VIPER) },
+                        toggleState = viperConfig.masterEnabled,
+                        onToggleChange = { enabled -> viperRepository.setMasterEnabled(enabled) }
+                    )
+                )
+            ),
             // 5. Audio & Lyrics
             SettingGroup(
                 title = context.getString(R.string.settings_section_audio_lyrics),
                 items = buildList {
-                    // Equalizer is available in both LOCAL and STREAMING modes
-                    add(SettingItem(RhythmIcons.Equalizer, context.getString(R.string.settings_equalizer_title), context.getString(R.string.settings_equalizer_desc), palette = SettingsPalettes.Coral, onClick = { onNavigateTo(SettingsRoutes.EQUALIZER) }))
-                    add(SettingItem(MaterialSymbolIcon("cast_connected"), "DLNA output", "Stream processed audio to a network player", palette = SettingsPalettes.Cyan, onClick = { showDlnaDialog = true }))
+                    add(SettingItem(MaterialSymbolIcon("cast_connected"), stringResource(R.string.dlna_output_title), stringResource(R.string.dlna_output_description), palette = SettingsPalettes.Cyan, onClick = { DlnaOutputRepository.requestSettingsOutput() }))
                     add(SettingItem(
                         icon = MaterialSymbolIcon("lyrics"),
                         title = context.getString(R.string.settings_lyrics_source),
@@ -650,6 +743,32 @@ fun SettingsScreen(
             DlnaDiagnosticsDialog(onDismiss = { showDlnaDialog = false })
         }
 
+        if (showVisualizationDialog) {
+            AlertDialog(
+                onDismissRequest = { showVisualizationDialog = false },
+                title = { Text(stringResource(R.string.season_visualization_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SeasonVisualizationMode.entries.forEach { mode ->
+                            Button(
+                                onClick = {
+                                    appSettings.setSeasonVisualizationMode(mode)
+                                    showVisualizationDialog = false
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = mode != seasonVisualizationMode
+                            ) {
+                                Text(stringResource(mode.labelResId))
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { showVisualizationDialog = false }) { Text(stringResource(R.string.ui_close)) }
+                }
+            )
+        }
+
         if (showFdroidWarningDialog) {
             FdroidUpdateWarningDialog(
                 onDismiss = { showFdroidWarningDialog = false },
@@ -904,6 +1023,8 @@ fun SettingsScreenWrapper(
             navController.navigate(Screen.TunerViper.route)
         } else if (route == SettingsRoutes.SLEEP_TIMER) {
             showSleepTimerBottomSheet = true
+        } else if (route == SettingsRoutes.DISLIKED_QUEUE) {
+            navController.navigate(Screen.DislikeQueue.route) { launchSingleTop = true }
         } else {
             if (routeStack.lastOrNull() != route) {
                 routeStack = routeStack + route
@@ -924,7 +1045,7 @@ fun SettingsScreenWrapper(
                 SettingsScreen(
                     onBackClick = handleBack,
                     onNavigateTo = { route ->
-                        if (route == SettingsRoutes.RHYTHM_STATS || route == SettingsRoutes.EQUALIZER || route == SettingsRoutes.VIPER || route == SettingsRoutes.SLEEP_TIMER) {
+                        if (route == SettingsRoutes.RHYTHM_STATS || route == SettingsRoutes.EQUALIZER || route == SettingsRoutes.VIPER || route == SettingsRoutes.SLEEP_TIMER || route == SettingsRoutes.DISLIKED_QUEUE) {
                             onNavigateToSubsetting(route)
                         } else {
                             routeStack = listOf(route)

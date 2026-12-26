@@ -6,6 +6,7 @@
 package chromahub.rhythm.app.features.local.domain.library
 
 import chromahub.rhythm.app.shared.data.model.Song
+import chromahub.rhythm.app.util.PersianTextNormalizer
 
 /**
  * Pure, side-effect-free duplicate-track detector and audio-quality library analyzer.
@@ -29,7 +30,7 @@ object DuplicateFinder {
     private val whitespace = Regex("\\s+")
 
     private fun normalize(value: String): String =
-        value.trim().lowercase().replace(whitespace, " ")
+        PersianTextNormalizer.matchKey(value).replace(whitespace, " ")
 
     fun findDuplicates(
         songs: List<Song>,

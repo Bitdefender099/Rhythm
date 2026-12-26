@@ -64,6 +64,12 @@ class RhythmAudioSinkCoordinator(
         private val dlnaOutputEnabled = AtomicBoolean(false)
 
         fun setDlnaOutputEnabled(enabled: Boolean) {
+            // A late cleanup from an older HTTP client must not unmute local playback
+            // while a replacement GET still owns the active DLNA stream.
+            if (!enabled && DlnaPcmStreamServer.isClientStreaming) {
+                DlnaDiagnosticLog.record("Ignored stale DLNA unmute request; a newer HTTP GET is still active")
+                return
+            }
             val changed = dlnaOutputEnabled.getAndSet(enabled) != enabled
             activeSinks.forEach { it.applyNetworkMute(enabled) }
             if (changed) {
@@ -78,7 +84,6 @@ class RhythmAudioSinkCoordinator(
     @Volatile
     private var usingFallback: Boolean = false
 
-    @Volatile private var configuredFormat: Format? = null
     @Volatile private var requestedVolume: Float = 1f
     @Volatile private var networkMuted: Boolean = false
 
@@ -88,7 +93,7 @@ class RhythmAudioSinkCoordinator(
 
     init {
         activeSinks.add(this)
-        if (DlnaPcmStreamServer.isActive) applyNetworkMute(true)
+        if (dlnaOutputEnabled.get()) applyNetworkMute(true)
     }
 
     private fun applyNetworkMute(enabled: Boolean) {
@@ -104,7 +109,6 @@ class RhythmAudioSinkCoordinator(
     override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
         val inputFormat = audioSinkConfig.format
         replayGainProcessor?.setRootFormat(inputFormat)
-        configuredFormat = inputFormat
         usingFallback = false
         try {
             primarySink.configure(audioSinkConfig)
@@ -133,9 +137,6 @@ class RhythmAudioSinkCoordinator(
             bitPerfectMode = isBitPerfectActive()
         )
         telemetry = next
-        val outputFormat = inputFormat.buildUpon().setPcmEncoding(next.outputEncoding).build()
-        configuredFormat = outputFormat
-        DlnaPcmStreamServer.onSinkConfigured(outputFormat)
         Log.d(
             TAG,
             "Sink configured: inEnc=${inputFormat.pcmEncoding} outEnc=${next.outputEncoding} " +
@@ -176,21 +177,8 @@ class RhythmAudioSinkCoordinator(
 
     override fun handleDiscontinuity() = delegate().handleDiscontinuity()
 
-    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-        val sink = delegate()
-        val startPosition = buffer.position()
-        val handled = sink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
-        val endPosition = buffer.position()
-        val format = configuredFormat
-        // Tee only bytes accepted by the real AudioSink; never mutate or block local playback.
-        if (endPosition > startPosition && DlnaPcmStreamServer.isActive && format != null) {
-            val accepted = buffer.duplicate()
-            accepted.position(startPosition)
-            accepted.limit(endPosition)
-            DlnaPcmStreamServer.capture(accepted.slice(), format)
-        }
-        return handled
-    }
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean =
+        delegate().handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
 
     override fun playToEndOfStream() = delegate().playToEndOfStream()
 
@@ -277,10 +265,9 @@ class RhythmAudioSinkCoordinator(
 
     override fun setVolume(volume: Float) {
         requestedVolume = volume
-        val applied = if (DlnaPcmStreamServer.isActive) 0f else volume
+        val applied = if (networkMuted) 0f else volume
         primarySink.setVolume(applied)
         fallbackSink?.setVolume(applied)
-        networkMuted = DlnaPcmStreamServer.isActive
     }
 
     override fun flush() {

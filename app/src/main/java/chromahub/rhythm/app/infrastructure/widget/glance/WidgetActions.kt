@@ -167,6 +167,27 @@ class ToggleFavoriteAction : ActionCallback {
 }
 
 /**
+ * Dislike the current track, queue it for later deletion, and immediately advance.
+ */
+class DislikeAndSkipAction : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters
+    ) {
+        if (!hasActiveSongSnapshot(context)) {
+            openRhythm(context)
+            return
+        }
+
+        dispatchServiceAction(context, MediaPlaybackService.ACTION_DISLIKE_SKIP)
+        delay(150)
+        try { RhythmMusicWidget().updateAll(context) } catch (_: Exception) {}
+        try { RhythmLyricsWidget().updateAll(context) } catch (_: Exception) {}
+    }
+}
+
+/**
  * Toggle shuffle action callback for widget
  */
 class ToggleShuffleAction : ActionCallback {

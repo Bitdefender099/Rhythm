@@ -5,6 +5,8 @@
 
 package chromahub.rhythm.app.shared.presentation.screens.player
 
+import chromahub.rhythm.app.infrastructure.service.player.RhythmPlayerEngine
+
 import android.app.Activity
 import android.content.Context
 import android.database.ContentObserver
@@ -188,6 +190,7 @@ import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
 import chromahub.rhythm.app.shared.presentation.components.lyrics.LyricsEditorBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.lyrics.RhythmPlayerLyricsPanel
 import chromahub.rhythm.app.shared.presentation.components.player.CanvasArtworkPlayer
+import chromahub.rhythm.app.shared.presentation.components.player.SeasonParticleOverlay
 import chromahub.rhythm.app.shared.presentation.components.player.FullPlayerCompositionPolicy
 import chromahub.rhythm.app.shared.presentation.components.player.FullPlayerRuntimePolicy
 import chromahub.rhythm.app.shared.presentation.components.player.MaterialControlsOrderBottomSheet
@@ -302,6 +305,9 @@ fun MaterialPlayerScreen(
     onToggleShuffle: () -> Unit = {},
     onToggleRepeat: () -> Unit = {},
     onToggleFavorite: () -> Unit = {},
+    onDislikeClick: () -> Unit = {},
+    isDisliked: Boolean = false,
+    isQueuedForDelete: Boolean = false,
     onAddToPlaylist: () -> Unit = {},
     isShuffleEnabled: Boolean = false,
     repeatMode: Int = 0,
@@ -343,6 +349,7 @@ fun MaterialPlayerScreen(
     val artistSeparatorDelimiters by appSettings.artistSeparatorDelimiters.collectAsState()
     val materialAmbientBackdropEnabled by appSettings.materialAmbientBackdropEnabled.collectAsState()
     val playerAmbientBackdropIntensity by appSettings.playerAmbientBackdropIntensity.collectAsState()
+    val seasonVisualizationMode by appSettings.seasonVisualizationMode.collectAsState()
     val playerArtworkColorIgnoreTheme by appSettings.playerArtworkColorIgnoreTheme.collectAsState()
     val themeIntensity by appSettings.themeIntensity.collectAsState()
     val forcePlayerCompactMode by appSettings.forcePlayerCompactMode.collectAsState()
@@ -664,6 +671,9 @@ fun MaterialPlayerScreen(
         navController = navController,
         metrics = metrics,
         onToggleFavorite = onToggleFavorite,
+        onDislikeClick = onDislikeClick,
+        isDisliked = isDisliked,
+        isQueuedForDelete = isQueuedForDelete,
         onAddToPlaylist = onAddToPlaylist,
         onLyricsSeek = onLyricsSeek,
         actions = actions,
@@ -795,6 +805,14 @@ fun MaterialPlayerScreen(
                 Box(Modifier.fillMaxSize().background(playerBackgroundColor))
             }
 
+            SeasonParticleOverlay(
+                mode = seasonVisualizationMode,
+                isPlaying = isPlaying,
+                hasActiveTrack = song != null,
+                modifier = Modifier.fillMaxSize(),
+                amplitudeProvider = RhythmPlayerEngine.seasonAmplitudeFlow
+            )
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -825,6 +843,9 @@ fun MaterialPlayerScreen(
                         navController = navController,
                         onQueueClick = onQueueClick,
                         onToggleFavorite = onToggleFavorite,
+                        onDislikeClick = onDislikeClick,
+                        isDisliked = isDisliked,
+                        isQueuedForDelete = isQueuedForDelete,
                         onToggleShuffle = onToggleShuffle,
                         onToggleRepeat = onToggleRepeat,
                         onAddToPlaylist = onAddToPlaylist,
@@ -1526,6 +1547,9 @@ private fun MaterialPlayerControlAndToolSheets(
     navController: NavController,
     metrics: MaterialPlayerLayoutMetrics,
     onToggleFavorite: () -> Unit,
+    onDislikeClick: () -> Unit,
+    isDisliked: Boolean,
+    isQueuedForDelete: Boolean,
     onAddToPlaylist: () -> Unit,
     onLyricsSeek: ((Long) -> Unit)?,
     actions: MaterialPlayerActions,
@@ -2083,6 +2107,9 @@ private fun MaterialPlayerActionBar(
     navController: NavController,
     onQueueClick: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onDislikeClick: () -> Unit,
+    isDisliked: Boolean,
+    isQueuedForDelete: Boolean,
     onToggleShuffle: () -> Unit,
     onToggleRepeat: () -> Unit,
     onAddToPlaylist: () -> Unit,
@@ -2098,10 +2125,12 @@ private fun MaterialPlayerActionBar(
     val sleepTimerActive by musicViewModel.sleepTimerActive.collectAsState()
 
     val orderedTopActions = remember(materialTopActionOrder, materialHiddenTopActions) {
-        MaterialPlayerControlsPolicy.resolveBarActionIds(
+        val configured = MaterialPlayerControlsPolicy.resolveBarActionIds(
             order = materialTopActionOrder,
             hidden = materialHiddenTopActions
         )
+        // Strip the stale saved Favorite player-bar entry.
+        configured.filterNot { it == "FAVORITE" }
     }
 
     val deviceIcon = when {
@@ -2125,11 +2154,15 @@ private fun MaterialPlayerActionBar(
         uiState.showMaterialControlsOrderSheet = true
     }
 
-    RhythmGroupedButton(
-        size = RhythmButtonSize.Small,
-        isFillMaxWidth = true,
-        modifier = modifier
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        RhythmGroupedButton(
+            size = RhythmButtonSize.Small,
+            isFillMaxWidth = true,
+            modifier = Modifier.fillMaxWidth()
+        ) {
         orderedTopActions.forEachIndexed { index, actionId ->
             val isFirst = index == 0
             val isLast = index == orderedTopActions.lastIndex
@@ -2191,11 +2224,13 @@ private fun MaterialPlayerActionBar(
                     val itemLabel = when (actionId) {
                         "DEVICE" -> deviceValue
                         "QUEUE" -> queueValue
+                        "FAVORITE" -> stringResource(R.string.action_like)
                         else -> descriptor.title
                     }
                     val itemDescription = when (actionId) {
                         "DEVICE" -> stringResource(R.string.expressiveplayerscreen_device)
                         "QUEUE" -> stringResource(R.string.bottomsheet_queue)
+                        "FAVORITE" -> stringResource(R.string.action_like)
                         else -> descriptor.title
                     }
                     val itemContainer = if (isActive) activeBarContainer else barContainer
@@ -2228,7 +2263,7 @@ private fun MaterialPlayerActionBar(
                         weight = 1.25f,
                         height = 46.dp,
                         isFirst = isFirst,
-                        isLast = isLast,
+                        isLast = isLast && actionId != "FAVORITE",
                         type = RhythmButtonType.Tonal,
                         icon = actionIcon,
                         iconSize = barExpandedIconSize,
@@ -2242,8 +2277,73 @@ private fun MaterialPlayerActionBar(
                         contentColor = if (isActive) activeBarContent else barContentColor,
                         contentPadding = PaddingValues(horizontal = 10.dp)
                     )
+                    if (actionId == "FAVORITE") {
+                        RhythmDetailActionButton(
+                            onClick = {
+                                HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                                onDislikeClick()
+                            },
+                            onLongClick = openControlsOrderEditor,
+                            weight = 1.25f,
+                            height = 46.dp,
+                            isFirst = false,
+                            isLast = isLast,
+                            type = RhythmButtonType.Tonal,
+                            icon = MaterialSymbolIcon(if (isQueuedForDelete) "delete_forever" else "thumb_down", filled = isDisliked || isQueuedForDelete),
+                            iconSize = barExpandedIconSize,
+                            text = stringResource(R.string.action_dislike),
+                            contentDescription = stringResource(R.string.action_dislike),
+                            containerColor = if (isDisliked || isQueuedForDelete) activeBarContainer else barContainer,
+                            contentColor = if (isDisliked || isQueuedForDelete) activeBarContent else barContentColor,
+                            contentPadding = PaddingValues(horizontal = 10.dp)
+                        )
+                    }
                 }
             }
+        }
+        }
+
+        RhythmGroupedButton(
+            size = RhythmButtonSize.Small,
+            isFillMaxWidth = true,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            RhythmDetailActionButton(
+                onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onToggleFavorite() },
+                onLongClick = openControlsOrderEditor,
+                weight = 1f,
+                height = 46.dp,
+                enabled = song != null,
+                isFirst = true,
+                isLast = false,
+                type = RhythmButtonType.Tonal,
+                icon = MaterialSymbolIcon("thumb_up", filled = isFavorite),
+                iconSize = barExpandedIconSize,
+                text = stringResource(R.string.action_like),
+                textStyle = barTextStyle,
+                contentDescription = stringResource(R.string.action_like),
+                containerColor = if (isFavorite) activeBarContainer else barContainer,
+                contentColor = if (isFavorite) activeBarContent else barContentColor,
+                contentPadding = PaddingValues(horizontal = 10.dp)
+            )
+            RhythmDetailActionButton(
+                onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onDislikeClick() },
+                onLongClick = openControlsOrderEditor,
+                weight = 1f,
+                height = 46.dp,
+                enabled = song != null,
+                isFirst = false,
+                isLast = true,
+                type = RhythmButtonType.Tonal,
+                icon = MaterialSymbolIcon(if (isQueuedForDelete) "delete_forever" else "thumb_down", filled = isDisliked || isQueuedForDelete),
+                iconSize = barExpandedIconSize,
+                text = stringResource(R.string.action_dislike),
+                textStyle = barTextStyle,
+                contentDescription = stringResource(R.string.action_dislike),
+                containerColor = if (isDisliked || isQueuedForDelete) activeBarContainer else barContainer,
+                contentColor = if (isDisliked || isQueuedForDelete) activeBarContent else barContentColor,
+                contentPadding = PaddingValues(horizontal = 10.dp)
+            )
         }
     }
 }

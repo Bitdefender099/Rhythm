@@ -30,6 +30,7 @@ import chromahub.rhythm.app.util.rememberOffMain
 import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
 
 import android.widget.Toast
+import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.CoroutineScope
@@ -173,7 +174,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -247,7 +247,6 @@ import androidx.compose.ui.res.stringResource
 import chromahub.rhythm.app.util.windowScreenWidthDp
 import chromahub.rhythm.app.util.windowScreenHeightDp
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     musicViewModel: chromahub.rhythm.app.viewmodel.MusicViewModel,
@@ -268,6 +267,7 @@ fun HomeScreen(
     onSkipNext: () -> Unit = {},
     onSearchClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
+    onDlnaOutputClick: () -> Unit = onSettingsClick,
     onNavigateToLibrary: () -> Unit = {},
     onAddToQueue: (Song) -> Unit = {},
     onAddSongToPlaylist: (Song, String) -> Unit = { _, _ -> },
@@ -609,6 +609,14 @@ fun HomeScreen(
                         }
                     )
                 }
+            }
+        },
+        actions = {
+            IconButton(onClick = onDlnaOutputClick) {
+                Icon(
+                    imageVector = MaterialSymbolIcon("cast_connected", filled = true),
+                    contentDescription = stringResource(R.string.dlna_output_title)
+                )
             }
         },
         headerActions = buildList {

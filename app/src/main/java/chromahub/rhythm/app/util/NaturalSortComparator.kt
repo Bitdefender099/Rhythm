@@ -26,8 +26,10 @@ object NaturalSortComparator {
         ignoreCase: Boolean = true,
         stripLeadingArticles: Boolean = false
     ): Int {
-        val left = if (stripLeadingArticles) leadingArticleRegex.replaceFirst(s1.trim(), "") else s1
-        val right = if (stripLeadingArticles) leadingArticleRegex.replaceFirst(s2.trim(), "") else s2
+        val normalizedLeft = PersianTextNormalizer.matchKey(s1)
+        val normalizedRight = PersianTextNormalizer.matchKey(s2)
+        val left = if (stripLeadingArticles) leadingArticleRegex.replaceFirst(normalizedLeft.trim(), "") else normalizedLeft
+        val right = if (stripLeadingArticles) leadingArticleRegex.replaceFirst(normalizedRight.trim(), "") else normalizedRight
         val parts1 = tokenize(left)
         val parts2 = tokenize(right)
         val minLen = minOf(parts1.size, parts2.size)

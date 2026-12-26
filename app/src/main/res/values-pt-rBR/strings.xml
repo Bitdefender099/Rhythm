@@ -3052,7 +3052,7 @@
     <string name="settings_native_caps_no_decoders_desc">Seu dispositivo utiliza decodificadores de software do sistema Android.</string>
     <string name="settings_external_caps_no_decoders_title">Nenhum decodificador encontrado</string>
     <string name="settings_external_caps_no_decoders_desc">Nenhum decodificador de áudio por software corresponde ao filtro selecionado.</string>
-    <string name="settings_viper_title">ViPER4Android</string>
+    <string name="settings_viper_title">DSP</string>
     <string name="settings_viper_desc">Efeitos de áudio Clarity, DDC e Convolver</string>
     <string name="settings_viper_group">Aprimoramento de áudio</string>
     <string name="viper_clarity_title">Clarity</string>
@@ -3143,18 +3143,18 @@
     <string name="viper_auto_device_profile">Trocar automaticamente o perfil do dispositivo</string>
     <string name="viper_auto_device_profile_desc">Carrega o perfil automaticamente quando o dispositivo de áudio mudar</string>
     <string name="viper_ui_complexity">Modo de interface do DSP</string>
-    <string name="viper_reset_confirm_desc">Redefinir todos os efeitos de áudio do ViPER4Android para as configurações padrão do perfil ativo?</string>
-    <string name="viper_reset_done">Configurações do ViPER redefinidas para o padrão</string>
-    <string name="viper_profiles_title">Perfis do ViPER</string>
+    <string name="viper_reset_confirm_desc">Redefinir todos os efeitos de áudio do DSP para as configurações padrão do perfil ativo?</string>
+    <string name="viper_reset_done">Configurações do DSP redefinidas para o padrão</string>
+    <string name="viper_profiles_title">Perfis do DSP</string>
     <string name="viper_profiles_subtitle">Importar e exportar seu perfil de DSP</string>
-    <string name="viper_export_profile_desc">Copia as configurações atuais do ViPER para a área de transferência</string>
+    <string name="viper_export_profile_desc">Copia as configurações atuais do DSP para a área de transferência</string>
     <string name="viper_save_to_file">Salvar perfil em arquivo</string>
-    <string name="viper_save_to_file_desc">Armazena a configuração atual do ViPER no seu dispositivo</string>
+    <string name="viper_save_to_file_desc">Armazena a configuração atual do DSP no seu dispositivo</string>
     <string name="viper_load_from_file">Carregar perfil de arquivo</string>
-    <string name="viper_load_from_file_desc">Aplica um perfil do ViPER salvo no seu dispositivo</string>
+    <string name="viper_load_from_file_desc">Aplica um perfil do DSP salvo no seu dispositivo</string>
     <string name="viper_profile_saved">Perfil salvo</string>
     <string name="viper_profile_save_failed">Não foi possível salvar o perfil</string>
-    <string name="viper_import_profile_desc">Aplicar uma configuração do ViPER em formato JSON</string>
+    <string name="viper_import_profile_desc">Aplicar uma configuração do DSP em formato JSON</string>
     <string name="viper_backup_sharing">Backup e compartilhamento</string>
     <string name="viper_preset_audiophile">Audiófilo</string>
     <string name="viper_preset_basshead">Basshead</string>
@@ -3169,6 +3169,6 @@
     <string name="viper_profile_imported_success">Perfil importado com sucesso!</string>
     <string name="viper_profile_invalid_format">Formato de perfil inválido!</string>
     <string name="viper_engine_status_title">Status do mecanismo de áudio</string>
-    <string name="viper_engine_status_subtitle">Monitor do ViPER4Android DSP</string>
-    <string name="viper_engine_upstream">ViPER4Android no GitHub</string>
+    <string name="viper_engine_status_subtitle">Monitor do DSP DSP</string>
+    <string name="viper_engine_upstream">DSP no GitHub</string>
 </resources>

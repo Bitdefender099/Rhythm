@@ -2,6 +2,7 @@
 <locale-config xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Default language (English) -->
     <locale android:name="en"/>
+    <locale android:name="fa"/> <!-- Persian -->
     
     <!-- Supported languages -->
     <locale android:name="ar"/> <!-- Arabic -->

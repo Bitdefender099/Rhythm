@@ -11,6 +11,8 @@ import androidx.annotation.OptIn
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
 import chromahub.rhythm.app.infrastructure.audio.RhythmAudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparatorState
+import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbGainRamp
 import chromahub.rhythm.app.infrastructure.audio.viper.dsp.BiquadFilter
 import chromahub.rhythm.app.infrastructure.audio.viper.dsp.FastConvolver
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +35,10 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
 
         fun countActiveEffects(cfg: ViperMasterConfig): Int {
             var count = 0
+            if (cfg.dcRemover.enabled) count++
+            if (cfg.noiseGate.enabled) count++
+            if (cfg.expander.enabled) count++
+            if (cfg.tiltEq.enabled) count++
             if (cfg.playbackGain.enabled) count++
             if (cfg.fetCompressor.enabled) count++
             if (cfg.fireEqualizer.enabled) count++
@@ -68,6 +74,13 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
     @Volatile
     private var config: ViperMasterConfig = ViperMasterConfig()
 
+    @Volatile
+    private var dspAbComparatorState: DspAbComparatorState = DspAbComparatorState()
+
+    private var audioThreadDspAbBypassed: Boolean? = null
+
+    private val dspAbGainRamp = DspAbGainRamp()
+
     // Transient bypass (e.g., Bit-Perfect routing mode) without overwriting saved user config
     @Volatile
     private var forcedBypass: Boolean = false
@@ -79,8 +92,6 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
     // DSP Stages & Filters
     private val convolver = FastConvolver()
 
-    // FireEqualizer 10-band filter bank
-    private val fireEqFilters = Array(10) { BiquadFilter() }
 
     // ViperDDC Headphone Correction filter bank
     private val ddcFilters = Array(5) { BiquadFilter() }
@@ -100,6 +111,21 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
 
     // Spectrum Extension exciter high-pass filter
     private val specExtHp = BiquadFilter()
+
+    // Independent master DC-offset blocker, separate from the Tube stage.
+    private val dcRemoverFilter = BiquadFilter()
+
+    // Linked-stereo dynamics detectors and gain smoothing state.
+    private var noiseGateEnvelope = 0.0f
+    private var noiseGateGain = 1.0f
+    private var noiseGateHoldSamples = 0
+    private var noiseGateOpen = true
+    private var expanderEnvelope = 0.0f
+    private var expanderGain = 1.0f
+
+    // Complementary low/high shelves form a true pivoted tilt equalizer.
+    private val tiltLowShelf = BiquadFilter()
+    private val tiltHighShelf = BiquadFilter()
 
     // Tube Simulator DC-blocking high-pass filter
     private val tubeDcBlocker = BiquadFilter()
@@ -200,6 +226,29 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         }
     }
 
+    fun setDspAbComparatorState(state: DspAbComparatorState) {
+        dspAbComparatorState = state
+    }
+
+    private fun resetForDspAbTransition() {
+        val bypassed = currentDspAbComparatorState().bypassed
+        val previous = audioThreadDspAbBypassed
+        if (previous != null && previous != bypassed) resetDspStates()
+        audioThreadDspAbBypassed = bypassed
+    }
+
+    override fun onAudioBufferStart() {
+        resetForDspAbTransition()
+    }
+
+    private fun currentDspAbComparatorState(): DspAbComparatorState =
+        parentProcessor?.currentDspAbComparatorState() ?: dspAbComparatorState
+
+    private fun isDspAbCompensationActive(): Boolean {
+        val state = currentDspAbComparatorState()
+        return state.bypassed && state.clampedCompensationDb != 0.0f
+    }
+
     fun setForcedBypass(bypass: Boolean) {
         this.forcedBypass = bypass
         if (bypass) {
@@ -213,6 +262,13 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
     fun isForcedBypassed(): Boolean = forcedBypass || (parentProcessor?.isForcedBypassed() == true)
 
     fun updateConfig(newConfig: ViperMasterConfig) {
+        if (config.dcRemover != newConfig.dcRemover) dcRemoverFilter.reset()
+        if (config.noiseGate != newConfig.noiseGate) resetNoiseGateState()
+        if (config.expander != newConfig.expander) resetExpanderState()
+        if (config.tiltEq != newConfig.tiltEq) {
+            tiltLowShelf.reset()
+            tiltHighShelf.reset()
+        }
         this.config = newConfig
         reconfigureFilters()
         lastAppliedConfig = newConfig
@@ -237,20 +293,44 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
     override fun needs16BitDither(): Boolean = true
 
     override fun isBypassed(): Boolean {
-        return !isEnabled() || channelCount != 2
+        if (isForcedBypassed()) return true
+        return (!isEnabled() && !isDspAbCompensationActive()) || channelCount != 2
     }
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val outputFormat = super.configure(inputAudioFormat)
+        dspAbGainRamp.reset(sampleRate)
+        updateDspAbGainTarget()
+        dcRemoverFilter.reset()
+        resetNoiseGateState()
+        resetExpanderState()
+        tiltLowShelf.reset()
+        tiltHighShelf.reset()
         reconfigureFilters()
         lastAppliedConfig = getConfig()
         lastAppliedSampleRate = sampleRate
+        telemetryUpdateCounter = 0
+        val cfg = getConfig()
+        val resetTelemetry = ViperEngineTelemetry(
+            isProcessing = false,
+            sampleRate = sampleRate,
+            channelCount = channelCount,
+            activeEffectsCount = countActiveEffects(cfg),
+            currentDevice = cfg.activeOutputDevice,
+            masterLimiterEnabled = cfg.masterGate.limiterEnabled &&
+                (cfg.masterEnabled || isDspAbCompensationActive())
+        )
+        _telemetry.value = resetTelemetry
+        _globalTelemetry.value = resetTelemetry
         return outputFormat
     }
 
     override fun flush() {
         super.flush()
+        dspAbGainRamp.reset(sampleRate)
+        updateDspAbGainTarget()
         resetDspStates()
+        telemetryUpdateCounter = 0
         val cfg = getConfig()
         val telem = ViperEngineTelemetry(
             isProcessing = false,
@@ -259,7 +339,10 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
             activeEffectsCount = countActiveEffects(cfg),
             currentDevice = cfg.activeOutputDevice,
             peakOutputL = 0.0f,
-            peakOutputR = 0.0f
+            peakOutputR = 0.0f,
+            masterLimiterEnabled = cfg.masterGate.limiterEnabled &&
+                (cfg.masterEnabled || isDspAbCompensationActive()),
+            masterLimiterGainReductionDb = 0.0f
         )
         _telemetry.value = telem
         _globalTelemetry.value = telem
@@ -267,7 +350,6 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
 
     private fun resetDspStates() {
         convolver.reset()
-        for (f in fireEqFilters) f.reset()
         for (f in ddcFilters) f.reset()
         bassFilter.reset()
         bassAntiPopFilter.reset()
@@ -280,6 +362,11 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         imagerMidLp.reset()
         imagerHighHp.reset()
         psychoBassLp.reset()
+        dcRemoverFilter.reset()
+        resetNoiseGateState()
+        resetExpanderState()
+        tiltLowShelf.reset()
+        tiltHighShelf.reset()
         specExtHp.reset()
         tubeDcBlocker.reset()
         clarityFilter.reset()
@@ -307,17 +394,26 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         reverbAllpassIndicesR.fill(0)
     }
 
+    private fun updateDspAbGainTarget() {
+        val state = currentDspAbComparatorState()
+        dspAbGainRamp.setTargetDb(if (state.bypassed) state.clampedCompensationDb.toDouble() else 0.0)
+    }
+
+    private fun resetNoiseGateState() {
+        noiseGateEnvelope = 0.0f
+        noiseGateGain = 1.0f
+        noiseGateHoldSamples = 0
+        noiseGateOpen = true
+    }
+
+    private fun resetExpanderState() {
+        expanderEnvelope = 0.0f
+        expanderGain = 1.0f
+    }
+
     private fun reconfigureFilters() {
         val fs = sampleRate.coerceAtLeast(8000)
         val cfg = getConfig()
-
-        // 1. FireEqualizer (10 Peaking Bands)
-        val freqs = FireEqualizerConfig.FREQUENCIES_10
-        val bands = cfg.fireEqualizer.bands
-        for (i in 0 until min(10, min(freqs.size, bands.size))) {
-            val gain = if (cfg.fireEqualizer.enabled) bands[i] else 0.0f
-            fireEqFilters[i].configure(BiquadFilter.Type.PEAKING, fs, freqs[i].toFloat(), 1.414f, gain)
-        }
 
         // 2. ViperDDC Headphone Correction Curves
         configureDdcFilters(fs, cfg.viperDdc)
@@ -347,8 +443,19 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         }
         clarityFilter.configure(BiquadFilter.Type.PEAKING, fs, clarityFreq, 1.2f, if (clarityCfg.enabled) clarityCfg.gainDb else 0.0f)
 
-        // 6. Psychoacoustic Bass Band-Limiter (Low-pass)
-        psychoBassLp.configure(BiquadFilter.Type.LOW_PASS, fs, cfg.psychoacousticBass.cutoffHz.toFloat(), 0.707f, 0.0f)
+        // Independent DC blocker: low-frequency high-pass, bypassed in the sample loop.
+        val dcCutoff = cfg.dcRemover.cutoffHz.coerceIn(5, 30).toFloat().coerceAtMost(fs * 0.20f)
+        dcRemoverFilter.configure(BiquadFilter.Type.HIGH_PASS, fs, dcCutoff, 0.707f, 0.0f)
+
+        // Tilt EQ: complementary shelves around one pivot; positive values brighten.
+        val tiltPivot = cfg.tiltEq.pivotHz.coerceIn(250, 4000).toFloat().coerceAtMost(fs * 0.20f)
+        val tiltAmount = cfg.tiltEq.tiltDb.coerceIn(-6.0f, 6.0f)
+        tiltLowShelf.configure(BiquadFilter.Type.LOW_SHELF, fs, tiltPivot, 0.707f, -tiltAmount)
+        tiltHighShelf.configure(BiquadFilter.Type.HIGH_SHELF, fs, tiltPivot, 0.707f, tiltAmount)
+
+        // 6. Psychoacoustic Bass Band-Limiter (low-pass)
+        val psychoCutoff = cfg.psychoacousticBass.cutoffHz.coerceIn(40, 140).toFloat().coerceAtMost(fs * 0.20f)
+        psychoBassLp.configure(BiquadFilter.Type.LOW_PASS, fs, psychoCutoff, 0.707f, 0.0f)
 
         // 7. Spectrum Extension Band-Limiter (High-pass exciter)
         specExtHp.configure(BiquadFilter.Type.HIGH_PASS, fs, 7000.0f, 0.707f, 0.0f)
@@ -444,7 +551,7 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
 
     override fun processSamples(samples: ShortArray, sampleCount: Int) {
         val cfg = getConfig()
-        if (!cfg.masterEnabled || channelCount != 2) return
+        if ((!cfg.masterEnabled && !currentDspAbComparatorState().bypassed) || channelCount != 2) return
         val doubles = acquireDoubleArray(sampleCount)
         try {
             for (i in 0 until sampleCount) doubles[i] = samples[i].toDouble() / 32768.0
@@ -457,35 +564,64 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         }
     }
 
+    private fun softLimitExciter(sample: Float): Float {
+        val normalized = sample / 32768.0f
+        val magnitude = abs(normalized)
+        if (magnitude <= 0.85f) return sample
+        val limited = 0.85f + 0.13f * tanh((magnitude - 0.85f) / 0.13f)
+        return sign(normalized) * limited * 32768.0f
+    }
+
     override fun processDoubleSamples(samples: DoubleArray, sampleCount: Int) {
+        resetForDspAbTransition()
         val cfg = getConfig()
+        val abState = currentDspAbComparatorState()
+        val abBypassed = abState.bypassed
+        val dspEffectsEnabled = cfg.masterEnabled && !abBypassed
+        updateDspAbGainTarget()
         if (cfg !== lastAppliedConfig && cfg != lastAppliedConfig || sampleRate != lastAppliedSampleRate) {
+            if (sampleRate != lastAppliedSampleRate) {
+                dcRemoverFilter.reset()
+                resetNoiseGateState()
+                resetExpanderState()
+                tiltLowShelf.reset()
+                tiltHighShelf.reset()
+            } else {
+                if (cfg.noiseGate != lastAppliedConfig?.noiseGate) resetNoiseGateState()
+                if (cfg.expander != lastAppliedConfig?.expander) resetExpanderState()
+                if (cfg.tiltEq != lastAppliedConfig?.tiltEq) {
+                    tiltLowShelf.reset()
+                    tiltHighShelf.reset()
+                }
+            }
             reconfigureFilters()
             lastAppliedConfig = cfg
             lastAppliedSampleRate = sampleRate
         }
-        if (!cfg.masterEnabled || channelCount != 2) return
+        if ((!cfg.masterEnabled && !abBypassed) || channelCount != 2) return
 
         val fs = sampleRate.coerceAtLeast(8000).toFloat()
         val numFrames = sampleCount / 2
 
         // Precalculate master output volume and pan multipliers
-        val masterGainLinear = 10.0f.pow(cfg.masterGate.outputVolumeDb / 20.0f)
-        val pan = cfg.masterGate.channelPan.coerceIn(-1.0f, 1.0f)
+        val masterGainLinear = if (dspEffectsEnabled) {
+            10.0f.pow(cfg.masterGate.outputVolumeDb / 20.0f)
+        } else {
+            1.0f
+        }
+        val pan = if (dspEffectsEnabled) cfg.masterGate.channelPan.coerceIn(-1.0f, 1.0f) else 0.0f
         val panL = if (pan > 0f) 1.0f - pan else 1.0f
         val panR = if (pan < 0f) 1.0f + pan else 1.0f
 
         val limiterThresholdLinear = 10.0f.pow(cfg.masterGate.limiterThresholdDb / 20.0f)
-        val isLimiterEnabled = cfg.masterGate.limiterEnabled
-
-        // FireEqualizer
-        val fireEqEnabled = cfg.fireEqualizer.enabled
+        val isLimiterEnabled = cfg.masterGate.limiterEnabled &&
+            (cfg.masterEnabled || isDspAbCompensationActive())
 
         // ViperDDC
-        val ddcEnabled = cfg.viperDdc.enabled && cfg.viperDdc.deviceName != "None"
+        val ddcEnabled = dspEffectsEnabled && cfg.viperDdc.enabled && cfg.viperDdc.deviceName != "None"
 
         // Playback Gain Control (AGC) state
-        val pgcEnabled = cfg.playbackGain.enabled
+        val pgcEnabled = dspEffectsEnabled && cfg.playbackGain.enabled
         val pgcMaxGain = 10.0f.pow(cfg.playbackGain.maxGainDb / 20.0f)
         val pgcThreshold = 10.0f.pow(cfg.playbackGain.outputThresholdDb / 20.0f)
         val pgcRate = when (cfg.playbackGain.strength) {
@@ -495,7 +631,7 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         }
 
         // FET Compressor state
-        val fetEnabled = cfg.fetCompressor.enabled
+        val fetEnabled = dspEffectsEnabled && cfg.fetCompressor.enabled
         val fetThresh = 10.0f.pow(cfg.fetCompressor.thresholdDb / 20.0f)
         val fetRatio = cfg.fetCompressor.ratio.coerceAtLeast(1.0f)
         val fetMakeup = 10.0f.pow(cfg.fetCompressor.makeupGainDb / 20.0f)
@@ -503,32 +639,55 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         val fetReleaseCoeff = exp(-1.0f / (cfg.fetCompressor.releaseMs * 0.001f * fs))
 
         // ViPER Bass
-        val bassEnabled = cfg.viperBass.enabled
+        val bassEnabled = dspEffectsEnabled && cfg.viperBass.enabled
         val bassAntiPop = cfg.viperBass.antiPop
 
         // Bass Mono
-        val bassMonoEnabled = cfg.bassMono.enabled
+        val bassMonoEnabled = dspEffectsEnabled && cfg.bassMono.enabled
 
-        // Psychoacoustic Bass
-        val psychoEnabled = cfg.psychoacousticBass.enabled
-        val psychoIntensity = cfg.psychoacousticBass.intensity
-        val psychoOriginal = cfg.psychoacousticBass.originalLevel
+        // Independent DC blocker and bounded psychoacoustic bass controls.
+        val dcRemoverEnabled = dspEffectsEnabled && cfg.dcRemover.enabled
+
+        // Gate and expander controls are clamped at the DSP boundary.
+        val gateCfg = cfg.noiseGate
+        val gateEnabled = dspEffectsEnabled && gateCfg.enabled
+        val gateThreshold = gateCfg.thresholdDb.coerceIn(-60.0f, -20.0f)
+        val gateHysteresis = gateCfg.hysteresisDb.coerceIn(0.0f, 12.0f)
+        val gateFloor = 10.0f.pow(gateCfg.floorDb.coerceIn(-80.0f, -20.0f) / 20.0f)
+        val gateAttack = exp(-1.0f / (gateCfg.attackMs.coerceIn(0.1f, 20.0f) * 0.001f * fs))
+        val gateRelease = exp(-1.0f / (gateCfg.releaseMs.coerceIn(10.0f, 500.0f) * 0.001f * fs))
+        val gateHoldSamples = (gateCfg.holdMs.coerceIn(0.0f, 250.0f) * 0.001f * fs).toInt()
+
+        val expanderCfg = cfg.expander
+        val expanderEnabled = dspEffectsEnabled && expanderCfg.enabled
+        val expanderThreshold = expanderCfg.thresholdDb.coerceIn(-60.0f, -12.0f)
+        val expanderRatio = expanderCfg.ratio.coerceIn(1.0f, 4.0f)
+        val expanderRangeDb = expanderCfg.rangeDb.coerceIn(0.0f, 36.0f)
+        val expanderAttack = exp(-1.0f / (expanderCfg.attackMs.coerceIn(0.1f, 50.0f) * 0.001f * fs))
+        val expanderRelease = exp(-1.0f / (expanderCfg.releaseMs.coerceIn(10.0f, 500.0f) * 0.001f * fs))
+
+        val tiltEnabled = dspEffectsEnabled && cfg.tiltEq.enabled
+
+        val psychoEnabled = dspEffectsEnabled && cfg.psychoacousticBass.enabled
+        val psychoIntensity = cfg.psychoacousticBass.intensity.coerceIn(0.0f, 0.75f)
+        val psychoOriginal = cfg.psychoacousticBass.originalLevel.coerceIn(0.0f, 1.0f)
+        val psychoHarmonicOrder = cfg.psychoacousticBass.harmonicOrder.coerceIn(2, 6)
 
         // Spectrum Extension
-        val specExtEnabled = cfg.spectrumExtension.enabled
+        val specExtEnabled = dspEffectsEnabled && cfg.spectrumExtension.enabled
         val specStrength = cfg.spectrumExtension.strength
         val specExciter = cfg.spectrumExtension.exciter
 
         // ViPER Clarity
-        val clarityEnabled = cfg.viperClarity.enabled
+        val clarityEnabled = dspEffectsEnabled && cfg.viperClarity.enabled
 
         // Tube Simulator (6N1J Vacuum Tube Triode)
-        val tubeEnabled = cfg.tubeSimulator.enabled
+        val tubeEnabled = dspEffectsEnabled && cfg.tubeSimulator.enabled
         val tubeDrive = cfg.tubeSimulator.drive * 1.8f + 0.2f
         val tubeMix = cfg.tubeSimulator.mix
 
         // AnalogX
-        val analogEnabled = cfg.analogX.enabled
+        val analogEnabled = dspEffectsEnabled && cfg.analogX.enabled
         val analogWarmth = when (cfg.analogX.mode) {
             0 -> 0.15f
             2 -> 0.45f
@@ -536,32 +695,32 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         }
 
         // Dynamic System
-        val dsEnabled = cfg.dynamicSystem.enabled
+        val dsEnabled = dspEffectsEnabled && cfg.dynamicSystem.enabled
         val dsStrength = cfg.dynamicSystem.strength
 
         // Convolver
-        val convEnabled = cfg.convolver.enabled
+        val convEnabled = dspEffectsEnabled && cfg.convolver.enabled
         val convCross = cfg.convolver.crossChannel
 
         // Field Surround
-        val fieldEnabled = cfg.fieldSurround.enabled
+        val fieldEnabled = dspEffectsEnabled && cfg.fieldSurround.enabled
         val fieldWidth = 1.0f + cfg.fieldSurround.widening * 1.5f
         val fieldMid = cfg.fieldSurround.midImage
 
         // Differential Surround
-        val diffEnabled = cfg.diffSurround.enabled
+        val diffEnabled = dspEffectsEnabled && cfg.diffSurround.enabled
         val diffDelaySamples = ((cfg.diffSurround.delayMs * 0.001f * fs).toInt()).coerceIn(1, 4000)
         val diffMix = cfg.diffSurround.wetDryMix
         val diffPhase = if (cfg.diffSurround.reversePhase) -1.0f else 1.0f
 
         // Stereo Imager
-        val imagerEnabled = cfg.stereoImager.enabled
+        val imagerEnabled = dspEffectsEnabled && cfg.stereoImager.enabled
         val imLowW = cfg.stereoImager.lowWidth
         val imMidW = cfg.stereoImager.midWidth
         val imHighW = cfg.stereoImager.highWidth
 
         // Cure Crossfeed
-        val cureEnabled = cfg.cureCrossfeed.enabled
+        val cureEnabled = dspEffectsEnabled && cfg.cureCrossfeed.enabled
         val cureFeed = when (cfg.cureCrossfeed.preset) {
             0 -> 0.18f
             2 -> 0.42f
@@ -569,24 +728,24 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         }
 
         // Reverberation
-        val revEnabled = cfg.reverberation.enabled
+        val revEnabled = dspEffectsEnabled && cfg.reverberation.enabled
         val revRoom = cfg.reverberation.roomSize.coerceIn(0f, 0.95f)
         val revDamp = cfg.reverberation.damp
         val revWet = cfg.reverberation.wet
         val revDry = cfg.reverberation.dry
 
         // Speaker Opt & remaining modular stages
-        val speakerOptEnabled = cfg.speakerOpt.enabled
-        val hsEnabled = cfg.headphoneSurround.enabled
+        val speakerOptEnabled = dspEffectsEnabled && cfg.speakerOpt.enabled
+        val hsEnabled = dspEffectsEnabled && cfg.headphoneSurround.enabled
         val hsDelaySamples = ((if (cfg.headphoneSurround.quality > 0) 0.00048f else 0.00028f) * fs)
             .toInt().coerceIn(1, hsDelayBufferL.size - 1)
         val hsWet = if (cfg.headphoneSurround.quality > 0) 0.30f else 0.20f
 
-        val dynEqEnabled = cfg.dynamicEq.enabled
-        val lufsEnabled = cfg.lufs.enabled
+        val dynEqEnabled = dspEffectsEnabled && cfg.dynamicEq.enabled
+        val lufsEnabled = dspEffectsEnabled && cfg.lufs.enabled
         val lufsTargetDb = cfg.lufs.targetLufs.coerceIn(-30.0f, -6.0f)
         val lufsMaxGainLin = 10.0f.pow(cfg.lufs.maxGainDb.coerceIn(0f, 15f) / 20.0f)
-        val mbEnabled = cfg.multibandCompressor.enabled
+        val mbEnabled = dspEffectsEnabled && cfg.multibandCompressor.enabled
         val mbCfg = cfg.multibandCompressor
         val mbLinearGains = FloatArray(5) { idx ->
             10.0f.pow(mbCfg.gainsDb.getOrElse(idx) { 0f } / 20.0f)
@@ -597,11 +756,56 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
 
         var peakL = 0.0f
         var peakR = 0.0f
+        val measureLimiterTelemetry = telemetryUpdateCounter >= 19
+        var maximumLimiterGainReductionDb = 0.0f
 
         var sampleIdx = 0
         while (sampleIdx < sampleCount) {
             var left = samples[sampleIdx].toFloat()
             var right = samples[sampleIdx + 1].toFloat()
+
+            // 0. Independent DC blocker (10 Hz default; state is reset on flush/format changes).
+            if (dcRemoverEnabled) {
+                left = dcRemoverFilter.processLeft(left)
+                right = dcRemoverFilter.processRight(right)
+            }
+
+            // 0.5. Linked-stereo noise gate with hysteresis, hold, and smoothed gain.
+            if (gateEnabled) {
+                val detector = max(abs(left), abs(right))
+                val detectorCoeff = if (detector > noiseGateEnvelope) gateAttack else gateRelease
+                noiseGateEnvelope = detector * (1.0f - detectorCoeff) + noiseGateEnvelope * detectorCoeff
+                val detectorDb = 20.0f * log10(max(noiseGateEnvelope, 1.0e-6f))
+                if (detectorDb >= gateThreshold) {
+                    noiseGateOpen = true
+                    noiseGateHoldSamples = gateHoldSamples
+                } else if (detectorDb < gateThreshold - gateHysteresis) {
+                    if (noiseGateHoldSamples > 0) noiseGateHoldSamples-- else noiseGateOpen = false
+                }
+                val targetGain = if (noiseGateOpen) 1.0f else gateFloor
+                val gainCoeff = if (targetGain > noiseGateGain) gateAttack else gateRelease
+                noiseGateGain = targetGain * (1.0f - gainCoeff) + noiseGateGain * gainCoeff
+                left *= noiseGateGain
+                right *= noiseGateGain
+            }
+
+            // 0.75. Downward expander: below threshold, attenuation follows (ratio - 1).
+            if (expanderEnabled) {
+                val detector = max(abs(left), abs(right))
+                val detectorCoeff = if (detector > expanderEnvelope) expanderAttack else expanderRelease
+                expanderEnvelope = detector * (1.0f - detectorCoeff) + expanderEnvelope * detectorCoeff
+                val detectorDb = 20.0f * log10(max(expanderEnvelope, 1.0e-6f))
+                val attenuationDb = if (detectorDb < expanderThreshold) {
+                    ((detectorDb - expanderThreshold) * (expanderRatio - 1.0f)).coerceAtLeast(-expanderRangeDb)
+                } else {
+                    0.0f
+                }
+                val targetGain = 10.0f.pow(attenuationDb / 20.0f)
+                val gainCoeff = if (targetGain < expanderGain) expanderAttack else expanderRelease
+                expanderGain = targetGain * (1.0f - gainCoeff) + expanderGain * gainCoeff
+                left *= expanderGain
+                right *= expanderGain
+            }
 
             // 1. Playback Gain Control (AGC)
             if (pgcEnabled) {
@@ -625,14 +829,6 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
                 } else {
                     left *= fetMakeup
                     right *= fetMakeup
-                }
-            }
-
-            // 3. FireEqualizer
-            if (fireEqEnabled) {
-                for (i in 0 until 10) {
-                    left = fireEqFilters[i].processLeft(left)
-                    right = fireEqFilters[i].processRight(right)
                 }
             }
 
@@ -667,12 +863,13 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
 
             // 7. Psychoacoustic Bass (Band-limited Harmonic Generator)
             if (psychoEnabled) {
-                val bassL = psychoBassLp.processLeft(left)
-                val bassR = psychoBassLp.processRight(right)
-                val bassHarmonic = sin(bassL * Math.PI.toFloat()) * psychoIntensity
-                val bassHarmonicR = sin(bassR * Math.PI.toFloat()) * psychoIntensity
-                left = left * psychoOriginal + bassHarmonic
-                right = right * psychoOriginal + bassHarmonicR
+                val bassL = (psychoBassLp.processLeft(left) / 32768.0f).coerceIn(-0.98f, 0.98f)
+                val bassR = (psychoBassLp.processRight(right) / 32768.0f).coerceIn(-0.98f, 0.98f)
+                // sin(order * asin(x)) is a bounded Chebyshev-style harmonic shaper.
+                val harmonicL = sin(psychoHarmonicOrder * asin(bassL)) * psychoIntensity
+                val harmonicR = sin(psychoHarmonicOrder * asin(bassR)) * psychoIntensity
+                left = softLimitExciter((left * psychoOriginal) + (harmonicL * 32768.0f))
+                right = softLimitExciter((right * psychoOriginal) + (harmonicR * 32768.0f))
             }
 
             // 8. Spectrum Extension (Band-limited Harmonic Exciter)
@@ -689,6 +886,12 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
             if (clarityEnabled) {
                 left = clarityFilter.processLeft(left)
                 right = clarityFilter.processRight(right)
+            }
+
+            // 9.5. Pivoted tilt EQ using complementary low/high shelves.
+            if (tiltEnabled) {
+                left = tiltHighShelf.processLeft(tiltLowShelf.processLeft(left))
+                right = tiltHighShelf.processRight(tiltLowShelf.processRight(right))
             }
 
             // 10. Tube Simulator (6N1J Vacuum Tube Triode Warmth + DC-Blocker)
@@ -908,6 +1111,11 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
                 right *= lufsGainSmoothed
             }
 
+            // Apply A/B compensation once, after both bypass decisions and before the limiter.
+            val compensationGain = dspAbGainRamp.nextGain().toFloat()
+            left *= compensationGain
+            right *= compensationGain
+
             // 20. Master Pan & Volume
             left = left * masterGainLinear * panL
             right = right * masterGainLinear * panR
@@ -921,10 +1129,22 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
                 if (absL > knee) {
                     val excess = (absL - knee) / headroom
                     left = (knee + tanh(excess) * headroom) * sign(left)
+                    if (measureLimiterTelemetry && abs(left) > 0.0f) {
+                        maximumLimiterGainReductionDb = max(
+                            maximumLimiterGainReductionDb,
+                            20.0f * log10(absL / abs(left))
+                        )
+                    }
                 }
                 if (absR > knee) {
                     val excess = (absR - knee) / headroom
                     right = (knee + tanh(excess) * headroom) * sign(right)
+                    if (measureLimiterTelemetry && abs(right) > 0.0f) {
+                        maximumLimiterGainReductionDb = max(
+                            maximumLimiterGainReductionDb,
+                            20.0f * log10(absR / abs(right))
+                        )
+                    }
                 }
             }
 
@@ -945,8 +1165,10 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
             telemetryUpdateCounter = 0
             var count = 0
             if (pgcEnabled) count++
+            if (gateEnabled) count++
+            if (expanderEnabled) count++
+            if (tiltEnabled) count++
             if (fetEnabled) count++
-            if (fireEqEnabled) count++
             if (ddcEnabled) count++
             if (bassEnabled) count++
             if (bassMonoEnabled) count++
@@ -977,7 +1199,13 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
                 activeEffectsCount = count,
                 currentDevice = cfg.activeOutputDevice,
                 peakOutputL = peakL,
-                peakOutputR = peakR
+                peakOutputR = peakR,
+                masterLimiterEnabled = isLimiterEnabled,
+                masterLimiterGainReductionDb = if (maximumLimiterGainReductionDb.isFinite()) {
+                    maximumLimiterGainReductionDb.coerceIn(0.0f, 120.0f)
+                } else {
+                    120.0f
+                }
             )
             _telemetry.value = telem
             _globalTelemetry.value = telem

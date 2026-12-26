@@ -5,6 +5,8 @@
 
 package chromahub.rhythm.app.shared.presentation.components.common
 
+import chromahub.rhythm.app.util.PersianTextNormalizer
+
 internal class AxisObservationTracker {
     private var trackedTotalItemsCount = -1
     private var trackedSpacingPx = Int.MIN_VALUE
@@ -123,8 +125,7 @@ internal fun resolveDragTargetIndex(
 }
 
 internal fun extractFastScrollGlyph(value: String?): String? {
-    val leadingChar = value
-        .orEmpty()
+    val leadingChar = PersianTextNormalizer.display(value)
         .trim()
         .firstOrNull { it.isLetterOrDigit() }
         ?: return null

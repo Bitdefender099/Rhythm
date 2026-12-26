@@ -3,7 +3,7 @@ name: Android CI
 on:
   workflow_dispatch:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "feat/adaptive-dlna-capability-negotiation" ]
   pull_request:
     branches: [ "main" ]
 
@@ -61,7 +61,7 @@ jobs:
     - name: Build with Gradle (GitHub flavor only)
       env:
         APPLE_MUSIC_FALLBACK_TOKEN: ${{ secrets.APPLE_MUSIC_FALLBACK_TOKEN }}
-      run: ./gradlew assembleGithubRelease assembleGithubDebug
+      run: ./gradlew testGithubDebugUnitTest assembleGithubRelease assembleGithubDebug
 
     - name: Verify ARM64 release APK
       shell: bash

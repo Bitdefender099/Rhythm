@@ -7,6 +7,7 @@ package chromahub.rhythm.app.features.local.data.repository
 import chromahub.rhythm.app.shared.data.model.ScanProgress
 import chromahub.rhythm.app.core.domain.scan.MediaScanEngine
 import chromahub.rhythm.app.core.domain.scan.StableDateAddedResolver
+import chromahub.rhythm.app.util.PersianTextNormalizer
 import chromahub.rhythm.app.core.domain.backup.BackupRestoreManager
 
 
@@ -957,7 +958,8 @@ class MusicRepository(context: Context) {
 
                 val absolutePath = file.absolutePath
                 val normalizedPath = normalizeStoragePath(absolutePath)
-                if (seenPaths.contains(normalizedPath)) {
+                val pathIdentity = PersianTextNormalizer.pathIdentity(normalizedPath)
+                if (seenPaths.contains(pathIdentity)) {
                     return@forEach
                 }
 
@@ -969,7 +971,7 @@ class MusicRepository(context: Context) {
                     return@forEach
                 }
 
-                seenPaths.add(normalizedPath)
+                seenPaths.add(pathIdentity)
                 discovered.add(song)
             }
         }
@@ -980,7 +982,7 @@ class MusicRepository(context: Context) {
     private fun isSupportedAudioExtension(extension: String, allowedFormats: Set<String>?): Boolean {
         if (extension.isBlank()) return false
         if (allowedFormats != null) {
-            return allowedFormats.contains(extension)
+            return allowedFormats.any { it.removePrefix(".").equals(extension, ignoreCase = true) }
         }
 
         return extension in setOf(
@@ -1022,7 +1024,7 @@ class MusicRepository(context: Context) {
 
     private fun createSongFromFile(file: File, appSettings: AppSettings): Song? {
         val retriever = android.media.MediaMetadataRetriever()
-        var title: String = file.nameWithoutExtension
+        var title: String = PersianTextNormalizer.display(file.nameWithoutExtension)
         var artist: String = "Unknown Artist"
         var album: String = "Unknown Album"
         var albumArtist: String? = null
@@ -1037,23 +1039,23 @@ class MusicRepository(context: Context) {
             val extractedTitle = normalizeMetadataText(
                 retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE)
             )?.trim()
-            title = if (!extractedTitle.isNullOrBlank() && !isLikelyCorruptedMetadata(extractedTitle)) {
+            title = if (!extractedTitle.isNullOrBlank() && !isLikelyCorruptedMetadata(extractedTitle) && !PersianTextNormalizer.isMissingOrCorrupt(extractedTitle)) {
                 extractedTitle
             } else {
-                selectBestMetadataText(extractedTitle, file.nameWithoutExtension)
-            } ?: file.nameWithoutExtension
+                PersianTextNormalizer.display(file.nameWithoutExtension)
+            }
 
             val extractedArtist = normalizeMetadataText(
                 retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST)
             )?.trim()
-            val artistFromVorbisComments = extractArtistFromVorbisCommentTags(file.absolutePath)
+            val artistFromVorbisComments = extractArtistFromVorbisCommentTags(file.absolutePath)?.let(PersianTextNormalizer::display)
             artist = artistFromVorbisComments
                 ?: extractedArtist?.takeUnless { isUnknownArtistValue(it) }
                 ?: "Unknown Artist"
 
             album = normalizeMetadataText(
                 retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM)
-            )?.trim()?.takeIf { it.isNotBlank() } ?: "Unknown Album"
+            )?.trim()?.takeUnless { PersianTextNormalizer.isMissingOrCorrupt(it) } ?: "Unknown Album"
 
             albumArtist = normalizeMetadataText(
                 retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
@@ -1089,18 +1091,18 @@ class MusicRepository(context: Context) {
         }
 
         if (title.isBlank() || title.equals("<unknown>", ignoreCase = true)) {
-            title = file.nameWithoutExtension
+            title = PersianTextNormalizer.display(file.nameWithoutExtension)
         }
         if (title.isBlank()) {
             return null
         }
 
         return Song(
-            id = "file_${file.absolutePath.hashCode()}_${file.length()}",
+            id = PersianTextNormalizer.stablePathId(file.absolutePath),
             title = title,
             artist = artist,
             album = album,
-            albumId = "local_${album.lowercase().hashCode()}",
+            albumId = "local_${StableDateAddedResolver.sha256(PersianTextNormalizer.matchKey(album))}",
             duration = duration,
             uri = Uri.fromFile(file),
             artworkUri = null,
@@ -1130,7 +1132,8 @@ class MusicRepository(context: Context) {
         val normalized = value?.trim().orEmpty()
         if (normalized.isBlank()) return true
 
-        return normalized.equals("<unknown>", ignoreCase = true) ||
+        return PersianTextNormalizer.isMissingOrCorrupt(normalized) ||
+            normalized.equals("<unknown>", ignoreCase = true) ||
             normalized.equals("unknown", ignoreCase = true) ||
             normalized.equals("unknown artist", ignoreCase = true)
     }
@@ -1148,9 +1151,9 @@ class MusicRepository(context: Context) {
         val repeatedArtists = commentEntries
             .asSequence()
             .filter { it.first == "ARTISTS" }
-            .map { it.second.trim() }
+            .map { PersianTextNormalizer.display(it.second) }
             .filter { it.isNotBlank() }
-            .distinctBy { it.lowercase() }
+            .distinctBy { PersianTextNormalizer.matchKey(it) }
             .toList()
 
         if (repeatedArtists.isNotEmpty()) {
@@ -1161,7 +1164,7 @@ class MusicRepository(context: Context) {
             .asSequence()
             .firstOrNull { it.first == "ARTIST" && it.second.isNotBlank() }
             ?.second
-            ?.trim()
+            ?.let(PersianTextNormalizer::display)
             ?.takeIf { it.isNotBlank() }
     }
 
@@ -1274,12 +1277,12 @@ class MusicRepository(context: Context) {
             raw.contains('Ã') ||
                 raw.contains('Â') ||
                 raw.contains("\u00E2\u20AC")
-        if (!hasCommonUtf8MojibakeMarkers) return raw
+        if (!hasCommonUtf8MojibakeMarkers) return PersianTextNormalizer.display(raw)
 
         val hasNonLatin1CodePoints = raw.any { it.code > 0xFF }
         if (hasNonLatin1CodePoints && !raw.contains("\u00E2\u20AC")) {
-            // Avoid damaging valid Unicode (for example Vietnamese) with a forced Latin-1 round-trip.
-            return raw
+            // Avoid damaging valid Unicode (for example Persian or Vietnamese) with a forced Latin-1 round-trip.
+            return PersianTextNormalizer.display(raw)
         }
 
         return runCatching {
@@ -1287,7 +1290,7 @@ class MusicRepository(context: Context) {
             val repairedHasMoreReplacementChars =
                 repaired.count { it == '\uFFFD' } > raw.count { it == '\uFFFD' }
             if (repaired.isBlank() || repairedHasMoreReplacementChars) raw else repaired
-        }.getOrDefault(raw)
+        }.getOrDefault(PersianTextNormalizer.display(raw)).let(PersianTextNormalizer::display)
     }
 
     private fun titleFromDisplayName(displayName: String?): String? {
@@ -1380,14 +1383,13 @@ class MusicRepository(context: Context) {
                 null
             }
             val pathTitle = if (!filePath.isNullOrBlank()) {
-                File(filePath).nameWithoutExtension
-                    .trim()
+                PersianTextNormalizer.display(File(filePath).nameWithoutExtension)
                     .takeIf { it.isNotBlank() }
             } else {
                 null
             }
 
-            val title = if (!rawTitle.isNullOrBlank() && !isLikelyCorruptedMetadata(rawTitle)) {
+            val title = if (!rawTitle.isNullOrBlank() && !isLikelyCorruptedMetadata(rawTitle) && !PersianTextNormalizer.isMissingOrCorrupt(rawTitle)) {
                 rawTitle
             } else {
                 selectBestMetadataText(rawTitle, displayNameTitle, pathTitle)
@@ -1401,7 +1403,7 @@ class MusicRepository(context: Context) {
                 ?: rawArtist?.takeUnless { isUnknownArtistValue(it) }
                 ?: "Unknown Artist"
             
-            val album = normalizeMetadataText(cursor.getString(indices.album))?.trim() ?: "Unknown Album"
+            val album = normalizeMetadataText(cursor.getString(indices.album))?.trim()?.takeUnless { PersianTextNormalizer.isMissingOrCorrupt(it) } ?: "Unknown Album"
             val albumId = cursor.getLong(indices.albumId)
             val duration = cursor.getLong(indices.duration)
             val rawTrack = cursor.getInt(indices.track)

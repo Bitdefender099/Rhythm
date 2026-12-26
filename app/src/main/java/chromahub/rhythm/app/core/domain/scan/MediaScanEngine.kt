@@ -32,6 +32,7 @@ import androidx.core.net.toUri
 import androidx.core.content.edit
 import chromahub.rhythm.app.infrastructure.provider.RhythmAlbumArtProvider
 import chromahub.rhythm.app.util.StoragePathUtils
+import chromahub.rhythm.app.util.PersianTextNormalizer
 import java.util.Locale
 
 /**
@@ -52,7 +53,12 @@ class MediaScanEngine(
         private const val BATCH_SIZE = 100
 
         fun mediaScanSelection(minimumDuration: Long = 0L): String {
-            val baseSelection = "(${MediaStore.Audio.Media.IS_MUSIC} = 1 OR ${MediaStore.Audio.Media.MIME_TYPE} LIKE 'audio/%' OR ${MediaStore.Audio.Media.MIME_TYPE} = 'video/mp4' OR ${MediaStore.Audio.Media.MIME_TYPE} = 'video/x-matroska' OR ${MediaStore.Audio.Media.MIME_TYPE} = 'application/x-matroska')"
+            // Include IS_MUSIC=0 rows when their filename or MIME still identifies audio.
+            val extensionSelection = StoragePathUtils.DEFAULT_AUDIO_EXTENSIONS
+                .joinToString(" OR ", "(", ")") { ext ->
+                    "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE '%.$ext'"
+                }
+            val baseSelection = "(${MediaStore.Audio.Media.IS_MUSIC} = 1 OR ${MediaStore.Audio.Media.MIME_TYPE} LIKE 'audio/%' OR $extensionSelection)"
             return if (minimumDuration > 0L) {
                 "$baseSelection AND ${MediaStore.Audio.Media.DURATION} >= $minimumDuration"
             } else {
@@ -121,7 +127,8 @@ class MediaScanEngine(
             MediaStore.Audio.Media.DATE_ADDED,
             MediaStore.Audio.Media.DATE_MODIFIED,
             MediaStore.Audio.Media.SIZE,
-            MediaStore.Audio.Media.DATA
+            MediaStore.Audio.Media.DATA,
+            MediaStore.MediaColumns.MIME_TYPE
         ).apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 add(MediaStore.Audio.Media.GENRE)
@@ -164,6 +171,7 @@ class MediaScanEngine(
                 val colCdTrackNumber = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) cursor.getColumnIndex(MediaStore.Audio.Media.CD_TRACK_NUMBER) else -1
                 val colRelPath = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH) else -1
                 val colDispName = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                val colMime = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
 
             var processed = 0
             var lastProgressEmitTime = 0L
@@ -179,17 +187,22 @@ class MediaScanEngine(
                         val disp = cursor.getString(colDispName)
                         if (!rel.isNullOrBlank() && !disp.isNullOrBlank()) {
                             val extStorage = android.os.Environment.getExternalStorageDirectory().absolutePath
-                            path = "$extStorage/$rel$disp"
+                            path = "$extStorage/${rel.trim('/')}/$disp"
                         }
                     }
-                    val normPath = path?.let { StoragePathUtils.sanitizeAndNormalizePath(it) }
-                    if (!normPath.isNullOrBlank()) {
-                        if (seenPaths.contains(normPath)) continue
+                    val displayName = if (colDispName >= 0) cursor.getString(colDispName) else null
+                    val candidateName = displayName ?: path.orEmpty()
+                    val mimeType = if (colMime >= 0) cursor.getString(colMime).orEmpty() else ""
+                    val extension = candidateName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                    val permittedExtensions = (allowedFormats ?: StoragePathUtils.DEFAULT_AUDIO_EXTENSIONS)
+                        .map { it.lowercase(Locale.ROOT).removePrefix(".") }.toSet()
+                    if (extension.isNotEmpty() && extension !in permittedExtensions) continue
+                    if (extension.isEmpty() && !mimeType.startsWith("audio/", ignoreCase = true)) continue
 
-                        if (allowedFormats != null) {
-                            val ext = normPath.substringAfterLast('.', "").lowercase(Locale.ROOT)
-                            if (ext.isNotEmpty() && !allowedFormats.contains(ext)) continue
-                        }
+                    val normPath = path?.let { StoragePathUtils.sanitizeAndNormalizePath(it) }
+                    val pathKey = normPath?.let(StoragePathUtils::pathIdentityKey)
+                    if (!normPath.isNullOrBlank()) {
+                        if (pathKey != null && pathKey in seenPaths) continue
 
                         if (mediaScanMode == MediaScanMode.WHITELIST) {
                             val isFolderWhitelisted = whitelistedFolders.isNotEmpty() &&
@@ -204,7 +217,7 @@ class MediaScanEngine(
                             if (isBlacklisted) continue
                         }
 
-                        seenPaths.add(normPath)
+                        seenPaths.add(pathKey ?: normPath)
                     } else {
                         if (mediaScanMode == MediaScanMode.WHITELIST) {
                             val isSongWhitelisted = whitelistedSongs.isNotEmpty() &&
@@ -223,7 +236,12 @@ class MediaScanEngine(
                     val losslessArtwork = appSettings.isLosslessArtworkActive.value
 
                     // Differential check: reuse existing DB record if unmodified and timestamps are in ms
-                    val existing = existingDbSongs[id] ?: (if (!forceRefresh && !normPath.isNullOrBlank()) dateAddedResolver.findExistingByPath(normPath) else null)
+                    val existingCandidate = existingDbSongs[id] ?: (if (!forceRefresh && !normPath.isNullOrBlank()) dateAddedResolver.findExistingByPath(normPath) else null)
+                    val existing = existingCandidate?.takeUnless {
+                        PersianTextNormalizer.isMissingOrCorrupt(it.title) ||
+                            PersianTextNormalizer.isMissingOrCorrupt(it.artist) ||
+                            PersianTextNormalizer.isMissingOrCorrupt(it.album)
+                    }
 
                     if (existing != null && existing.dateModified == dateModified && existing.dateAdded >= 100_000_000_000L) {
                         val defaultArt = Uri.withAppendedPath(
@@ -252,10 +270,19 @@ class MediaScanEngine(
                             )
                         }
                         val contentUri = Uri.withAppendedPath(collection, id).toString()
-                        scannedSongs.add(existing.copy(id = id, uri = contentUri, artworkUri = existingArt))
+                        scannedSongs.add(existing.copy(
+                            id = id,
+                            uri = contentUri,
+                            artworkUri = existingArt,
+                            title = PersianTextNormalizer.display(existing.title),
+                            artist = PersianTextNormalizer.display(existing.artist).ifBlank { "Unknown Artist" },
+                            album = PersianTextNormalizer.display(existing.album).ifBlank { "Unknown Album" },
+                            albumArtist = existing.albumArtist?.let(PersianTextNormalizer::display)
+                        ))
                         seenIds.add(id)
                     } else {
-                        val rawTitle = cursor.getString(colTitle) ?: "Unknown Title"
+                        val rawTitle = cursor.getString(colTitle)
+                        val storeTitleMissing = PersianTextNormalizer.isMissingOrCorrupt(rawTitle)
                         val rawArtist = cursor.getString(colArtist) ?: "<unknown>"
                         val rawAlbum = cursor.getString(colAlbum) ?: "Unknown Album"
                         val albumId = cursor.getLong(colAlbumId).toString()
@@ -268,11 +295,11 @@ class MediaScanEngine(
                         val rawGenre = if (colGenre >= 0) cursor.getString(colGenre) else null
                         val rawAlbumArtist = if (colAlbumArtist >= 0) cursor.getString(colAlbumArtist) else null
 
-                        var title = chromahub.rhythm.app.util.MetadataHeuristics.normalizeMetadataText(rawTitle) ?: rawTitle
-                        var artist = chromahub.rhythm.app.util.MetadataHeuristics.normalizeMetadataText(rawArtist) ?: rawArtist
-                        var album = chromahub.rhythm.app.util.MetadataHeuristics.normalizeMetadataText(rawAlbum) ?: rawAlbum
-                        var genre = rawGenre?.let { chromahub.rhythm.app.util.MetadataHeuristics.normalizeMetadataText(it) }
-                        var albumArtist = rawAlbumArtist?.let { chromahub.rhythm.app.util.MetadataHeuristics.normalizeMetadataText(it) }
+                        var title = PersianTextNormalizer.titleFromFilename(rawTitle, displayName ?: path)
+                        var artist = PersianTextNormalizer.display(rawArtist).takeUnless { PersianTextNormalizer.isMissingOrCorrupt(it) } ?: "Unknown Artist"
+                        var album = PersianTextNormalizer.display(rawAlbum).takeUnless { PersianTextNormalizer.isMissingOrCorrupt(it) } ?: "Unknown Album"
+                        var genre = rawGenre?.let(PersianTextNormalizer::display)
+                        var albumArtist = rawAlbumArtist?.let(PersianTextNormalizer::display)
 
                         var discNumber = when {
                             discFromStore > 0 -> discFromStore
@@ -324,24 +351,24 @@ class MediaScanEngine(
                                             }
                                         }
                                         val tagTitle = propertyMap["TITLE"]?.firstOrNull()?.trim()
-                                        if (!tagTitle.isNullOrBlank() && (title == "Unknown Title" || chromahub.rhythm.app.util.MetadataHeuristics.isLikelyCorruptedMetadata(title))) {
-                                            title = chromahub.rhythm.app.util.MetadataHeuristics.normalizeMetadataText(tagTitle) ?: tagTitle
+                                        if (!tagTitle.isNullOrBlank() && (storeTitleMissing || PersianTextNormalizer.isMissingOrCorrupt(title) || chromahub.rhythm.app.util.MetadataHeuristics.isLikelyCorruptedMetadata(title))) {
+                                            title = PersianTextNormalizer.display(tagTitle)
                                         }
                                         val tagArtist = propertyMap["ARTIST"]?.firstOrNull()?.trim()
-                                        if (!tagArtist.isNullOrBlank() && (artist == "<unknown>" || chromahub.rhythm.app.util.MetadataHeuristics.isLikelyCorruptedMetadata(artist))) {
-                                            artist = chromahub.rhythm.app.util.MetadataHeuristics.normalizeMetadataText(tagArtist) ?: tagArtist
+                                        if (!tagArtist.isNullOrBlank() && (PersianTextNormalizer.isMissingOrCorrupt(artist) || chromahub.rhythm.app.util.MetadataHeuristics.isLikelyCorruptedMetadata(artist))) {
+                                            artist = PersianTextNormalizer.display(tagArtist)
                                         }
                                         val tagAlbum = propertyMap["ALBUM"]?.firstOrNull()?.trim()
-                                        if (!tagAlbum.isNullOrBlank() && (album == "Unknown Album" || chromahub.rhythm.app.util.MetadataHeuristics.isLikelyCorruptedMetadata(album))) {
-                                            album = chromahub.rhythm.app.util.MetadataHeuristics.normalizeMetadataText(tagAlbum) ?: tagAlbum
+                                        if (!tagAlbum.isNullOrBlank() && (PersianTextNormalizer.isMissingOrCorrupt(album) || chromahub.rhythm.app.util.MetadataHeuristics.isLikelyCorruptedMetadata(album))) {
+                                            album = PersianTextNormalizer.display(tagAlbum)
                                         }
                                         val tagAlbumArtist = (propertyMap["ALBUMARTIST"] ?: propertyMap["ALBUM ARTIST"] ?: propertyMap["ALBUM_ARTIST"])?.firstOrNull()?.trim()
                                         if (!tagAlbumArtist.isNullOrBlank() && (albumArtist.isNullOrBlank() || chromahub.rhythm.app.util.MetadataHeuristics.isLikelyCorruptedMetadata(albumArtist))) {
-                                            albumArtist = chromahub.rhythm.app.util.MetadataHeuristics.normalizeMetadataText(tagAlbumArtist) ?: tagAlbumArtist
+                                            albumArtist = PersianTextNormalizer.display(tagAlbumArtist)
                                         }
                                         val tagGenre = propertyMap["GENRE"]?.firstOrNull()?.trim()
                                         if (!tagGenre.isNullOrBlank() && (genre.isNullOrBlank() || chromahub.rhythm.app.util.MetadataHeuristics.isLikelyCorruptedMetadata(genre))) {
-                                            genre = chromahub.rhythm.app.util.MetadataHeuristics.normalizeMetadataText(tagGenre) ?: tagGenre
+                                            genre = PersianTextNormalizer.display(tagGenre)
                                         }
                                     }
                                 }
@@ -548,7 +575,7 @@ class MediaScanEngine(
 
                         val ext = file.extension.lowercase(Locale.ROOT)
                         val isSupported = if (allowedFormats != null) {
-                            allowedFormats.contains(ext)
+                            allowedFormats.any { it.removePrefix(".").equals(ext, ignoreCase = true) }
                         } else {
                             defaultAudioExtensions.contains(ext)
                         }
@@ -556,15 +583,16 @@ class MediaScanEngine(
 
                         val absolutePath = file.absolutePath
                         val normPath = StoragePathUtils.sanitizeAndNormalizePath(absolutePath)
-                        if (seenPaths.contains(normPath)) return@forEach
+                        val pathKey = StoragePathUtils.pathIdentityKey(normPath)
+                        if (seenPaths.contains(pathKey)) return@forEach
 
                         val existing = dateAddedResolver.findExistingByPath(normPath)
-                        val fileId = "file_${normPath.hashCode()}"
+                        val fileId = PersianTextNormalizer.stablePathId(normPath)
 
                         if (existing != null && file.lastModified() == existing.dateModified && existing.duration >= minimumDuration) {
                             val resolvedId = existing.id.ifEmpty { fileId }
                             discovered.add(existing.copy(id = resolvedId))
-                            seenPaths.add(normPath)
+                            seenPaths.add(pathKey)
                             seenIds.add(resolvedId)
                             return@forEach
                         }
@@ -572,7 +600,7 @@ class MediaScanEngine(
                         val entity = createSongEntityFromFile(file, fileId, preferSongArtwork, losslessArtwork, minimumDuration)
                         if (entity != null) {
                             discovered.add(entity)
-                            seenPaths.add(normPath)
+                            seenPaths.add(pathKey)
                             seenIds.add(fileId)
 
                             try {
@@ -598,7 +626,7 @@ class MediaScanEngine(
         losslessArtwork: Boolean,
         minimumDuration: Long
     ): SongEntity? {
-        var title = file.nameWithoutExtension
+        var title = PersianTextNormalizer.display(file.nameWithoutExtension)
         var artist = "Unknown Artist"
         var album = "Unknown Album"
         var albumArtist: String? = null
@@ -614,13 +642,13 @@ class MediaScanEngine(
                 val propertyMap = metadata?.propertyMap ?: emptyMap()
 
                 propertyMap["TITLE"]?.firstOrNull()?.trim()?.takeIf { it.isNotBlank() }?.let {
-                    title = chromahub.rhythm.app.util.MetadataHeuristics.normalizeMetadataText(it) ?: it
+                    title = PersianTextNormalizer.display(it)
                 }
                 propertyMap["ARTIST"]?.firstOrNull()?.trim()?.takeIf { it.isNotBlank() }?.let {
-                    artist = chromahub.rhythm.app.util.MetadataHeuristics.normalizeMetadataText(it) ?: it
+                    artist = PersianTextNormalizer.display(it)
                 }
                 propertyMap["ALBUM"]?.firstOrNull()?.trim()?.takeIf { it.isNotBlank() }?.let {
-                    album = chromahub.rhythm.app.util.MetadataHeuristics.normalizeMetadataText(it) ?: it
+                    album = PersianTextNormalizer.display(it)
                 }
                 (propertyMap["ALBUMARTIST"] ?: propertyMap["ALBUM ARTIST"] ?: propertyMap["ALBUM_ARTIST"])?.firstOrNull()?.trim()?.takeIf { it.isNotBlank() }?.let {
                     albumArtist = chromahub.rhythm.app.util.MetadataHeuristics.normalizeMetadataText(it) ?: it

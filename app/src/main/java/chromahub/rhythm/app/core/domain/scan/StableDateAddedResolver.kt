@@ -10,6 +10,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.edit
 import chromahub.rhythm.app.features.local.data.database.entity.SongEntity
+import chromahub.rhythm.app.util.PersianTextNormalizer
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -56,17 +57,12 @@ class StableDateAddedResolver(
 
         fun normalizePath(path: String?): String {
             if (path.isNullOrBlank()) return ""
-            return path.trim()
-                .replace('\\', '/')
-                .trimEnd('/')
-                .lowercase(Locale.ROOT)
+            return PersianTextNormalizer.pathIdentity(path).trimEnd('/')
         }
 
         fun normalizeMetadata(value: String?): String {
             if (value.isNullOrBlank()) return ""
-            return value.trim()
-                .lowercase(Locale.ROOT)
-                .replace(Regex("""\s+"""), " ")
+            return PersianTextNormalizer.matchKey(value).replace(Regex("""\s+"""), " ")
         }
 
         fun isUnknownTitle(title: String?): Boolean {

@@ -104,6 +104,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.room.withTransaction
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import chromahub.rhythm.app.worker.PendingDeleteReminderWorker
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import chromahub.rhythm.app.features.local.data.database.RhythmDatabase
@@ -129,6 +134,9 @@ import chromahub.rhythm.app.util.LyricsParser
 import chromahub.rhythm.app.util.ServiceStartUtils
 import chromahub.rhythm.app.utils.StatusBroadcaster
 import chromahub.rhythm.app.shared.data.repository.PlaybackStatsRepository
+import chromahub.rhythm.app.shared.data.repository.DislikeDeleteRepository
+import chromahub.rhythm.app.shared.data.repository.DislikedTrack
+import chromahub.rhythm.app.shared.data.repository.DeleteReminderPreference
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -585,6 +593,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     // Main music data
     private val _songs = MutableStateFlow<List<Song>>(emptyList())
     val songs: StateFlow<List<Song>> = _songs.asStateFlow()
+    private val dislikeDeleteRepository = DislikeDeleteRepository.getInstance(application)
+    val dislikedTracks: StateFlow<List<DislikedTrack>> = dislikeDeleteRepository.tracks
+    val dislikedSongIds: StateFlow<Set<String>> = dislikeDeleteRepository.dislikedIds
+    val pendingDeleteQueue: StateFlow<List<DislikedTrack>> = dislikeDeleteRepository.pendingDeleteQueue
+    val deleteReminderPreference: StateFlow<DeleteReminderPreference> = dislikeDeleteRepository.reminderPreference
     
     // LRU cache for file paths to avoid repeated ContentResolver queries
     private val pathCache = LruCache<String, String>(1000)
@@ -598,17 +611,23 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val blacklistedIds: List<String>,
         val blacklistedFolders: List<String>,
         val whitelistedIds: List<String>,
-        val whitelistedFolders: List<String>
+        val whitelistedFolders: List<String>,
+        val dislikedIds: Set<String>
     )
 
     private val filterSettingsFlow = combine(
-        appSettings.mediaScanMode,
-        appSettings.blacklistedSongs,
-        appSettings.blacklistedFolders,
-        appSettings.whitelistedSongs,
-        appSettings.whitelistedFolders
-    ) { mode, blacklistedIds, blacklistedFolders, whitelistedIds, whitelistedFolders ->
-        FilterSettings(mode, blacklistedIds, blacklistedFolders, whitelistedIds, whitelistedFolders)
+        combine(
+            appSettings.mediaScanMode,
+            appSettings.blacklistedSongs,
+            appSettings.blacklistedFolders,
+            appSettings.whitelistedSongs,
+            appSettings.whitelistedFolders
+        ) { mode, blacklistedIds, blacklistedFolders, whitelistedIds, whitelistedFolders ->
+            FilterSettings(mode, blacklistedIds, blacklistedFolders, whitelistedIds, whitelistedFolders, emptySet())
+        },
+        dislikeDeleteRepository.dislikedIds
+    ) { settings, dislikedIds ->
+        settings.copy(dislikedIds = dislikedIds)
     }.distinctUntilChanged()
 
     // Filtered songs excluding blacklisted ones and including only whitelisted ones (both songs and folders)
@@ -617,6 +636,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         filterSettingsFlow
     ) { songs: List<Song>, settings: FilterSettings ->
         filterSongsAsync(songs, settings.mode, settings.blacklistedIds, settings.blacklistedFolders, settings.whitelistedIds, settings.whitelistedFolders)
+            .filterNot { it.id in settings.dislikedIds }
     }.distinctUntilChanged().conflate().flowOn(Dispatchers.IO).stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
 
     // Paginated streams for Paging 3 Compose views
@@ -934,6 +954,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val _currentSong = MutableStateFlow<Song?>(null)
+    private var recentlyReleasedDeleteMediaId: String? = null
     val currentSong: StateFlow<Song?> = _currentSong.asStateFlow()
 
     val currentPlaybackQuality: StateFlow<PlaybackQualityInfo?> = MediaPlaybackService.currentPlaybackQuality
@@ -1143,6 +1164,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     
     // Handle queue action choice from dialog
     fun handleQueueActionChoice(song: Song, clearQueue: Boolean) {
+        if (song.id in dislikedSongIds.value) return
         _queueActionRequest.value = null
         if (clearQueue) {
             val keepShuffle = appSettings.keepShuffleOnSelection.value && _isShuffleEnabled.value
@@ -1242,6 +1264,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         Log.d(TAG, "Initializing MusicViewModel")
+        setDeleteReminderPreference(DeleteReminderPreference.MONTHLY)
         startLibrarySetupCompletionMonitor()
         
         // Single coroutine for main initialization to ensure proper ordering
@@ -1753,9 +1776,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 if (savedIds.isNotEmpty() && savedIndex >= 0 && appSettings.queuePersistenceEnabled.value) {
                     viewModelScope.launch {
                         try {
-                            val restoredSongs = repository.getSongsByIds(savedIds)
+                            val allRestoredSongs = repository.getSongsByIds(savedIds)
+                            val savedCurrentId = allRestoredSongs.getOrNull(savedIndex)?.id
+                            val nextPlayableId = allRestoredSongs.drop((savedIndex + 1).coerceAtMost(allRestoredSongs.size))
+                                .firstOrNull { it.id !in dislikedSongIds.value }?.id
+                            val restoredSongs = allRestoredSongs.filterNot { it.id in dislikedSongIds.value }
                             if (restoredSongs.isNotEmpty() && _currentQueue.value.songs.isEmpty()) {
-                                val validIndex = savedIndex.coerceIn(0, restoredSongs.size - 1)
+                                val preferredId = savedCurrentId?.takeIf { id -> restoredSongs.any { it.id == id } } ?: nextPlayableId
+                                val validIndex = preferredId?.let { id -> restoredSongs.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+                                    ?: savedIndex.coerceIn(0, restoredSongs.size - 1)
                                 _currentQueue.value = Queue(restoredSongs, validIndex)
                                 val currentSong = restoredSongs.getOrNull(validIndex)
                                 _currentSong.value = currentSong
@@ -1791,6 +1820,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     restoredSongs = songIds.mapNotNull { songId -> songsById[songId] }
                 }
                 val songsById = (_songs.value + restoredSongs).associateBy { it.id }
+                val savedCurrentId = restoredSongs.getOrNull(savedIndex)?.id
+                val nextPlayableId = restoredSongs.drop((savedIndex + 1).coerceAtMost(restoredSongs.size))
+                    .firstOrNull { it.id !in dislikedSongIds.value }?.id
+                restoredSongs = restoredSongs.filterNot { it.id in dislikedSongIds.value }
                 
                 // Remove songs that no longer exist from the queue
                 if (restoredSongs.size != songIds.size) {
@@ -1803,7 +1836,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 if (savedOriginalIds.isNotEmpty() && !queueStateHolder.hasOriginalQueue()) {
                     val restoredOriginalSongs = repository.getSongsByIds(savedOriginalIds).ifEmpty {
                         savedOriginalIds.mapNotNull { origId -> songsById[origId] }
-                    }
+                    }.filterNot { it.id in dislikedSongIds.value }
                     if (restoredOriginalSongs.isNotEmpty()) {
                         queueStateHolder.restoreOriginalQueueState(
                             restoredOriginalSongs,
@@ -1815,7 +1848,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 
                 if (restoredSongs.isNotEmpty()) {
                     // Validate the saved index
-                    val validIndex = savedIndex.coerceIn(0, restoredSongs.size - 1)
+                    val preferredCurrentId = savedCurrentId?.takeIf { id -> restoredSongs.any { it.id == id } } ?: nextPlayableId
+                    val validIndex = preferredCurrentId?.let { id -> restoredSongs.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+                        ?: savedIndex.coerceIn(0, restoredSongs.size - 1)
                     val savedPosition = appSettings.savedPlaybackPosition.value
                     val restoredSongIds = restoredSongs.map { it.id }
                     
@@ -3239,7 +3274,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             val count = context.contentResolver.delete(song.uri, null, null)
                             success = count > 0
                         } catch (e: Exception) {
-                            if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && e is android.app.RecoverableSecurityException) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && e is android.app.RecoverableSecurityException) {
                                 _pendingDeleteRequest.value = PendingDeleteRequest(e.userAction.actionIntent.intentSender, song)
                                 return@withContext -1
                             }
@@ -3278,7 +3313,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         try {
                             getApplication<Application>().contentResolver.delete(song.uri, null, null)
                         } catch (e: Exception) {
@@ -5062,6 +5097,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         extras.putString(QueueTimelinePolicy.EXTRA_ORIGINAL_TITLE, song.title)
         extras.putString(QueueTimelinePolicy.EXTRA_ORIGINAL_ARTIST, song.artist)
         extras.putString(QueueTimelinePolicy.EXTRA_ORIGINAL_ALBUM, song.album)
+        extras.putString(QueueTimelinePolicy.EXTRA_ORIGINAL_GENRE, song.genre)
         return extras
     }
 
@@ -5365,6 +5401,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         
         val song = _currentQueue.value.songs[index]
+        if (song.id in dislikedSongIds.value) return
         Log.d(TAG, "Playing song at index $index: ${song.title}")
         
         mediaController?.let { controller ->
@@ -5397,6 +5434,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      * Play a song - finds it in the queue or adds it
      */
     fun playSong(song: Song) {
+        if (song.id in dislikedSongIds.value) {
+            Log.w(TAG, "Blocked playback of disliked track: ${song.title}")
+            return
+        }
         Log.d(TAG, "Playing song: ${song.title}")
 
         if (!canStartPlayback("playSong")) {
@@ -6122,13 +6163,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         startIndex: Int,
         insertAfterCurrent: Boolean
     ) {
-        if (songs.isEmpty()) return
+        val selectedId = songs.getOrNull(startIndex)?.id
+        val playableSongs = songs.filterNot { it.id in dislikedSongIds.value }
+        if (playableSongs.isEmpty()) return
 
-        val validStartIndex = startIndex.coerceIn(0, songs.lastIndex)
+        val validStartIndex = selectedId?.let { id -> playableSongs.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+            ?: startIndex.coerceIn(0, playableSongs.lastIndex)
 
         viewModelScope.launch(Dispatchers.Default) {
             try {
-                val mediaItems = songs.map { it.toMediaItem() }
+                val mediaItems = playableSongs.map { it.toMediaItem() }
 
                 withContext(Dispatchers.Main) {
                     mediaController?.let { controller ->
@@ -6146,7 +6190,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         }
 
                         val insertIndex = calculatedInsertIndex.coerceIn(0, currentQueueSongs.size)
-                        currentQueueSongs.addAll(insertIndex, songs)
+                        currentQueueSongs.addAll(insertIndex, playableSongs)
                         controller.addMediaItems(insertIndex, mediaItems)
 
                         val isPlayingOrActive = (controller.playbackState == Player.STATE_READY || controller.playbackState == Player.STATE_BUFFERING) &&
@@ -6166,9 +6210,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
                             val toastContext = getApplication<android.app.Application>().applicationContext
                             val msg = if (insertAfterCurrent) {
-                                "${songs.size} ${if (songs.size == 1) "song" else "songs"} will play next"
+                                "${playableSongs.size} ${if (playableSongs.size == 1) "song" else "songs"} will play next"
                             } else {
-                                "Added ${songs.size} ${if (songs.size == 1) "song" else "songs"} to queue"
+                                "Added ${playableSongs.size} ${if (playableSongs.size == 1) "song" else "songs"} to queue"
                             }
                             android.widget.Toast.makeText(toastContext, msg, android.widget.Toast.LENGTH_SHORT).show()
 
@@ -6248,7 +6292,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playQueue(songs: List<Song>, enableShuffle: Boolean? = null, startIndex: Int = 0, pinStartIndex: Boolean = false) {
-        Log.d(TAG, "Playing queue with ${songs.size} songs, shuffle: $enableShuffle, startIndex: $startIndex, pinStartIndex: $pinStartIndex")
+        val selectedId = songs.getOrNull(startIndex)?.id
+        val playableSongs = songs.filterNot { it.id in dislikedSongIds.value }
+        if (playableSongs.isEmpty()) {
+            Log.w(TAG, "Ignoring queue containing only disliked tracks")
+            return
+        }
+        val playableStartIndex = selectedId?.let { id -> playableSongs.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+            ?: startIndex.coerceIn(0, playableSongs.lastIndex)
+        Log.d(TAG, "Playing queue with ${playableSongs.size} playable songs, shuffle: $enableShuffle, startIndex: $playableStartIndex, pinStartIndex: $pinStartIndex")
 
         if (!canStartPlayback("playQueue")) {
             return
@@ -6259,16 +6311,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _currentLyrics.value = null
         currentFetchingSongId = null
         
-        if (songs.isEmpty()) {
+        if (playableSongs.isEmpty()) {
             Log.e(TAG, "Cannot play empty queue")
             return
         }
         
-        // Validate startIndex
-        val validStartIndex = startIndex.coerceIn(0, songs.size - 1)
-        if (startIndex != validStartIndex) {
-            Log.w(TAG, "startIndex $startIndex out of bounds, using $validStartIndex")
-        }
+        val validStartIndex = playableStartIndex
         
         // Build media items on a background thread to avoid blocking the main thread
         viewModelScope.launch(Dispatchers.Default) {
@@ -6278,16 +6326,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val shouldPinStart = pinStartIndex || (enableShuffle == true && validStartIndex > 0)
 
                 val finalSongs = if (isManualShuffle) {
-                    QueueBoard.buildShuffledQueue(songs, validStartIndex, shouldPinStart).songs
+                    QueueBoard.buildShuffledQueue(playableSongs, validStartIndex, shouldPinStart).songs
                 } else {
-                    songs
+                    playableSongs
                 }
 
                 // If manual shuffle was applied, the starting index in the final list is 0.
                 // If ExoPlayer shuffle is used without a pinned starting song, pick a random start index so ExoPlayer's shuffle order doesn't always start on song 0.
                 val finalStartIndex = when {
                     isManualShuffle -> 0
-                    enableShuffle == true && !shouldPinStart && songs.size > 1 -> kotlin.random.Random.nextInt(songs.size)
+                    enableShuffle == true && !shouldPinStart && playableSongs.size > 1 -> kotlin.random.Random.nextInt(playableSongs.size)
                     else -> validStartIndex
                 }
 
@@ -6329,7 +6377,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         
                         // Set original queue state if shuffle is enabled
                         if (enableShuffle == true) {
-                            queueStateHolder.saveOriginalQueueState(songs, queueStateHolder.currentQueueSourceName.value)
+                            queueStateHolder.saveOriginalQueueState(playableSongs, queueStateHolder.currentQueueSourceName.value)
                         } else {
                             queueStateHolder.clearOriginalQueue()
                         }
@@ -7016,6 +7064,150 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     
+    fun dislikeSong(song: Song, queueForDelete: Boolean) {
+        appSettings.smartEqLearning.recordSignal(
+            chromahub.rhythm.app.infrastructure.audio.peq.SmartEqTrackContext(song.id, song.title, song.artist, song.genre.orEmpty(), ""),
+            liked = false
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            dislikeDeleteRepository.markDisliked(song, queueForDelete)
+            withContext(Dispatchers.Main.immediate) {
+                if (queueStateHolder.hasOriginalQueue()) {
+                    queueStateHolder.saveOriginalQueueState(
+                        queueStateHolder.originalQueueOrder.filterNot { it.id in dislikedSongIds.value },
+                        queueStateHolder.currentQueueSourceName.value
+                    )
+                }
+                if (song.id in _favoriteSongs.value) toggleFavoriteInternal(song, restoreIfDisliked = false)
+                val controller = mediaController ?: return@withContext
+                val queue = _currentQueue.value
+                val currentSongId = controller.currentMediaItem?.mediaId ?: _currentSong.value?.id
+                if (queue.songs.none { it.id == song.id }) {
+                    if (currentSongId == song.id) {
+                        recentlyReleasedDeleteMediaId = song.id
+                        controller.stop()
+                        controller.clearMediaItems()
+                        _currentQueue.value = Queue(emptyList(), -1)
+                        _currentSong.value = null
+                        _isPlaying.value = false
+                        _progress.value = 0f
+                        saveQueueToPersistence()
+                    }
+                    return@withContext
+                }
+                val currentIndex = controller.currentMediaItemIndex.takeIf { it != C.INDEX_UNSET }
+                    ?: queue.currentIndex
+            val retained = queue.songs.filterNot { it.id in dislikedSongIds.value }
+            if (currentSongId == song.id) {
+                recentlyReleasedDeleteMediaId = song.id
+                val nextOriginalIndex = queue.songs.indices.firstOrNull { index ->
+                    index > currentIndex && queue.songs[index].id !in dislikedSongIds.value
+                }
+                val nextId = nextOriginalIndex?.let { queue.songs[it].id }
+                val nextIndex = nextId?.let { id -> retained.indexOfFirst { it.id == id } } ?: -1
+                if (nextIndex >= 0) {
+                    playQueue(retained, enableShuffle = _isShuffleEnabled.value, startIndex = nextIndex)
+                } else {
+                    controller.stop()
+                    controller.clearMediaItems()
+                    _currentQueue.value = Queue(emptyList(), -1)
+                    _currentSong.value = null
+                    _isPlaying.value = false
+                    _progress.value = 0f
+                    saveQueueToPersistence()
+                }
+            } else {
+                val currentId = currentSongId
+                val nextIndex = retained.indexOfFirst { it.id == currentId }
+                val indicesToRemove = (0 until controller.mediaItemCount).filter { index ->
+                    controller.getMediaItemAt(index).mediaId == song.id && index != currentIndex
+                }.asReversed()
+                indicesToRemove.forEach { index -> controller.removeMediaItem(index) }
+                if (controller.shuffleModeEnabled) {
+                    viewModelScope.launch {
+                        delay(75L)
+                        syncQueueWithMediaController()
+                        saveQueueToPersistence()
+                    }
+                } else {
+                    _currentQueue.value = Queue(retained, nextIndex.coerceAtLeast(0))
+                    saveQueueToPersistence()
+                }
+            }
+            }
+        }
+    }
+
+    fun restoreDislikedSong(mediaId: String) {
+        viewModelScope.launch(Dispatchers.IO) { dislikeDeleteRepository.restoreToLibrary(mediaId) }
+    }
+
+    fun removeFromPendingDeleteQueue(mediaId: String) {
+        viewModelScope.launch(Dispatchers.IO) { dislikeDeleteRepository.removeFromDeleteQueue(mediaId) }
+    }
+
+    fun markPendingDeleteCompleted(mediaIds: Collection<String>) {
+        viewModelScope.launch(Dispatchers.IO) { dislikeDeleteRepository.markDeleted(mediaIds) }
+    }
+
+    fun setDeleteReminderPreference(preference: DeleteReminderPreference) {
+        dislikeDeleteRepository.setReminderPreference(preference)
+        try {
+            val workManager = WorkManager.getInstance(getApplication<Application>())
+            val intervalDays = when (preference) {
+                DeleteReminderPreference.OFF -> null
+                DeleteReminderPreference.EVERY_10_DAYS -> 10L
+                DeleteReminderPreference.MONTHLY -> 30L
+            }
+            if (intervalDays == null) {
+                workManager.cancelUniqueWork(PendingDeleteReminderWorker.WORK_NAME)
+            } else {
+                val request = PeriodicWorkRequestBuilder<PendingDeleteReminderWorker>(
+                    intervalDays,
+                    TimeUnit.DAYS
+                ).build()
+                workManager.enqueueUniquePeriodicWork(
+                    PendingDeleteReminderWorker.WORK_NAME,
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    request
+                )
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "Failed to schedule pending-delete reminder", error)
+        }
+    }
+
+    /**
+     * Wait for playback to stop or advance and Media3 to remove the target before deletion.
+     */
+    suspend fun prepareForDeletion(song: Song): Boolean = prepareForDeletion(song.id)
+
+    suspend fun prepareForDeletion(mediaId: String): Boolean = withContext(Dispatchers.Main.immediate) {
+        val controller = mediaController ?: return@withContext (_currentSong.value?.id != mediaId)
+        val isActiveTarget = controller.currentMediaItem?.mediaId == mediaId || _currentSong.value?.id == mediaId
+        val wasRecentlyReleased = recentlyReleasedDeleteMediaId == mediaId
+        val isQueuedTarget = (0 until controller.mediaItemCount).any { index ->
+            controller.getMediaItemAt(index).mediaId == mediaId
+        }
+        if (!isActiveTarget && !isQueuedTarget && !wasRecentlyReleased) return@withContext true
+        kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+            fun targetStillRetained(): Boolean =
+                controller.currentMediaItem?.mediaId == mediaId ||
+                    _currentSong.value?.id == mediaId ||
+                    (0 until controller.mediaItemCount).any { index ->
+                        controller.getMediaItemAt(index).mediaId == mediaId
+                    }
+
+            while (targetStillRetained()) {
+                delay(50L)
+            }
+            if (recentlyReleasedDeleteMediaId == mediaId) {
+                recentlyReleasedDeleteMediaId = null
+            }
+            !targetStillRetained()
+        } ?: false
+    }
+
     fun toggleFavorite() {
         _currentSong.value?.let { song ->
             toggleFavorite(song)
@@ -7025,8 +7217,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Toggle favorite status for a specific song
      */
-    fun toggleFavorite(song: Song) {
+    fun toggleFavorite(song: Song) = toggleFavoriteInternal(song, restoreIfDisliked = true)
+
+    private fun toggleFavoriteInternal(song: Song, restoreIfDisliked: Boolean) {
         val songId = song.id
+        if (restoreIfDisliked && songId in dislikedSongIds.value) {
+            viewModelScope.launch(Dispatchers.IO) { dislikeDeleteRepository.restoreToLibrary(songId) }
+        }
         val currentFavorites = _favoriteSongs.value.toMutableSet()
         
         if (currentFavorites.contains(songId)) {
@@ -7050,6 +7247,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
             savePlaylists(immediate = true)
         } else {
+            appSettings.smartEqLearning.recordSignal(
+                chromahub.rhythm.app.infrastructure.audio.peq.SmartEqTrackContext(song.id, song.title, song.artist, song.genre.orEmpty(), ""),
+                liked = true
+            )
             Log.d(TAG, "Adding song to favorites: ${song.title}")
             currentFavorites.add(songId)
             
@@ -9042,6 +9243,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      * Add a song to the queue
      */
     fun addSongToQueue(song: Song) {
+        if (song.id in dislikedSongIds.value) return
         Log.d(TAG, "Adding song to queue: ${song.title}")
         
         // Clear any previous error
@@ -9110,6 +9312,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      * Add a song to play next (right after the current song in the queue)
      */
     fun playNext(song: Song) {
+        if (song.id in dislikedSongIds.value) return
         Log.d(TAG, "Adding song to play next: ${song.title}")
         
         // Clear any previous error
@@ -9366,9 +9569,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun addSongsToQueue(songs: List<Song>) {
         viewModelScope.launch {
-            Log.d(TAG, "Adding ${songs.size} songs to queue")
+            val playableSongs = songs.filterNot { it.id in dislikedSongIds.value }
+            Log.d(TAG, "Adding ${playableSongs.size} playable songs to queue")
             
-            if (songs.isEmpty()) {
+            if (playableSongs.isEmpty()) {
                 Log.d(TAG, "No songs to add to queue")
                 return@launch
             }
@@ -9380,7 +9584,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 try {
                     // Build media items in background to avoid UI freeze
                     val mediaItems = withContext(Dispatchers.Default) {
-                        songs.map { it.toMediaItem() }
+                        playableSongs.map { it.toMediaItem() }
                     }
                     
                     // Add items in batches to prevent ANR
@@ -9410,7 +9614,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         // When shuffle is disabled, we can safely update the queue manually
                         val currentQueueSongs = _currentQueue.value.songs.toMutableList()
-                        currentQueueSongs.addAll(songs)
+                        currentQueueSongs.addAll(playableSongs)
                         
                         // Use MediaController index for accuracy
                         val currentIndex = if (controller.currentMediaItemIndex >= 0) {
@@ -9424,7 +9628,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         // Save queue to persistence
                         saveQueueToPersistence()
                         
-                        Log.d(TAG, "Successfully added ${songs.size} songs. Queue now has ${currentQueueSongs.size} songs, current index: $currentIndex")
+                        Log.d(TAG, "Successfully added ${playableSongs.size} songs. Queue now has ${currentQueueSongs.size} songs, current index: $currentIndex")
                     }
                     
                     // Verify sync
@@ -9581,6 +9785,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      * Plays an external audio file that was opened from outside the app
      */
     fun playExternalAudioFile(song: Song, startPositionMs: Long = 0L) {
+        if (song.id in dislikedSongIds.value) return
         Log.d(TAG, "Playing external audio file: ${song.title}, URI: ${song.uri}, startPos=$startPositionMs")
         
         // Add to recently played list
@@ -9641,6 +9846,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         song: Song,
         startPositionMs: Long = 0L
     ) {
+        if (song.id in dislikedSongIds.value) {
+            Log.w(TAG, "Blocked external playback of disliked track: ${song.title}")
+            return
+        }
         Log.d(TAG, "Using controller to play: ${song.title} at ${startPositionMs}ms")
         
         try {
@@ -10137,10 +10346,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
         val currentSongId = controller.currentMediaItem?.mediaId ?: _currentSong.value?.id
         val nextSongs = chromahub.rhythm.app.core.domain.playback.InfiniteShufflePolicy.selectNextBatch(
-            librarySongs = _songs.value,
+            librarySongs = _songs.value.filterNot { it.id in dislikedSongIds.value },
             currentQueueSongs = _currentQueue.value.songs,
             currentSongId = currentSongId
-        )
+        ).filterNot { it.id in dislikedSongIds.value }
         if (nextSongs.isEmpty()) return false
         if (playIfEnded && !canStartPlayback("infiniteShuffle.ended")) return false
 
@@ -10479,6 +10688,175 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
     
+    fun selectEqualizerDspMode(mode: chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode) {
+        appSettings.presetsPrefs.setSmartEqDualApplyEnabled(false)
+        appSettings.presetsPrefs.setSmartEqActiveMatchKey(null)
+        appSettings.presetsPrefs.setSmartEqRestoreSnapshotJson("")
+        appSettings.presetsPrefs.setEqualizerDspMode(mode.storedValue)
+        appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(true)
+        if (mode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64) {
+            appSettings.setAutoEQProfile("")
+            appSettings.presetsPrefs.setAutoEqProfileId(null)
+        }
+    }
+
+    fun saveGraphicEq64Settings(
+        settings: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings,
+        gainsDb: List<Float>
+    ) {
+        val clean = settings.sanitized()
+        require(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.accepts(
+            chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64, clean
+        )) { "Graphic EQ requires exactly 64 peaking filters" }
+        selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64)
+        appSettings.presetsPrefs.setGraphicEq64Json(
+            chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(clean)
+        )
+        appSettings.setEqualizerPreset("Custom")
+        appSettings.setEqualizerBandLevels(gainsDb.take(64).map { it.coerceIn(-15f, 15f) }.joinToString(","))
+        recordSmartEqTuning(gainsDb)
+    }
+
+    /**
+     * Appends one PEQ band against the latest persisted snapshot so rapid Add taps
+     * cannot reuse a stale UI list or replace a previously appended band.
+     */
+    @Synchronized
+    fun appendParametricEqFilter(
+        fallbackSettings: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings,
+        filter: chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter
+    ): chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings {
+        val stored = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(
+            appSettings.presetsPrefs.parametricEqJson.value
+        )
+        val base = stored ?: fallbackSettings
+        val updated = base.appendFilter(filter)
+        if (updated.filters.size > base.filters.size) {
+            saveParametricEqSettings(updated)
+        }
+        return updated
+    }
+
+    @Synchronized
+    fun saveParametricEqSettings(settings: chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings) {
+        val clean = settings.sanitized()
+        selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC)
+        appSettings.presetsPrefs.setParametricEqJson(
+            chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(clean)
+        )
+        val curve = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.map {
+            chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.responseDb(clean, it).toFloat()
+        }
+        recordSmartEqTuning(curve)
+    }
+
+    private fun recordSmartEqTuning(bands: List<Float>) {
+        val item = mediaController?.currentMediaItem ?: return
+        val fullCurve = if (bands.size == chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.BAND_COUNT) {
+            bands
+        } else {
+            chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.legacyTenBandTo64(bands)
+        }
+        val track = chromahub.rhythm.app.infrastructure.audio.peq.SmartEqTrackContext.fromMediaItem(item)
+        appSettings.smartEqLearning.recordTuning(track, fullCurve)
+        appSettings.saveMySmartEqualizerProfile(fullCurve)
+    }
+
+    fun setSmartEqAutoSwitchEnabled(enabled: Boolean) {
+        appSettings.presetsPrefs.setSmartEqAutoSwitchEnabled(enabled)
+        if (!enabled) appSettings.presetsPrefs.setSmartEqActiveMatchKey(null)
+    }
+
+    fun applyGuidedSmartTuning(
+        bassCharacter: Float,
+        cymbals: Float,
+        air: Float,
+        vocalClarity: Float,
+        instrumentSeparation: Float = 0f
+    ) {
+        val clean = listOf(bassCharacter, cymbals, air, vocalClarity, instrumentSeparation).map { it.coerceIn(-1f, 1f) }
+        val baseSettings = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(
+            appSettings.presetsPrefs.graphicEq64Json.value
+        )
+        val base = baseSettings?.let { settings ->
+            chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.map { hz ->
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.responseDb(settings, hz).toFloat()
+            }
+        } ?: run {
+            val savedBands = appSettings.equalizerBandLevels.value.split(",").mapNotNull { it.toFloatOrNull() }
+            if (savedBands.size == chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.BAND_COUNT) {
+                savedBands
+            } else {
+                chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.legacyTenBandTo64(savedBands)
+            }
+        }
+        fun shape(frequency: Double, center: Double, width: Double): Double {
+            val x = kotlin.math.ln(frequency / center) / width
+            return kotlin.math.exp(-0.5 * x * x)
+        }
+        val curve = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.mapIndexed { index, frequency ->
+            val bass = if (clean[0] < 0f) -clean[0] * 4.0 * shape(frequency, 72.0, 0.38)
+                else clean[0] * 4.0 * shape(frequency, 115.0, 1.15)
+            val cymbal = clean[1] * 3.5 * shape(frequency, 7_200.0, 0.48)
+            val breath = clean[2] * 3.5 * shape(frequency, 14_000.0, 0.55)
+            val vocal = clean[3] * (3.8 * shape(frequency, 2_400.0, 0.58) - 2.0 * shape(frequency, 360.0, 0.62))
+            val separation = clean[4] * (2.2 * shape(frequency, 3_600.0, 0.72) - 1.0 * shape(frequency, 720.0, 0.82))
+            (base[index] + bass + cymbal + breath + vocal + separation).toFloat().coerceIn(-15f, 15f)
+        }
+        val graphic = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings(
+            filters = curve.mapIndexed { index, gain ->
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(
+                    frequencyHz = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ[index],
+                    gainDb = gain.toDouble(),
+                    q = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.BAND_Q
+                )
+            },
+            sourceName = "My Smart Profile"
+        ).sanitized()
+        val track = mediaController?.currentMediaItem?.let {
+            chromahub.rhythm.app.infrastructure.audio.peq.SmartEqTrackContext.fromMediaItem(it)
+        }
+        if (track != null) appSettings.smartEqLearning.recordTuning(track, curve)
+        val profile = chromahub.rhythm.app.infrastructure.audio.peq.SmartEqLearnedProfile(
+            key = track?.scopes()?.firstOrNull()?.second ?: "guided:manual",
+            scope = "guided",
+            name = "My Smart Profile",
+            bandsDb = curve,
+            likes = 0,
+            skips = 0,
+            tuningSessions = 1,
+            confidence = 1f
+        )
+        if (!appSettings.presetsPrefs.smartEqDualApplyEnabled.value &&
+            appSettings.presetsPrefs.smartEqRestoreSnapshotJson.value.isBlank()
+        ) {
+            val snapshot = chromahub.rhythm.app.infrastructure.audio.peq.SmartEqRestoreSnapshot(
+                parametricJson = appSettings.presetsPrefs.parametricEqJson.value,
+                graphicJson = appSettings.presetsPrefs.graphicEq64Json.value,
+                bandLevels = appSettings.equalizerBandLevels.value,
+                preset = appSettings.equalizerPreset.value,
+                autoEqProfile = appSettings.autoEQProfile.value,
+                dspMode = appSettings.presetsPrefs.equalizerDspMode.value,
+                doublePrecisionEnabled = appSettings.presetsPrefs.doublePrecisionPeqEnabled.value,
+                equalizerEnabled = appSettings.equalizerEnabled.value
+            )
+            appSettings.presetsPrefs.setSmartEqRestoreSnapshotJson(GsonUtils.gson.toJson(snapshot))
+        }
+        appSettings.presetsPrefs.setGraphicEq64Json(
+            chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(graphic)
+        )
+        appSettings.presetsPrefs.setParametricEqJson(
+            chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(profile.toParametricSettings())
+        )
+        appSettings.presetsPrefs.setEqualizerDspMode("PARAMETRIC")
+        appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(true)
+        appSettings.presetsPrefs.setSmartEqDualApplyEnabled(true)
+        appSettings.presetsPrefs.setSmartEqActiveMatchKey(profile.scope)
+        appSettings.saveMySmartEqualizerProfile(curve)
+        appSettings.setEqualizerPreset("My Smart Profile")
+        appSettings.setEqualizerBandLevels(listOf(0, 5, 10, 16, 22, 28, 35, 42, 49, 56).joinToString(",") { curve[it].toString() })
+    }
+
     fun setEqualizerEnabled(enabled: Boolean) {
         val context = getApplication<Application>()
         
@@ -10521,6 +10899,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     
     fun setEqualizerBandLevel(band: Short, level: Short) {
+        selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64)
         val context = getApplication<Application>()
         
         // Clear AutoEQ profile and set preset to Custom when user manually adjusts bands
@@ -10535,12 +10914,22 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val currentLevels = appSettings.equalizerBandLevels.value
             .split(",").mapNotNull { it.toFloatOrNull() }
         if (currentLevels.isNotEmpty()) {
-            val peq = chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+            val peq = if (currentLevels.size == 64) {
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+                    bandGainsDb = currentLevels,
+                    bandFrequenciesHz = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.map { it.toInt() },
+                    sourceName = "Custom"
+                )
+            } else chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
                 bandGainsDb = currentLevels,
                 sourceName = "Custom"
             )
-            appSettings.presetsPrefs.setParametricEqJson(
+            appSettings.presetsPrefs.setGraphicEq64Json(
                 chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(peq)
+            )
+            recordSmartEqTuning(
+                if (currentLevels.size == 64) currentLevels else
+                    chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.legacyTenBandTo64(currentLevels)
             )
         }
         
@@ -10666,6 +11055,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     
     fun applyEqualizerPreset(preset: String, levels: List<Float>) {
         val context = getApplication<Application>()
+        val selectedMode = if (preset.startsWith("AutoEQ:", ignoreCase = true)) {
+            chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC
+        } else chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64
+        selectEqualizerDspMode(selectedMode)
         
         // Save to settings
         appSettings.setEqualizerPreset(preset)
@@ -10675,11 +11068,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (!preset.startsWith("AutoEQ:")) {
             appSettings.setAutoEQProfile("")
             appSettings.presetsPrefs.setAutoEqProfileId(null)
-            val directPeq = chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
-                bandGainsDb = levels,
-                sourceName = preset
-            )
-            appSettings.presetsPrefs.setParametricEqJson(
+            val directPeq = if (levels.size == 64) {
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+                    bandGainsDb = levels,
+                    bandFrequenciesHz = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.map { it.toInt() },
+                    sourceName = preset
+                )
+            } else {
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+                    bandGainsDb = levels,
+                    sourceName = preset
+                )
+            }
+            appSettings.presetsPrefs.setGraphicEq64Json(
                 chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(directPeq)
             )
             Log.d(TAG, "Cleared AutoEQ profile as user selected preset: $preset")
@@ -10726,6 +11127,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     
     fun applyAutoEQProfile(profile: chromahub.rhythm.app.shared.data.model.AutoEQProfile) {
+        if (profile.name.isNotBlank() && !profile.name.equals("None", ignoreCase = true)) {
+            selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC)
+        }
         if (profile.name.isBlank() || profile.name.equals("None", ignoreCase = true)) {
             Log.d(TAG, "Disabling AutoEQ profile")
             appSettings.setAutoEQProfile("")
@@ -10804,6 +11208,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refitActiveParametricEq(bassGainDb: Float, tiltDbPerOctave: Float) {
+        selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC)
         appSettings.presetsPrefs.setPeqBassGainDb(bassGainDb)
         appSettings.presetsPrefs.setPeqTiltDbPerOctave(tiltDbPerOctave)
         viewModelScope.launch {
@@ -10830,7 +11235,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun importEqualizerApoText(rawText: String, profileName: String? = null): Boolean {
         val parsed = autoEQManager.parseEqualizerApoText(rawText, profileName) ?: return false
-        appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(true)
+        selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.PARAMETRIC)
         appSettings.presetsPrefs.setParametricEqJson(
             chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(parsed)
         )

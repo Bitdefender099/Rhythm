@@ -224,7 +224,7 @@ fun SongOverflowBottomSheet(
                 val fav = isFavorite == true
                 add(
                     SongOverflowItem(
-                        title = if (fav) context.getString(R.string.action_dislike) else context.getString(R.string.action_like),
+                        title = if (fav) context.getString(R.string.action_unlike) else context.getString(R.string.action_like),
                         icon = if (fav) MaterialSymbolIcon("thumb_up", filled = true) else MaterialSymbolIcon("thumb_up"),
                         iconColor = tertiaryIconColor,
                         onClick = action

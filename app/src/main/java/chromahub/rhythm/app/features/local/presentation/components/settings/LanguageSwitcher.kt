@@ -9,8 +9,8 @@ import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
 import chromahub.rhythm.app.ui.theme.ActiveItemShape
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 
-import android.app.LocaleManager
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
 import androidx.appcompat.app.AppCompatDelegate
@@ -62,6 +62,7 @@ object LanguageHelper {
         LanguageOption("es", "Spanish", "Español", 74),
         LanguageOption("et", "Estonian", "Eesti", 6),
         LanguageOption("fr", "French", "Français", 72),
+        LanguageOption("fa", "Persian", "فارسی", 25),
         LanguageOption("fr-CA", "French (Canada)", "Français (Canada)", 66),
         LanguageOption("hi", "Hindi", "हिन्दी", 66),
         LanguageOption("hy", "Armenian", "Հայերեն", 1),
@@ -85,17 +86,40 @@ object LanguageHelper {
         LanguageOption("zh-TW", "Chinese (Traditional)", "繁體中文", 68)
     )
     
+    /**
+     * Calculate coverage from actual localized string resources instead of a stale
+     * hand-maintained percentage. Strings that fall back to English are not counted.
+     */
+    fun getTranslationPercentage(context: Context, languageCode: String): Int {
+        if (languageCode.equals("en", ignoreCase = true)) return 100
+        val ids = R.string::class.java.fields.mapNotNull { field ->
+            runCatching { field.getInt(null) }.getOrNull()
+        }.distinct()
+        val localizedConfig = Configuration(context.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag(languageCode))
+        }
+        val englishConfig = Configuration(context.resources.configuration).apply {
+            setLocale(Locale.ENGLISH)
+        }
+        val localized = context.createConfigurationContext(localizedConfig).resources
+        val english = context.createConfigurationContext(englishConfig).resources
+        val comparable = ids.mapNotNull { id ->
+            runCatching { english.getString(id) to localized.getString(id) }.getOrNull()
+        }
+        if (comparable.isEmpty()) return 0
+        val translated = comparable.count { (source, target) -> source != target }
+        return ((translated * 100.0) / comparable.size).toInt().coerceIn(0, 100)
+    }
+
     fun getCurrentLanguage(context: Context): String {
-        val locale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val localeManager = context.getSystemService(Context.LOCALE_SERVICE) as? LocaleManager
-            localeManager?.applicationLocales?.get(0) ?: Locale.getDefault()
+        // AppCompat is the single source of truth across Android versions.
+        // It delegates to LocaleManager on Android 13+ and restores persisted
+        // application locales on older versions via autoStoreLocales metadata.
+        val locales = AppCompatDelegate.getApplicationLocales()
+        val locale = if (locales.isEmpty) {
+            context.resources.configuration.locales[0] ?: Locale.getDefault()
         } else {
-            val locales = AppCompatDelegate.getApplicationLocales()
-            if (locales.isEmpty) {
-                Locale.getDefault()
-            } else {
-                locales.get(0) ?: Locale.getDefault()
-            }
+            locales.get(0) ?: Locale.getDefault()
         }
 
         return LocaleResolutionPolicy.resolveBestMatchingLanguageCode(
@@ -103,15 +127,22 @@ object LanguageHelper {
             supportedCodes = supportedLanguages.map { it.code }
         )
     }
-    
+
     fun setLanguage(context: Context, languageCode: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val localeManager = context.getSystemService(Context.LOCALE_SERVICE) as? LocaleManager
-            localeManager?.applicationLocales = LocaleList.forLanguageTags(languageCode)
-        } else {
-            val locale = Locale.forLanguageTag(languageCode)
-            val localeList = LocaleListCompat.create(locale)
-            AppCompatDelegate.setApplicationLocales(localeList)
+        // AppCompat applies the locale to all AppCompat activities immediately
+        // and persists it across process death and app restarts.
+        val locales = LocaleListCompat.forLanguageTags(languageCode)
+        AppCompatDelegate.setApplicationLocales(locales)
+
+        // AppCompat locale wrapping covers AppCompat activities. Refresh the
+        // process Application resources too, because services and Glance widgets
+        // commonly resolve strings from applicationContext on API 26–32.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            val appResources = context.applicationContext.resources
+            val configuration = Configuration(appResources.configuration)
+            configuration.setLocales(LocaleList.forLanguageTags(locales.toLanguageTags()))
+            @Suppress("DEPRECATION")
+            appResources.updateConfiguration(configuration, appResources.displayMetrics)
         }
     }
 }
@@ -125,8 +156,13 @@ fun LanguageSwitcherBottomSheet(
     val haptic = LocalHapticFeedback.current
     var currentLanguage by remember { mutableStateOf(LanguageHelper.getCurrentLanguage(context)) }
     var searchQuery by remember { mutableStateOf("") }
-    val filteredLanguages = remember(searchQuery) {
-        LocaleResolutionPolicy.filterLanguages(LanguageHelper.supportedLanguages, searchQuery)
+    val languagesWithCoverage = remember(context) {
+        LanguageHelper.supportedLanguages.map { option ->
+            option.copy(translationPercentage = LanguageHelper.getTranslationPercentage(context, option.code))
+        }
+    }
+    val filteredLanguages = remember(searchQuery, languagesWithCoverage) {
+        LocaleResolutionPolicy.filterLanguages(languagesWithCoverage, searchQuery)
     }
     val listState = rememberLazyListState()
     val sheetState = rememberBottomSheetState(

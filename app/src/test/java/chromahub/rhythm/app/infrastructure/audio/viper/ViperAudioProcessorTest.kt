@@ -7,8 +7,10 @@ package chromahub.rhythm.app.infrastructure.audio.viper
 
 import chromahub.rhythm.app.infrastructure.audio.viper.dsp.BiquadFilter
 import chromahub.rhythm.app.infrastructure.audio.viper.dsp.FastConvolver
+import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparatorState
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.pow
 import kotlin.math.sin
 
 class ViperAudioProcessorTest {
@@ -333,5 +335,22 @@ class ViperAudioProcessorTest {
         val quietBuffer = ShortArray(8192) { 600 }
         lufsProcessor.processSamples(quietBuffer, quietBuffer.size)
         assertTrue("LUFS normalization must raise quiet signal above input level", Math.abs(quietBuffer.last().toInt()) > 650)
+    }
+
+    @Test
+    fun comparatorCompensationAppliesOnlyToTheBypassedChain() {
+        val activeProcessor = ViperAudioProcessor().apply {
+            setDspAbComparatorState(DspAbComparatorState(bypassed = false, compensationDb = 6.0f))
+        }
+        val activeSamples = DoubleArray(4096) { 0.05 }
+        activeProcessor.processDoubleSamples(activeSamples, activeSamples.size)
+        assertEquals(0.05, activeSamples.last(), 0.0)
+
+        val bypassedProcessor = ViperAudioProcessor().apply {
+            setDspAbComparatorState(DspAbComparatorState(bypassed = true, compensationDb = 6.0f))
+        }
+        val bypassedSamples = DoubleArray(4096) { 0.05 }
+        bypassedProcessor.processDoubleSamples(bypassedSamples, bypassedSamples.size)
+        assertEquals(0.05 * 10.0.pow(6.0 / 20.0), bypassedSamples.last(), 1e-5)
     }
 }

@@ -259,12 +259,18 @@ object StoragePathUtils {
         return normalized
     }
 
+    /** Canonical comparison form used only for matching, never for filesystem access. */
+    fun pathComparisonKey(path: String?): String = PersianTextNormalizer.pathIdentity(sanitizeAndNormalizePath(path))
+
+    /** Identity key preserves ZWNJ so distinct filesystem entries never collide. */
+    fun pathIdentityKey(path: String?): String = PersianTextNormalizer.pathIdentity(sanitizeAndNormalizePath(path))
+
     /**
      * Set of standard audio file extensions.
      */
     val DEFAULT_AUDIO_EXTENSIONS = setOf(
         "mp3", "flac", "wav", "m4a", "aac", "ogg", "oga", "opus", "wma", "ape",
-        "alac", "aiff", "dsd", "dsf", "dff", "mid", "midi"
+        "alac", "aiff", "aif", "dsd", "dsf", "dff", "mid", "midi", "wv", "tak", "tta", "mka", "opa", "ac3", "ac4", "adts", "m4b", "eac", "eac3", "mhm", "mhm1", "dts", "dtshd", "dtsx", "truehd"
     )
 
     /**
@@ -272,8 +278,8 @@ object StoragePathUtils {
      * Enforces path boundary check to avoid false matches (e.g., "Music2" will NOT match "Music").
      */
     fun isFolderSubdirectoryOrEqual(parentFolder: String, childPath: String): Boolean {
-        val normParent = sanitizeAndNormalizePath(parentFolder)
-        val normChild = sanitizeAndNormalizePath(childPath)
+        val normParent = pathComparisonKey(parentFolder)
+        val normChild = pathComparisonKey(childPath)
 
         if (normParent.isEmpty() || normChild.isEmpty()) return false
 
@@ -288,8 +294,8 @@ object StoragePathUtils {
      */
     fun isPathInFolders(childPath: String?, parentFolders: Collection<String>): Boolean {
         if (parentFolders.isEmpty() || childPath.isNullOrBlank()) return false
-        val normChild = sanitizeAndNormalizePath(childPath)
-        val normParents = parentFolders.map { sanitizeAndNormalizePath(it) }.filter { it.isNotEmpty() }
+        val normChild = pathComparisonKey(childPath)
+        val normParents = parentFolders.map { pathComparisonKey(it) }.filter { it.isNotEmpty() }
 
         return normParents.any { normParent ->
             normParent.equals(normChild, ignoreCase = true) ||

@@ -42,7 +42,7 @@ enum class ExplorerSortOrder(val key: String, val ascending: Boolean) {
 object ExplorerSortPolicy {
     fun fileNameKey(item: ExplorerItem): String {
         val rawFileName = item.path.replace('\\', '/').substringAfterLast('/')
-        return rawFileName.ifBlank { item.name }.lowercase()
+        return chromahub.rhythm.app.util.PersianTextNormalizer.matchKey(rawFileName.ifBlank { item.name })
     }
 
     fun sortItems(items: List<ExplorerItem>, order: ExplorerSortOrder): List<ExplorerItem> {
@@ -62,7 +62,7 @@ object ExplorerSortPolicy {
         val primary: Comparator<ExplorerItem> = when (order) {
             ExplorerSortOrder.FILENAME_ASC -> compareBy { fileNameKey(it) }
             ExplorerSortOrder.FILENAME_DESC -> compareByDescending { fileNameKey(it) }
-            ExplorerSortOrder.TITLE_ASC -> compareBy { (it.song?.title ?: it.name).lowercase() }
+            ExplorerSortOrder.TITLE_ASC -> compareBy { chromahub.rhythm.app.util.PersianTextNormalizer.matchKey(it.song?.title ?: it.name) }
             ExplorerSortOrder.TITLE_DESC -> compareByDescending { (it.song?.title ?: it.name).lowercase() }
             ExplorerSortOrder.DATE_MODIFIED_ASC -> compareBy { it.lastModifiedMs }
             ExplorerSortOrder.DATE_MODIFIED_DESC -> compareByDescending { it.lastModifiedMs }

@@ -144,6 +144,8 @@ abstract class RhythmAudioProcessor : AudioProcessor {
 
     open fun needs16BitDither(): Boolean = false
 
+    protected open fun onAudioBufferStart() = Unit
+
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         Log.d(TAG, "configure() -> rate: ${inputAudioFormat.sampleRate}, ch: ${inputAudioFormat.channelCount}, enc: ${inputAudioFormat.encoding}")
 
@@ -169,6 +171,8 @@ abstract class RhythmAudioProcessor : AudioProcessor {
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         if (!inputBuffer.hasRemaining()) return
+
+        onAudioBufferStart()
 
         val size = inputBuffer.remaining()
         if (buffer.capacity() < size) {

@@ -25,13 +25,64 @@ data class DlnaCapabilityProfile(
     val observedHttpMethods: Set<String> = emptySet(),
     val updatedAtMs: Long = System.currentTimeMillis()
 ) {
-    val preferredImplementedFormat: String
-        get() = when {
-            supportsPcmWav == true -> "audio/wav (LPCM)"
-            supportsPcmWav == null -> "audio/wav (conservative fallback; Sink unknown)"
-            else -> "No advertised implemented PCM profile"
+    /** Receiver fingerprint and deterministic transport choice, based only on advertised Sink. */
+    internal val rendererDecision: DlnaRendererPolicy.Decision
+        get() = DlnaRendererPolicy.decide(model, friendlyName, sinkProtocolInfo)
+
+    /** First implemented PCM representation selected by the receiver-aware policy. */
+    val pcmProtocolInfo: String?
+        get() = rendererDecision.protocolInfo
+
+    val pcmContentType: String
+        get() = pcmProtocolInfo?.split(':', limit = 4)?.getOrNull(2) ?: "audio/wav"
+
+    /** Resource metadata describes our live output, not the receiver capability record. */
+    val pcmOutputProtocolInfo: String?
+        get() = pcmProtocolInfo?.let(::outputProtocolInfoFor)
+
+    /** Build the truthful resource protocolInfo for one already-advertised PCM sink entry. */
+    fun outputProtocolInfoFor(selected: String): String? {
+        if (selected !in sinkProtocolInfo) return null
+        val fields = selected.split(':', limit = 4)
+        val network = fields.getOrNull(1).orEmpty().ifBlank { "*" }
+        val advertisedMime = fields.getOrNull(2).orEmpty().ifBlank { "audio/wav" }
+        val sinkInfo = fields.getOrNull(3).orEmpty()
+        val profileName = Regex("(?:^|;)\\s*DLNA\\.ORG_PN=([^;]+)", RegexOption.IGNORE_CASE)
+            .find(sinkInfo)?.groupValues?.getOrNull(1)
+        val rate = Regex("(?:^|;)\\s*rate=(\\d+)", RegexOption.IGNORE_CASE)
+            .find(advertisedMime)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?: if (profileName.equals("LPCM", ignoreCase = true)) 44_100 else null
+        val channels = Regex("(?:^|;)\\s*channels=(\\d+)", RegexOption.IGNORE_CASE)
+            .find(advertisedMime)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?: if (profileName.equals("LPCM", ignoreCase = true)) 2 else null
+        val mime = if (
+            advertisedMime.substringBefore(';').equals("audio/l16", ignoreCase = true) &&
+            profileName.equals("LPCM", ignoreCase = true) && rate != null && channels != null
+        ) "audio/L16;rate=$rate;channels=$channels" else advertisedMime
+        val outputInfo = listOfNotNull(
+            profileName?.let { "DLNA.ORG_PN=$it" },
+            "DLNA.ORG_OP=00",
+            "DLNA.ORG_CI=1",
+            "DLNA.ORG_FLAGS=01700000000000000000000000000000"
+        ).joinToString(";")
+        return "http-get:$network:$mime:$outputInfo"
+    }
+    val pcmWavProtocolInfo: String?
+        get() = sinkProtocolInfo.firstOrNull { entry ->
+            val fields = entry.split(':', limit = 4)
+            fields.getOrNull(0).orEmpty().equals("http-get", ignoreCase = true) &&
+                fields.getOrNull(2).orEmpty().substringBefore(';').lowercase() in
+                setOf("audio/wav", "audio/x-wav", "audio/vnd.wave")
         }
 
+    val pcmWavMimeType: String
+        get() = pcmWavProtocolInfo?.split(':', limit = 4)?.getOrNull(2)?.substringBefore(';') ?: "audio/wav"
+    val preferredImplementedFormat: String
+        get() = when {
+            pcmProtocolInfo != null -> "$pcmContentType (advertised by receiver)"
+            sinkProtocolInfo.isEmpty() -> "audio/wav (conservative fallback; Sink unknown)"
+            else -> "No advertised implemented PCM profile"
+        }
     fun toJson(): JSONObject = JSONObject()
         .put("udn", udn)
         .put("friendlyName", friendlyName)
@@ -54,12 +105,13 @@ data class DlnaCapabilityProfile(
             sink: String?
         ): DlnaCapabilityProfile {
             val entries = sink.orEmpty().split(',').map(String::trim).filter(String::isNotEmpty)
+            // This bridge emits a WAV container. audio/L16 is raw PCM, not WAV.
             val pcm = entries.any { entry ->
                 val fields = entry.split(':', limit = 4)
+                val protocol = fields.getOrNull(0).orEmpty()
                 val mime = fields.getOrNull(2).orEmpty().substringBefore(';').lowercase()
-                val info = fields.getOrNull(3).orEmpty().uppercase()
-                mime in setOf("audio/wav", "audio/x-wav", "audio/l16") ||
-                    "LPCM" in info || "L16" in info
+                protocol.equals("http-get", ignoreCase = true) &&
+                    mime in setOf("audio/wav", "audio/x-wav", "audio/vnd.wave")
             }
             val mp3 = entries.any { it.split(':', limit = 4).getOrNull(2).orEmpty().substringBefore(';').lowercase() in setOf("audio/mpeg", "audio/mp3") }
             val aac = entries.any { it.split(':', limit = 4).getOrNull(2).orEmpty().substringBefore(';').lowercase() in setOf("audio/aac", "audio/mp4", "audio/x-aac") }

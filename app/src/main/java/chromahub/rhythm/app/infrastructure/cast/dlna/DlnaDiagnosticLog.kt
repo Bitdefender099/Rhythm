@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentLinkedDeque
  * The queue is safe to write from discovery, SOAP and HTTP worker threads.
  */
 object DlnaDiagnosticLog {
-    private const val TAG = "Rhythm-DLNA"
+    private const val TAG = "SadrDlna"
     private const val MAX_ENTRIES = 1200
     private val entries = ConcurrentLinkedDeque<String>()
     private val formatter = ThreadLocal.withInitial {
