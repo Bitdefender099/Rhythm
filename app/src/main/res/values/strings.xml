@@ -3587,9 +3587,6 @@
     <string name="equalizer_q_readout">Q / Bandwidth · %1$s</string>
     <string name="equalizer_status_disabled_lite_mode">Disabled (Lite Mode)</string>
     <string name="equalizer_status_disabled_bitperfect_mode">Disabled (Bit-Perfect Mode)</string>
-    <string name="assistant_action">Assistant</string>
-    <string name="assistant_title">Assistant / Smart Tuning</string>
-    <string name="assistant_desc">Shape bass impact, vocal clarity, instrument separation, and airy cymbals with guided EQ controls.</string>
     <string name="smart_eq_bass_plain">Make the bass punchier, stronger, and harder-hitting without muddying the sound.</string>
     <string name="smart_eq_vocals_plain">Bring vocals forward with clearer presence and less masking.</string>
     <string name="smart_eq_separation">Instrument separation</string>
@@ -3608,8 +3605,6 @@
     <string name="equalizer_graphic_switch">Graphic equalizer</string>
     <string name="equalizer_parametric_switch">Parametric equalizer</string>
     <string name="equalizer_flat_peq_default">64 flat filters with zero-decibel gain are ready to edit.</string>
-    <string name="music_assistant">Music Assistant</string>
-    <string name="music_assistant_state_recovered">Assistant settings were restored.</string>
     <string name="dlna_scan_in_progress">Searching for network players</string>
     <string name="dlna_renderer_not_found">No compatible player was found on the network.</string>
     <string name="dlna_check_same_network">The phone and destination device must be connected to the same local network.</string>

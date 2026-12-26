@@ -2129,9 +2129,8 @@ private fun MaterialPlayerActionBar(
             order = materialTopActionOrder,
             hidden = materialHiddenTopActions
         )
-        // Music Assistant has a single canonical entry in the Home top bar.
-        // Strip stale saved player-bar entries so old preferences cannot resurrect it.
-        configured.filterNot { it == "ASSISTANT" || it == "FAVORITE" }
+        // Strip the stale saved Favorite player-bar entry.
+        configured.filterNot { it == "FAVORITE" }
     }
 
     val deviceIcon = when {

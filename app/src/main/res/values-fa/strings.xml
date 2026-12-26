@@ -843,9 +843,6 @@
     <string name="common_unavailable">در دسترس نیست</string>
     <string name="equalizer_status_disabled_lite_mode">غیرفعال (حالت سبک)</string>
     <string name="equalizer_status_disabled_bitperfect_mode">غیرفعال (حالت بیت‌پرفکت)</string>
-    <string name="assistant_action">دستیار</string>
-    <string name="assistant_title">دستیار / تنظیم هوشمند</string>
-    <string name="assistant_desc">با کنترل‌های راهنمای اکولایزر، قدرت بیس، وضوح صداهای خواننده، تفکیک سازها و درخشش سنج‌ها را تنظیم کنید.</string>
     <string name="smart_eq_bass_plain">بیس را کوبنده‌تر، قوی‌تر و پرقدرت‌تر کنید، بدون اینکه صدا گل‌آلود شود.</string>
     <string name="smart_eq_vocals_plain">صدای خواننده را واضح‌تر و جلوتر بیاورید.</string>
     <string name="smart_eq_separation">تفکیک سازها</string>
@@ -864,8 +861,6 @@
     <string name="equalizer_graphic_switch">اکولایزر گرافیکی</string>
     <string name="equalizer_parametric_switch">اکولایزر پارامتریک</string>
     <string name="equalizer_flat_peq_default">۶۴ فیلتر تخت با بهرهٔ صفر دسی‌بل آمادهٔ ویرایش هستند.</string>
-    <string name="music_assistant">دستیار موسیقی</string>
-    <string name="music_assistant_state_recovered">تنظیمات دستیار بازیابی شد.</string>
     <string name="dlna_scan_in_progress">در حال جست‌وجوی پخش‌کننده‌های شبکه</string>
     <string name="dlna_renderer_not_found">پخش‌کنندهٔ سازگار در شبکه پیدا نشد.</string>
     <string name="dlna_check_same_network">تلفن و دستگاه مقصد باید به یک شبکهٔ محلی متصل باشند.</string>
@@ -1854,8 +1849,8 @@
     <string name="settings_rhythm_haptics_mode_desc">انتخاب کنید کدام بخش آهنگ باعث لرزش شود</string>
     <string name="settings_rhythm_haptics_strength">شدت لرزش</string>
     <string name="settings_rhythm_haptics_strength_desc">شدت ضربان را تنظیم کنید</string>
-    <string name="settings_rhythm_haptics_min">۱۰٪</string>
-    <string name="settings_rhythm_haptics_max">۱۰۰٪</string>
+    <string name="settings_rhythm_haptics_min" formatted="false">۱۰٪</string>
+    <string name="settings_rhythm_haptics_max" formatted="false">۱۰۰٪</string>
     <string name="settings_rhythm_haptics_mute_external">بی‌صدا هنگام خروجی صدای خارجی</string>
     <string name="settings_rhythm_haptics_mute_external_desc">بازخورد لمسی را هنگام استفاده از USB DAC و Cast متوقف کنید</string>
     <string name="settings_rhythm_haptics_system_generator">بازخورد لمسی صوتی سیستم</string>
@@ -2908,8 +2903,8 @@
     <string name="lyrics_import_preferences">ترجیحات ورود متن ترانه</string>
     <string name="lyrics_import_preferences_desc">بازیابی منابع سفارشی متن ترانه و پیوند فایل‌ها از CSV</string>
     <string name="lyrics_file_data_management">مدیریت فایل و دادهٔ متن ترانه</string>
-    <string name="lyrics_size_min">۵۰٪</string>
-    <string name="lyrics_size_max">۲۰۰٪</string>
+    <string name="lyrics_size_min" formatted="false">۵۰٪</string>
+    <string name="lyrics_size_max" formatted="false">۲۰۰٪</string>
     <string name="performancesettingsscreen_haptics_detail">بازخورد لمسی در حالت سبک متوقف است.</string>
     <string name="performancesettingsscreen_offload_detail">برای صرفه‌جویی در باتری، انتقال پردازش صدا به سخت‌افزار فعال است.</string>
     <string name="performancesettingsscreen_marquee_detail">برای کاهش بازترسیم، پیمایش عنوان‌ها متوقف می‌شود</string>
