@@ -5,17 +5,19 @@
 
 package chromahub.rhythm.app.shared.data.model
 
+import androidx.annotation.StringRes
+import chromahub.rhythm.app.R
 import java.util.Calendar
 import java.util.GregorianCalendar
 import java.util.Locale
 
-enum class SeasonVisualizationMode(val persianLabel: String) {
-    OFF("خاموش"),
-    AUTO("اتوماتیک"),
-    SPRING("بهار"),
-    SUMMER("تابستان"),
-    AUTUMN("پاییز"),
-    WINTER("زمستان");
+enum class SeasonVisualizationMode(@StringRes val labelResId: Int) {
+    OFF(R.string.season_visualization_mode_off),
+    AUTO(R.string.season_visualization_mode_auto),
+    SPRING(R.string.season_visualization_mode_spring),
+    SUMMER(R.string.season_visualization_mode_summer),
+    AUTUMN(R.string.season_visualization_mode_autumn),
+    WINTER(R.string.season_visualization_mode_winter);
 
     companion object {
         fun fromName(name: String?): SeasonVisualizationMode =

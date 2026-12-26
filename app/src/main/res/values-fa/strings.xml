@@ -3559,4 +3559,35 @@
         <item quantity="one">فایل IR سفارشی بارگذاری شد (%1$d تپ با فرکانس %2$d هرتز)</item>
         <item quantity="other">فایل IR سفارشی بارگذاری شد (%1$d تپ با فرکانس %2$d هرتز)</item>
     </plurals>
+
+    <string name="season_visualization_setting_title">جلوه‌های بصری</string>
+    <string name="season_visualization_setting_description">حالت خودکار یا فصل ثابت را برای جلوه‌های بصری پخش‌کننده انتخاب کنید.</string>
+    <string name="season_visualization_mode_off">خاموش</string>
+    <string name="season_visualization_mode_auto">خودکار</string>
+    <string name="season_visualization_mode_spring">بهار</string>
+    <string name="season_visualization_mode_summer">تابستان</string>
+    <string name="season_visualization_mode_autumn">پاییز</string>
+    <string name="season_visualization_mode_winter">زمستان</string>
+    <string name="dlna_output_title">خروجی DLNA</string>
+    <string name="dlna_output_description">ارسال صدای پردازش‌شده به پخش‌کنندهٔ شبکه.</string>
+    <string name="dlna_status_shared_devices">دستگاه‌های کشف‌شده با انتخاب‌گر خروجی داخل پخش‌کننده مشترک هستند.</string>
+    <string name="dlna_status_searching">در حال جست‌وجوی دستگاه‌ها…</string>
+    <string name="dlna_status_no_devices">دستگاهی پیدا نشد. مطمئن شوید تلفن و گیرنده به یک شبکهٔ Wi-Fi متصل هستند.</string>
+    <string name="dlna_status_devices_found_count">%1$d دستگاه پیدا شد. یک دستگاه مقصد انتخاب کنید.</string>
+    <string name="dlna_status_playback_accepted">فرمان پخش توسط %1$s پذیرفته شد؛ در انتظار درخواست HTTP GET.</string>
+    <string name="dlna_status_stream_stopped">جریان پخش متوقف شد.</string>
+    <string name="dlna_status_stop_error">خطا هنگام توقف:</string>
+    <string name="dlna_status_discovery_error">خطا در جست‌وجوی دستگاه‌ها:</string>
+    <string name="dlna_status_start_error">شروع جریان ممکن نیست:</string>
+    <string name="dlna_state_connecting">در حال اتصال به گیرنده…</string>
+    <string name="dlna_state_waiting_http">فرمان AVTransport پذیرفته شد؛ در انتظار باز شدن درخواست HTTP GET توسط گیرنده. پخش هنوز تأیید نشده است.</string>
+    <string name="dlna_state_streaming">درخواست HTTP GET گیرنده فعال است؛ صدای PCM پردازش‌شده در حال ارسال است.</string>
+    <string name="dlna_state_failed">اتصال ناموفق بود: گیرنده جریان HTTP را باز نکرد یا حفظ نکرد. گیرنده را انتخاب و دوباره تلاش کنید.</string>
+    <string name="dlna_searching_devices">در حال جست‌وجوی دستگاه‌های DLNA…</string>
+    <string name="dlna_scan_devices">جست‌وجوی دستگاه‌ها</string>
+    <string name="dlna_copy_diagnostics">کپی گزارش عیب‌یابی</string>
+    <string name="dlna_selected_pcm">قالب PCM انتخاب‌شده: %1$s</string>
+    <string name="dlna_processed_audio_description">این یک جریان زندهٔ PCM از صدای پردازش‌شدهٔ Rhythm (پس از EQ و DSP) است. برای ارسال صدا، موسیقی را در Rhythm پخش کنید. قالب خروجی بر اساس قابلیت‌های اعلام‌شدهٔ گیرنده انتخاب می‌شود.</string>
+    <string name="dlna_stop">توقف DLNA</string>
+    <string name="dlna_start">شروع DLNA</string>
 </resources>

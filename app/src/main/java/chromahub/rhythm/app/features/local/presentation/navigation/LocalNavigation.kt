@@ -155,8 +155,6 @@ import chromahub.rhythm.app.features.local.presentation.screens.HomeScreen
 import chromahub.rhythm.app.shared.presentation.screens.RhythmStatsScreen
 import chromahub.rhythm.app.shared.presentation.screens.rerhythm.ReRhythmRoute
 import chromahub.rhythm.app.features.local.presentation.screens.EqualizerScreen
-import chromahub.rhythm.app.features.musicassistant.MusicAssistantScreen
-import chromahub.rhythm.app.features.musicassistant.MusicAssistantPlaybackObserver
 import chromahub.rhythm.app.shared.presentation.screens.player.PlayerScreen
 
 import chromahub.rhythm.app.features.local.presentation.screens.PlaylistDetailScreen
@@ -334,7 +332,6 @@ sealed class Screen(val route: String) {
     object RhythmStats : Screen("rhythm_stats")
     object ReRhythm : Screen("rerhythm")
     object Equalizer : Screen("equalizer")
-    object MusicAssistant : Screen("music_assistant")
 }
 
 // Streaming detail/service routes hosted inside the unified navigation shell.
@@ -479,7 +476,6 @@ fun LocalNavigation(
     appSettings: chromahub.rhythm.app.shared.data.model.AppSettings,
     streamingMusicViewModel: StreamingMusicViewModel = rememberStreamingMusicViewModel()
 ) {
-    MusicAssistantPlaybackObserver(viewModel = viewModel)
     val miniPlayerThemeId by appSettings.miniPlayerThemeId.collectAsState()
     val respectAlbumOnPlay by appSettings.respectAlbumOnPlay.collectAsState()
     // Update monitoring
@@ -2227,11 +2223,6 @@ private fun LocalNavigationContent(
                             onNavigateToStats = {
                                 navigateToTopLevel(Screen.RhythmStats.route)
                             },
-                            onNavigateToMusicAssistant = {
-                                navController.navigate(Screen.MusicAssistant.route) {
-                                    launchSingleTop = true
-                                }
-                            },
                             onNavigateToRhythmGuard = {
                                 navController.navigate(Screen.TunerRhythmGuard.route)
                             },
@@ -2512,9 +2503,6 @@ private fun LocalNavigationContent(
                     )
                 }
 
-                composable(Screen.MusicAssistant.route) {
-                    MusicAssistantScreen(navController = navController, viewModel = viewModel)
-                }
 
                 composable(
                     route = Screen.Equalizer.route,
@@ -2791,9 +2779,6 @@ private fun LocalNavigationContent(
                     }
                 }
 
-                composable(Screen.MusicAssistant.route) {
-                    MusicAssistantScreen(navController = navController, viewModel = viewModel)
-                }
 
                 composable(
                     route = Screen.Equalizer.route,

@@ -3616,4 +3616,35 @@
     <string name="dlna_enable_media_sharing">Enable media sharing and remote control in the device settings.</string>
     <string name="cast_check_local_network_permission">Check permission to access devices on the local network.</string>
     <string name="equalizer_drag_band_hint">To change gain, drag only the handle for that band.</string>
+
+    <string name="season_visualization_setting_title">Visualization</string>
+    <string name="season_visualization_setting_description">Choose automatic or a fixed season for the player visualization.</string>
+    <string name="season_visualization_mode_off">Off</string>
+    <string name="season_visualization_mode_auto">Automatic</string>
+    <string name="season_visualization_mode_spring">Spring</string>
+    <string name="season_visualization_mode_summer">Summer</string>
+    <string name="season_visualization_mode_autumn">Autumn</string>
+    <string name="season_visualization_mode_winter">Winter</string>
+    <string name="dlna_output_title">DLNA output</string>
+    <string name="dlna_output_description">Stream processed audio to a network player.</string>
+    <string name="dlna_status_shared_devices">Discovered devices are shared with the in-player output picker.</string>
+    <string name="dlna_status_searching">Searching for devices…</string>
+    <string name="dlna_status_no_devices">No devices found. Make sure the phone and receiver are on the same Wi-Fi network.</string>
+    <string name="dlna_status_devices_found_count">%1$d devices found. Select a destination device.</string>
+    <string name="dlna_status_playback_accepted">Playback command accepted by %1$s; awaiting its HTTP GET.</string>
+    <string name="dlna_status_stream_stopped">Stream stopped.</string>
+    <string name="dlna_status_stop_error">Error while stopping:</string>
+    <string name="dlna_status_discovery_error">Discovery error:</string>
+    <string name="dlna_status_start_error">Could not start stream:</string>
+    <string name="dlna_state_connecting">Connecting to receiver…</string>
+    <string name="dlna_state_waiting_http">AVTransport accepted; waiting for the receiver to open its HTTP GET. Playback is not confirmed yet.</string>
+    <string name="dlna_state_streaming">Receiver HTTP GET is active; processed PCM is streaming.</string>
+    <string name="dlna_state_failed">Connection failed: the receiver did not open or maintain the HTTP stream. Select the receiver and try again.</string>
+    <string name="dlna_searching_devices">Searching for DLNA devices…</string>
+    <string name="dlna_scan_devices">Scan for devices</string>
+    <string name="dlna_copy_diagnostics">Copy diagnostics</string>
+    <string name="dlna_selected_pcm">Selected PCM: %1$s</string>
+    <string name="dlna_processed_audio_description">This is a live PCM stream from Rhythm processed audio output (after EQ and DSP). Keep music playing in Rhythm to send audio. The output format is selected from the receiver advertised capabilities.</string>
+    <string name="dlna_stop">Stop DLNA</string>
+    <string name="dlna_start">Start DLNA</string>
 </resources>

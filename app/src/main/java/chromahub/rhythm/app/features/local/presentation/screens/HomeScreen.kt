@@ -296,7 +296,6 @@ fun HomeScreen(
     onNavigateToPlaylist: (String) -> Unit = {},
     onCreatePlaylist: (String) -> Unit = { _ -> },
     onNavigateToStats: () -> Unit = {},
-    onNavigateToMusicAssistant: () -> Unit = {},
     onNavigateToRhythmGuard: () -> Unit = {},
     onNavigateToReRhythm: () -> Unit = {},
     onNavigateToArtist: (Artist) -> Unit = {},
@@ -650,12 +649,6 @@ fun HomeScreen(
             }
         },
         actions = {
-            IconButton(onClick = onNavigateToMusicAssistant) {
-                Icon(
-                    imageVector = MaterialSymbolIcon("auto_awesome", filled = true),
-                    contentDescription = "Music Assistant"
-                )
-            }
             AndroidView(
                 factory = { viewContext ->
                     val buttonContext = castButtonContext ?: viewContext
