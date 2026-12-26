@@ -2225,7 +2225,6 @@ private fun MaterialPlayerActionBar(
                         else -> descriptor.title
                     }
                     val itemDescription = when (actionId) {
-                        "ASSISTANT" -> stringResource(R.string.assistant_action)
                         "DEVICE" -> stringResource(R.string.expressiveplayerscreen_device)
                         "QUEUE" -> stringResource(R.string.bottomsheet_queue)
                         "FAVORITE" -> stringResource(R.string.action_like)
