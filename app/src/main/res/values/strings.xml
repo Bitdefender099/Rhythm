@@ -3550,16 +3550,6 @@
     <string name="search_index_rhythm_themes_blend_desc">Choose Full Palette or Tint Existing color blending</string>
     <string name="search_index_rhythm_themes_effects_title">Theme Visual Effects</string>
     <string name="search_index_rhythm_themes_effects_desc">Toggle ambient animations and reactive visual effects</string>
-    <string name="smart_eq_title">Smart EQ</string>
-    <string name="smart_eq_auto_switch">Automatically match EQ to each track</string>
-    <string name="smart_eq_waiting">Learning your listening and tuning preferences</string>
-    <string name="smart_eq_active">Matched profile: %1$s · PEQ + 64-band Graphic EQ</string>
-    <string name="smart_eq_tuning_title">Tune it in plain language</string>
-    <string name="smart_eq_bass">Bass character: punchy ↔ sustained</string>
-    <string name="smart_eq_cymbals">Cymbals and hi-hats: less ↔ more</string>
-    <string name="smart_eq_air">Breath and air: less ↔ more</string>
-    <string name="smart_eq_vocals">Vocal clarity: softer ↔ clearer</string>
-    <string name="smart_eq_apply">Apply guided tuning</string>
     <string name="equalizer_graphic_mode">64-band Graphic</string>
     <string name="equalizer_parametric_mode">Parametric EQ</string>
     <string name="equalizer_graphic_precision_title">64-band precision equalizer</string>
@@ -3577,8 +3567,6 @@
     <string name="equalizer_parametric_target_tuner">Parametric target tuner</string>
     <string name="equalizer_bass_gain_db">Bass gain (dB)</string>
     <string name="equalizer_tilt_db_oct">Tilt (dB/oct)</string>
-    <string name="smart_eq_tuning_expand">Expand guided tuning</string>
-    <string name="smart_eq_tuning_collapse">Collapse guided tuning</string>
     <string name="equalizer_manual_preamp_headroom">Manual preamp / headroom</string>
     <string name="equalizer_preamp_only_enabled">Only applied when enabled</string>
     <string name="equalizer_preamp_value">%1$s dB</string>
@@ -3587,11 +3575,6 @@
     <string name="equalizer_q_readout">Q / Bandwidth · %1$s</string>
     <string name="equalizer_status_disabled_lite_mode">Disabled (Lite Mode)</string>
     <string name="equalizer_status_disabled_bitperfect_mode">Disabled (Bit-Perfect Mode)</string>
-    <string name="smart_eq_bass_plain">Make the bass punchier, stronger, and harder-hitting without muddying the sound.</string>
-    <string name="smart_eq_vocals_plain">Bring vocals forward with clearer presence and less masking.</string>
-    <string name="smart_eq_separation">Instrument separation</string>
-    <string name="smart_eq_separation_plain">Improve instrument separation and space between sounds.</string>
-    <string name="smart_eq_air_plain">Add air and shimmer to cymbals and high frequencies.</string>
 
     <!-- Missing default-locale strings for Persian translations -->
     <string name="cast_dlna_no_devices_title">No devices found</string>
