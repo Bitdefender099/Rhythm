@@ -325,16 +325,6 @@
     <string name="viper_section_compressor">فشرده‌ساز</string>
     <string name="viper_section_output_volume_pan">بلندی صدا و توازن کانال‌ها</string>
     <string name="viper_section_peak_protection">محافظت از قلهٔ صدا</string>
-    <string name="smart_eq_title">اکولایزر هوشمند</string>
-    <string name="smart_eq_auto_switch">تطبیق خودکار اکولایزر با هر آهنگ</string>
-    <string name="smart_eq_waiting">در حال یادگیری سلیقه شنیداری و تنظیمات شما</string>
-    <string name="smart_eq_active">پروفایل فعال: %1$s · اکولایزر پارامتریک و گرافیکی ۶۴ باند</string>
-    <string name="smart_eq_tuning_title">تنظیم با زبان ساده</string>
-    <string name="smart_eq_bass">شخصیت بیس: ضربه‌ای ↔ کشیده</string>
-    <string name="smart_eq_cymbals">سنج و های‌هت: کمتر ↔ بیشتر</string>
-    <string name="smart_eq_air">نفس و شفافیت فرکانس بالا: کمتر ↔ بیشتر</string>
-    <string name="smart_eq_vocals">وضوح صدا: ملایم‌تر ↔ شفاف‌تر</string>
-    <string name="smart_eq_apply">اعمال تنظیمات پیشنهادی</string>
     <string name="settings_widget">ابزارک</string>
     <string name="settings_widget_desc">ابزارک‌های صفحهٔ اصلی</string>
     <string name="cd_navigate">پیمایش</string>
@@ -827,8 +817,6 @@
     <string name="equalizer_parametric_target_tuner">تنظیم هدف پارامتریک</string>
     <string name="equalizer_bass_gain_db">بهرهٔ بیس (دسی‌بل)</string>
     <string name="equalizer_tilt_db_oct">شیب (دسی‌بل بر اکتاو)</string>
-    <string name="smart_eq_tuning_expand">بازکردن تنظیم هوشمند</string>
-    <string name="smart_eq_tuning_collapse">بستن تنظیم هوشمند</string>
     <string name="equalizer_manual_preamp_headroom">پیش‌تقویت دستی / فضای هد‌روم</string>
     <string name="equalizer_preamp_only_enabled">فقط در صورت فعال‌بودن اعمال می‌شود</string>
     <string name="equalizer_preamp_value">%1$s دسی‌بل</string>
@@ -843,11 +831,6 @@
     <string name="common_unavailable">در دسترس نیست</string>
     <string name="equalizer_status_disabled_lite_mode">غیرفعال (حالت سبک)</string>
     <string name="equalizer_status_disabled_bitperfect_mode">غیرفعال (حالت بیت‌پرفکت)</string>
-    <string name="smart_eq_bass_plain">بیس را کوبنده‌تر، قوی‌تر و پرقدرت‌تر کنید، بدون اینکه صدا گل‌آلود شود.</string>
-    <string name="smart_eq_vocals_plain">صدای خواننده را واضح‌تر و جلوتر بیاورید.</string>
-    <string name="smart_eq_separation">تفکیک سازها</string>
-    <string name="smart_eq_separation_plain">تفکیک سازها و فضای میان صداها را بهتر کنید.</string>
-    <string name="smart_eq_air_plain">به سنج‌ها و فرکانس‌های بالا هوا و درخشش بیشتری بدهید.</string>
 
     <!-- DLNA / Cast discovery and troubleshooting -->
     <string name="cast_dlna_no_devices_title">دستگاهی پیدا نشد</string>
