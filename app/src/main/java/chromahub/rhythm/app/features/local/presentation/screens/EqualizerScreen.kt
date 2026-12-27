@@ -660,14 +660,6 @@ fun EqualizerScreen(
     val activePeqSettings = remember(parametricEqJson) {
         chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(parametricEqJson)
     }
-    val smartEqAutoSwitch by appSettings.presetsPrefs.smartEqAutoSwitchEnabled.collectAsState()
-    val smartEqActiveMatch by appSettings.presetsPrefs.smartEqActiveMatchKey.collectAsState()
-    var smartBassCharacter by rememberSaveable { mutableStateOf(0f) }
-    var smartCymbals by rememberSaveable { mutableStateOf(0f) }
-    var smartAir by rememberSaveable { mutableStateOf(0f) }
-    var smartVocalClarity by rememberSaveable { mutableStateOf(0f) }
-    var smartInstrumentSeparation by rememberSaveable { mutableStateOf(0f) }
-    var isGuidedTuningExpanded by rememberSaveable { mutableStateOf(false) }
 
     val importApoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -1651,49 +1643,6 @@ fun EqualizerScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            item(key = "smart_eq_guided_tuning") {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.28f)),
-                    shape = ActiveItemShape
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).clickable { isGuidedTuningExpanded = !isGuidedTuningExpanded }) {
-                                Text(stringResource(R.string.smart_eq_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(text = if (smartEqActiveMatch != null) stringResource(R.string.smart_eq_active, smartEqActiveMatch.orEmpty()) else stringResource(R.string.smart_eq_waiting), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            TunerAnimatedSwitch(checked = smartEqAutoSwitch, onCheckedChange = viewModel::setSmartEqAutoSwitchEnabled)
-                            IconButton(onClick = { isGuidedTuningExpanded = !isGuidedTuningExpanded }) {
-                                Icon(imageVector = MaterialSymbolIcon(if (isGuidedTuningExpanded) "expand_less" else "expand_more", filled = true), contentDescription = stringResource(if (isGuidedTuningExpanded) R.string.smart_eq_tuning_collapse else R.string.smart_eq_tuning_expand))
-                            }
-                        }
-                        AnimatedVisibility(visible = isGuidedTuningExpanded) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(stringResource(R.string.smart_eq_tuning_title), style = MaterialTheme.typography.labelLarge)
-                                Text(stringResource(R.string.smart_eq_bass), style = MaterialTheme.typography.bodySmall)
-                                Text(stringResource(R.string.smart_eq_bass_plain), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Slider(value = smartBassCharacter, onValueChange = { smartBassCharacter = it }, valueRange = -1f..1f)
-                                Text(stringResource(R.string.smart_eq_vocals), style = MaterialTheme.typography.bodySmall)
-                                Text(stringResource(R.string.smart_eq_vocals_plain), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Slider(value = smartVocalClarity, onValueChange = { smartVocalClarity = it }, valueRange = -1f..1f)
-                                Text(stringResource(R.string.smart_eq_separation), style = MaterialTheme.typography.bodySmall)
-                                Text(stringResource(R.string.smart_eq_separation_plain), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Slider(value = smartInstrumentSeparation, onValueChange = { smartInstrumentSeparation = it }, valueRange = -1f..1f)
-                                Text(stringResource(R.string.smart_eq_cymbals), style = MaterialTheme.typography.bodySmall)
-                                Slider(value = smartCymbals, onValueChange = { smartCymbals = it }, valueRange = -1f..1f)
-                                Text(stringResource(R.string.smart_eq_air), style = MaterialTheme.typography.bodySmall)
-                                Text(stringResource(R.string.smart_eq_air_plain), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Slider(value = smartAir, onValueChange = { smartAir = it }, valueRange = -1f..1f)
-                                Button(onClick = { viewModel.applyGuidedSmartTuning(smartBassCharacter, smartCymbals, smartAir, smartVocalClarity, smartInstrumentSeparation) }, modifier = Modifier.fillMaxWidth(), enabled = !isOffloadEnforced && !isBitPerfectActive) {
-                                    Text(stringResource(R.string.smart_eq_apply))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
             if (isTablet) {
                 item {
                     if (isEqualizerEnabled) {
