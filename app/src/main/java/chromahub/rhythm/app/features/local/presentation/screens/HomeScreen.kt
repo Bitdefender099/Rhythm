@@ -267,7 +267,7 @@ fun HomeScreen(
     onSkipNext: () -> Unit = {},
     onSearchClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
-    onDlnaOutputClick: () -> Unit = onSettingsClick,
+    onDlnaOutputClick: () -> Unit = {},
     onNavigateToLibrary: () -> Unit = {},
     onAddToQueue: (Song) -> Unit = {},
     onAddSongToPlaylist: (Song, String) -> Unit = { _, _ -> },
