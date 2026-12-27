@@ -13,6 +13,7 @@ class ParametricEqProcessor {
     private var channelCount = 2
     private var enabled = false
     private var settings = PeqSettings()
+    private var lastInput: PeqSettings? = null
     private val count = PeqSettings.MAX_FILTERS
 
     private class Biquad {
@@ -48,6 +49,8 @@ class ParametricEqProcessor {
         return !enabled || settings.isFlat
     }
     fun updateSettings(newSettings: PeqSettings) {
+        if (newSettings === lastInput) return
+        lastInput = newSettings
         val clean = newSettings.sanitized()
         if (clean != settings) { settings = clean; dirty = true }
     }
