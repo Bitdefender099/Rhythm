@@ -148,7 +148,7 @@ object DlnaOutputRepository {
                         runCatching { DlnaClient.stop(renderer) }
                         DlnaPcmStreamServer.stop()
                     }
-                    DlnaDiagnosticLog.record("DLNA connection timed out: AVTransport accepted but no renderer HTTP GET arrived within 20 seconds")
+                    DlnaDiagnosticLog.record("DLNA connection timed out: AVTransport accepted but no renderer HTTP GET arrived within 30 seconds")
                     return@launch
                 }
                 _connectionState.value = DlnaConnectionState.STREAMING
