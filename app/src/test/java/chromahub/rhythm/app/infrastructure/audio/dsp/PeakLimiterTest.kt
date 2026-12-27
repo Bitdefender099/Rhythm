@@ -3,6 +3,7 @@ package chromahub.rhythm.app.infrastructure.audio.dsp
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
+import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,7 +32,7 @@ class PeakLimiterTest {
         val samples = DoubleArray(8_192) { index ->
             1.25 * sin(2.0 * PI * 997.0 * (index / 2) / 48_000.0)
         }
-        val ceiling = 10.0.powDb(-0.1)
+        val ceiling = 10.0.pow(-0.1 / 20.0)
         val limiter = PeakLimiter()
 
         val reductionDb = limiter.process(
@@ -52,6 +53,4 @@ class PeakLimiterTest {
         assertTrue(reductionDb > 0.0)
     }
 
-    private fun Double.Companion.powDb(db: Double): Double =
-        kotlin.math.pow(10.0, db / 20.0)
 }
