@@ -2039,6 +2039,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             if (isCurrentSongDisliked()) dislikeDeleteRepository.restoreToLibrary(mediaId)
             if (!isCurrentSongFavorite()) {
                 toggleCurrentSongFavorite()
+            }
         } else if (isCurrentSongFavorite()) {
             toggleCurrentSongFavorite()
         }

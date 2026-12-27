@@ -1250,20 +1250,15 @@ fun EqualizerScreen(
                 }
 
                 val graphicResponseAt: (Double) -> Double = { frequency ->
-                    val centers = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ
-                    val safeFrequency = frequency.coerceIn(centers.first(), centers.last())
-                    val upper = centers.indexOfFirst { it >= safeFrequency }
-                    val gain = when {
-                        upper <= 0 -> displayedGains.first().toDouble()
-                        upper < 0 -> displayedGains.last().toDouble()
-                        else -> {
-                            val lower = upper - 1
-                            val fraction = (kotlin.math.ln(safeFrequency) - kotlin.math.ln(centers[lower])) /
-                                (kotlin.math.ln(centers[upper]) - kotlin.math.ln(centers[lower]))
-                            displayedGains[lower] + (displayedGains[upper] - displayedGains[lower]) * fraction.toFloat()
-                        }
-                    }
-                    gain + if (displayedPreampEnabled) displayedPreamp.toDouble() else 0.0
+                    val x = kotlin.math.ln(frequency.coerceIn(20.0, 20_000.0) / 20.0) /
+                        kotlin.math.ln(1000.0) * 63.0
+                    val i = x.toInt().coerceIn(0, 62)
+                    val t = (x - i).coerceIn(0.0, 1.0)
+                    val low: Double = displayedGains[i].toDouble()
+                    val high: Double = displayedGains[i + 1].toDouble()
+                    val preamp: Double =
+                        if (displayedPreampEnabled) displayedPreamp.toDouble() else 0.0
+                    low + (high - low) * t + preamp
                 }
                 val graphicNodeFrequencies = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.toList()
                 FrequencyResponseCurve(
