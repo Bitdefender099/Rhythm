@@ -92,6 +92,10 @@ object DlnaPcmStreamServer {
     val isClientStreaming: Boolean get() = activeFifoBridges.isNotEmpty()
     val formatDescription: String get() = lastFormat
 
+    fun liveDataBytes(rate: Int): Long = rate * 4L * 3600
+    val liveLength: Long get() =
+        (if (outputIsL16) 0L else 44L) + liveDataBytes(streamRate)
+
     /** Configure the HTTP representation from the exact protocol selected during Sink negotiation. */
     @Synchronized
     fun configureRenderer(protocolInfo: String, rendererModel: String = "", requestedRate: Int? = null, method: String = DlnaAdaptiveLearning.CLOSE_DELIMITED) {
@@ -491,7 +495,7 @@ object DlnaPcmStreamServer {
                 val method = parsedRequest.method
                 val path = parsedRequest.path
                 val responseVersion = parsedRequest.version
-                val requestChunked = DlnaHttpRequestPolicy.shouldUseChunked(method, responseVersion, transferMethod)
+                val requestChunked = false
                 val requestHeaders = lines.drop(1).mapNotNull { line ->
                     val split = line.indexOf(':')
                     if (split <= 0) null else line.substring(0, split).trim().lowercase() to line.substring(split + 1).trim()
@@ -546,36 +550,52 @@ object DlnaPcmStreamServer {
                     return
                 }
                 val rate = streamRate
-                // This is an unbounded live stream: it has no stable entity length and cannot
-                // satisfy byte-range semantics. Ignore Range and return the complete stream as
-                // 200 OK; advertising a fabricated 2 GiB length or 206 Content-Range misleads
-                // renderers and can cause WAV readers to wait for bytes that will never exist.
+                val headerSize = if (outputIsL16) 0L else 44L
+                val total = headerSize + liveDataBytes(rate)
                 val range = requestHeaders["range"]
-                val wantsContentFeatures = requestHeaders["getcontentfeatures.dlna.org"] == "1"
-                val contentFeatures = responseContentFeatures?.replace(
-                    Regex("DLNA\\.ORG_OP=\\d{2}", RegexOption.IGNORE_CASE),
-                    "DLNA.ORG_OP=00"
-                )
+                val match = range?.let { Regex("bytes=(\\d+)-(\\d*)").matchEntire(it.trim()) }
+                val first = match?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                val requestedLast = match?.groupValues?.get(2)?.toLongOrNull()
+                val last = minOf(requestedLast ?: (total - 1), total - 1)
+                if (first > last) {
+                    output.write("$responseVersion 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                    output.flush()
+                    return
+                }
+                val length = last - first + 1
+                val features = responseContentFeatures?.replace(Regex("DLNA\\.ORG_OP=\\d{2}"), "DLNA.ORG_OP=01")
                 val response = buildString {
-                    append("$responseVersion 200 OK\r\n")
+                    append("$responseVersion ${if (match != null) "206 Partial Content" else "200 OK"}\r\n")
                     append("Content-Type: $responseContentType\r\n")
+                    append("Content-Length: $length\r\nAccept-Ranges: bytes\r\n")
+                    if (match != null) append("Content-Range: bytes $first-$last/$total\r\n")
                     append("transferMode.dlna.org: Streaming\r\n")
-                    if (requestChunked) append("Transfer-Encoding: chunked\r\n")
-                    if (wantsContentFeatures) {
-                        contentFeatures?.let { append("contentFeatures.dlna.org: $it\r\n") }
+                    if (requestHeaders["getcontentfeatures.dlna.org"] == "1") {
+                        features?.let { append("contentFeatures.dlna.org: $it\r\n") }
                     }
-                    // The live entity has no finite byte length or random-access support.
-                    // Explicitly tell renderers not to issue byte-range requests for this resource.
-                    append("Accept-Ranges: none\r\n")
-                    append("Cache-Control: no-cache\r\n")
-                    append("Connection: close\r\n\r\n")
+                    append("Cache-Control: no-cache\r\nConnection: close\r\n\r\n")
                 }
                 if (method == "HEAD") {
                     output.write(response.toByteArray(Charsets.US_ASCII))
                     output.flush()
-                    DlnaDiagnosticLog.record(
-                        "PCM HTTP HEAD answered; client=${connection.inetAddress.hostAddress}; length=unknown/live; range=${range ?: "none"}; Content-Type=$responseContentType; contentFeatures=${contentFeatures ?: "not sent"}"
-                    )
+                    return
+                }
+                // Short probes and tail reads get silence, without opening a live session
+                if ((requestedLast != null && length <= 1_048_576L) || total - first <= 1_048_576L) {
+                    output.write(response.toByteArray(Charsets.US_ASCII))
+                    var position = first
+                    if (position < headerSize) {
+                        val n = minOf(headerSize - position, length).toInt()
+                        output.write(wavHeader(rate), position.toInt(), n)
+                        position += n
+                    }
+                    val zeros = ByteArray(16 * 1024)
+                    while (position <= last) {
+                        val n = minOf(zeros.size.toLong(), last - position + 1).toInt()
+                        output.write(zeros, 0, n)
+                        position += n
+                    }
+                    output.flush()
                     return
                 }
                 // Every GET owns an independent FIFO. Probes and reconnects cannot steal
@@ -606,10 +626,19 @@ object DlnaPcmStreamServer {
                     "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=200 OK; range=${range ?: "none"} (ignored for live stream); ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType; ringBuffer=${fifoBufferCapacityBytes}B; FIFO=ready"
                 )
                 output.write(response.toByteArray(Charsets.US_ASCII))
-                if (!outputIsL16) writeHttpBody(output, wavHeader(rate), chunked = requestChunked)
+                var left = length
+                if (first < headerSize) {
+                    val n = minOf(headerSize - first, left).toInt()
+                    output.write(wavHeader(rate), first.toInt(), n)
+                    left -= n
+                } else {
+                    val pad = minOf((4 - (first - headerSize) % 4) % 4, left).toInt()
+                    output.write(ByteArray(pad))
+                    left -= pad
+                }
                 output.flush()
                 val copyBuffer = ByteArray(16 * 1024)
-                while (running.get() && active.get() && !connection.isClosed && activeFifoBridges.containsKey(connection)) {
+                while (running.get() && active.get() && !connection.isClosed && activeFifoBridges.containsKey(connection) && left > 0) {
                     val count = fifoInput.read(copyBuffer)
                     if (count < 0) {
                         streamCloseReason = if (fifo.silenceTimedOut) {
@@ -625,7 +654,9 @@ object DlnaPcmStreamServer {
                         continue
                     }
                     val writeStartedAt = SystemClock.elapsedRealtime()
-                    writeHttpBody(output, copyBuffer, 0, count, chunked = requestChunked)
+                    val send = minOf(count.toLong(), left).toInt()
+                    writeHttpBody(output, copyBuffer, 0, send, chunked = false)
+                    left -= send
                     output.flush()
                     val writeDurationMs = SystemClock.elapsedRealtime() - writeStartedAt
                     if (writeDurationMs >= SLOW_SOCKET_WRITE_MS) {
@@ -674,9 +705,7 @@ object DlnaPcmStreamServer {
     private fun wavHeader(rate: Int): ByteArray {
         val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
         header.put("RIFF".toByteArray(Charsets.US_ASCII))
-        // 0xFFFFFFFF is the conventional unknown-size marker for a streaming RIFF/WAV body.
-        // Do not advertise a fabricated ~2 GiB file length for this unbounded live stream.
-        header.putInt(-1)
+        header.putInt((liveDataBytes(rate) + 36).toInt())
         header.put("WAVE".toByteArray(Charsets.US_ASCII))
         header.put("fmt ".toByteArray(Charsets.US_ASCII))
         header.putInt(16)
@@ -687,7 +716,7 @@ object DlnaPcmStreamServer {
         header.putShort(4)
         header.putShort(16)
         header.put("data".toByteArray(Charsets.US_ASCII))
-        header.putInt(-1)
+        header.putInt(liveDataBytes(rate).toInt())
         return header.array()
     }
 }
