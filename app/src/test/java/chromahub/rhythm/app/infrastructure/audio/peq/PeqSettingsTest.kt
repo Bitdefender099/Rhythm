@@ -79,6 +79,33 @@ class PeqSettingsTest {
     }
 
     @Test
+    fun sixtyFourGraphicBandsAtPlusSixDbMeasureSixDbAcrossSpectrum() {
+        val settings = PeqSettings(
+            filters = GraphicEq64.CENTER_FREQUENCIES_HZ.map { frequency ->
+                PeqFilter(
+                    type = PeqFilterType.PEAKING,
+                    frequencyHz = frequency,
+                    gainDb = 6.0,
+                    q = GraphicEq64.BAND_Q,
+                    enabled = true
+                )
+            }
+        )
+
+        val measured = listOf(100.0, 1_000.0, 10_000.0).associateWith { frequency ->
+            PeqMath.responseDb(settings, frequency)
+        }
+        println(
+            "64-band +6 dB measured response: " +
+                measured.entries.joinToString { "${it.key.toInt()} Hz=${"%.3f".format(java.util.Locale.ROOT, it.value)} dB" }
+        )
+
+        measured.forEach { (frequency, value) ->
+            assertEquals("response at ${frequency.toInt()} Hz", 6.0, value, 1.0)
+        }
+    }
+
+    @Test
     fun sanitizingRepairsDuplicateIdsWithoutDroppingBands() {
         val duplicate = PeqFilter(id = "same")
         val clean = PeqSettings(filters = listOf(duplicate, duplicate)).sanitized()
