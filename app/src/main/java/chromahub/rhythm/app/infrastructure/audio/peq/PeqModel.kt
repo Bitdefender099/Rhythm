@@ -157,7 +157,11 @@ data class PeqSettings(
                             parsed.filters.map { it.gainDb.toFloat() },
                             parsed.filters.map { it.frequencyHz.toInt() },
                             parsed.sourceName ?: "Migrated legacy 10-band PEQ"
-                        )
+                        ).copy(
+                            preampDb = parsed.preampDb,
+                            preampEnabled = parsed.preampEnabled,
+                            sourceName = parsed.sourceName ?: "Migrated legacy 10-band PEQ"
+                        ).sanitized()
                     } else parsed.sanitized()
                 }
             } catch (_: Exception) {
