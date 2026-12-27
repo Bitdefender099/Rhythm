@@ -477,6 +477,16 @@ fun LocalNavigation(
     appSettings: chromahub.rhythm.app.shared.data.model.AppSettings,
     streamingMusicViewModel: StreamingMusicViewModel = rememberStreamingMusicViewModel()
 ) {
+    val castRequest by DlnaOutputRepository.settingsOutputRequest.collectAsState()
+    var showCast by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(castRequest) {
+        if (castRequest > 0L) {
+            showCast = true
+            DlnaOutputRepository.consumeSettingsOutputRequest(castRequest)
+        }
+    }
+    if (showCast) DlnaDiagnosticsDialog(onDismiss = { showCast = false })
+
     val miniPlayerThemeId by appSettings.miniPlayerThemeId.collectAsState()
     val respectAlbumOnPlay by appSettings.respectAlbumOnPlay.collectAsState()
     // Update monitoring
