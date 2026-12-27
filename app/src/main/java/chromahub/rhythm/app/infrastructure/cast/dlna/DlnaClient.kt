@@ -272,7 +272,7 @@ object DlnaClient {
             )
         }
         val durationAttribute = duration?.let { " duration=\"$it\"" }.orEmpty()
-        val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${xmlEscape(title)}</dc:title>$artistMetadata$albumMetadata$trackMetadata<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="${xmlEscape(selectedProtocolInfo)}"$durationAttribute>${xmlEscape(negotiatedUrl)}</res></item></DIDL-Lite>"""
+        val metadata = """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${xmlEscape(title)}</dc:title>$artistMetadata$albumMetadata$trackMetadata<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="${xmlEscape(selectedProtocolInfo)}" size="${DlnaPcmStreamServer.liveLength}" duration="1:00:00">${xmlEscape(negotiatedUrl)}</res></item></DIDL-Lite>"""
         DlnaDiagnosticLog.record("DLNA DIDL-Lite sent: $metadata")
         DlnaDiagnosticLog.record(
             "DLNA negotiated SetAVTransportURI: renderer=${renderer.friendlyName}; model=$modelKey; deviceType=${renderer.deviceType}; service=${renderer.serviceType}; URI=$negotiatedUrl; MIME=$selectedMime; sampleRate=${candidate.sampleRate}; transfer=${candidate.transferMethod}; profileId=${candidate.id}; protocolInfo=$selectedProtocolInfo"

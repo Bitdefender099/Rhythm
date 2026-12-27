@@ -20,7 +20,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 
 enum class DlnaConnectionState {
     DISCONNECTED,
@@ -89,16 +88,6 @@ object DlnaOutputRepository {
         _connectionState.value = DlnaConnectionState.CONNECTING
         try {
             DlnaFileCast.stop()
-            if (DlnaFileCast.start(context, renderer) {
-                    _connectedRenderer.value = null
-                    _connectionState.value = DlnaConnectionState.FAILED
-                }
-            ) {
-                _devices.value = mergeDlnaRenderers(_devices.value, listOf(renderer), renderer)
-                _connectedRenderer.value = renderer
-                _connectionState.value = DlnaConnectionState.STREAMING
-                return@withLock renderer.location.toString()
-            }
             val mediaUrl = withContext(Dispatchers.IO) {
                 DlnaPcmStreamServer.start(context.applicationContext)
             }
@@ -116,13 +105,41 @@ object DlnaOutputRepository {
             _connectedRenderer.value = renderer
             _connectionState.value = DlnaConnectionState.WAITING_FOR_RENDERER_GET
             streamMonitorJob = streamMonitorScope.launch {
-                val connected = withTimeoutOrNull(20_000L) {
-                    while (isActive && _connectedRenderer.value?.udn == renderer.udn) {
-                        if (DlnaPcmStreamServer.isClientStreaming) return@withTimeoutOrNull true
-                        delay(250)
+                val waitStartedAt = SystemClock.elapsedRealtime()
+                var retryCount = 0
+                var connected = false
+                while (
+                    isActive &&
+                    _connectedRenderer.value?.udn == renderer.udn &&
+                    SystemClock.elapsedRealtime() - waitStartedAt < 30_000L
+                ) {
+                    if (DlnaPcmStreamServer.isClientStreaming) {
+                        connected = true
+                        break
                     }
-                    false
-                } ?: false
+                    val elapsed = SystemClock.elapsedRealtime() - waitStartedAt
+                    if (retryCount < 2 && elapsed >= (retryCount + 1) * 5_000L) {
+                        retryCount++
+                        DlnaDiagnosticLog.record(
+                            "DLNA renderer has not opened HTTP GET after ${elapsed}ms; retrying AVTransport Play ($retryCount/2): ${renderer.friendlyName}"
+                        )
+                        runCatching {
+                            DlnaClient.play(
+                                renderer = renderer,
+                                mediaUrl = mediaUrl,
+                                title = title,
+                                mimeType = "audio/wav",
+                                artist = artist,
+                                album = album,
+                                trackNumber = trackNumber,
+                                durationMs = durationMs
+                            )
+                        }.onFailure {
+                            DlnaDiagnosticLog.record("DLNA AVTransport Play retry $retryCount failed", it)
+                        }
+                    }
+                    delay(250)
+                }
                 if (!isActive || _connectedRenderer.value?.udn != renderer.udn) return@launch
                 if (!connected) {
                     _connectedRenderer.value = null
@@ -131,7 +148,7 @@ object DlnaOutputRepository {
                         runCatching { DlnaClient.stop(renderer) }
                         DlnaPcmStreamServer.stop()
                     }
-                    DlnaDiagnosticLog.record("DLNA connection timed out: AVTransport accepted but no renderer HTTP GET arrived within 20 seconds")
+                    DlnaDiagnosticLog.record("DLNA connection timed out: AVTransport accepted but no renderer HTTP GET arrived within 30 seconds")
                     return@launch
                 }
                 _connectionState.value = DlnaConnectionState.STREAMING
