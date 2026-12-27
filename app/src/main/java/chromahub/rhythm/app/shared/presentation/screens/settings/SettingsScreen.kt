@@ -268,15 +268,6 @@ fun SettingsScreen(
     var showDefaultScreenDialog by remember { mutableStateOf(false) }
     var showLanguageSwitcher by remember { mutableStateOf(false) }
     var showFdroidWarningDialog by remember { mutableStateOf(false) }
-    var showDlnaDialog by remember { mutableStateOf(false) }
-    val settingsOutputRequest by DlnaOutputRepository.settingsOutputRequest.collectAsState()
-
-    LaunchedEffect(settingsOutputRequest) {
-        if (settingsOutputRequest > 0L) {
-            showDlnaDialog = true
-            DlnaOutputRepository.consumeSettingsOutputRequest(settingsOutputRequest)
-        }
-    }
     var showVisualizationDialog by remember { mutableStateOf(false) }
     
     // Search state
@@ -739,10 +730,6 @@ fun SettingsScreen(
             )
         }
         
-        if (showDlnaDialog) {
-            DlnaDiagnosticsDialog(onDismiss = { showDlnaDialog = false })
-        }
-
         if (showVisualizationDialog) {
             AlertDialog(
                 onDismissRequest = { showVisualizationDialog = false },
