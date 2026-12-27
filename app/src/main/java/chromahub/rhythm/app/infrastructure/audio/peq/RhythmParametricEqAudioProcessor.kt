@@ -191,26 +191,8 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     fun currentSettings(): PeqSettings = parentProcessor?.currentSettings() ?: activeSettings
 
     fun updateGraphicSettings(settings: PeqSettings) {
-        activeGraphicSettings = compensate(settings.sanitized())
+        activeGraphicSettings = GraphicEq64.calibrate(settings.sanitized())
         graphicEngine.updateSettings(activeGraphicSettings)
-    }
-
-    private fun compensate(s: PeqSettings): PeqSettings {
-        if (s.filters.size != GraphicEq64.BAND_COUNT) return s
-        val wanted = DoubleArray(s.filters.size) {
-            if (s.filters[it].enabled) s.filters[it].gainDb else 0.0
-        }
-        val g = wanted.copyOf()
-        repeat(24) {
-            val f = s.filters.mapIndexed { i, x -> x.copy(gainDb = g[i], enabled = true) }
-            val r = DoubleArray(g.size) { PeqMath.filtersDb(f, s.filters[it].frequencyHz) }
-            for (i in g.indices) {
-                g[i] = (g[i] + 0.5 * (wanted[i] - r[i])).coerceIn(-24.0, 24.0)
-            }
-        }
-        return s.copy(filters = s.filters.mapIndexed { i, x ->
-            x.copy(gainDb = g[i], enabled = kotlin.math.abs(g[i]) >= 0.05)
-        })
     }
 
     fun currentGraphicSettings(): PeqSettings =

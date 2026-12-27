@@ -92,8 +92,9 @@ class PeqSettingsTest {
             }
         )
 
+        val calibrated = GraphicEq64.calibrate(settings)
         val measured = listOf(100.0, 1_000.0, 10_000.0).associateWith { frequency ->
-            PeqMath.responseDb(settings, frequency)
+            PeqMath.responseDb(calibrated, frequency)
         }
         println(
             "64-band +6 dB measured response: " +

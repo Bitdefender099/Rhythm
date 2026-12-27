@@ -20,6 +20,31 @@ object GraphicEq64 {
     /** RBJ cookbook Q for one-sixth-octave band spacing. */
     val BAND_Q: Double = sqrt(ratio) / (ratio - 1.0)
 
+    /** Calibrate the 64-band filter bank so each requested band gain is preserved at its center. */
+    fun calibrate(s: PeqSettings): PeqSettings {
+        if (s.filters.size != BAND_COUNT) return s
+        val f = s.filters.map { x ->
+            val w = 2.0 * Math.PI * x.frequencyHz / 48_000.0
+            x.copy(q = BAND_Q * 0.7 * kotlin.math.sin(w) / w, enabled = true)
+        }
+        val wanted = DoubleArray(BAND_COUNT) {
+            if (s.filters[it].enabled) s.filters[it].gainDb else 0.0
+        }
+        val g = wanted.copyOf()
+        repeat(40) {
+            val now = f.mapIndexed { i, x -> x.copy(gainDb = g[i]) }
+            val r = DoubleArray(BAND_COUNT) {
+                PeqMath.filtersDb(now, f[it].frequencyHz)
+            }
+            for (i in g.indices) {
+                g[i] = (g[i] + 0.4 * (wanted[i] - r[i])).coerceIn(-24.0, 24.0)
+            }
+        }
+        return s.copy(filters = f.mapIndexed { i, x ->
+            x.copy(gainDb = g[i], enabled = kotlin.math.abs(g[i]) >= 0.05)
+        })
+    }
+
     /** Preserve the live drag value; quantizing during a gesture causes visible snap-back. */
     fun sanitizeGainDb(value: Float): Float =
         value.takeIf { it.isFinite() }?.coerceIn(-15f, 15f) ?: 0f
