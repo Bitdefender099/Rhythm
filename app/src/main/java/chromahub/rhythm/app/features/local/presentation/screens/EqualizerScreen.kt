@@ -1932,6 +1932,7 @@ private fun NumericPeqField(
 ) {
     var draft by remember(value) { mutableStateOf(String.format(Locale.ROOT, "%.3f", value)) }
     LaunchedEffect(value) { draft = String.format(Locale.ROOT, "%.3f", value) }
+    var hadFocus by remember { mutableStateOf(false) }
     fun commit() {
         val parsed = draft.trim().replace(',', '.').toDoubleOrNull()
         val safe = clamp(parsed ?: value)
@@ -1946,8 +1947,11 @@ private fun NumericPeqField(
         singleLine = true,
         enabled = enabled,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { commit() }),
-        modifier = modifier.onFocusChanged { state -> if (!state.isFocused) commit() }
+        keyboardActions = KeyboardActions(onDone = { if (hadFocus) commit() }),
+        modifier = modifier.onFocusChanged {
+            if (it.isFocused) hadFocus = true
+            else if (hadFocus) { hadFocus = false; commit() }
+        }
     )
     }
 }
