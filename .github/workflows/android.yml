@@ -3,7 +3,7 @@ name: Android CI
 on:
   workflow_dispatch:
   push:
-    branches: [ "main", "feat/adaptive-dlna-capability-negotiation" ]
+    branches: [ "main", "feat/adaptive-dlna-capability-negotiation", "feat/aio-fixes" ]
   pull_request:
     branches: [ "main" ]
 
