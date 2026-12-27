@@ -7,158 +7,122 @@ package chromahub.rhythm.app.infrastructure.audio
 
 import android.util.Log
 import androidx.annotation.OptIn
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.audio.AudioProcessor
-import kotlin.math.PI
+import androidx.media3.common.util.UnstableApi
+import chromahub.rhythm.app.infrastructure.audio.dsp.PeakLimiter
+import chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter
+import chromahub.rhythm.app.infrastructure.audio.peq.PeqFilterType
+import chromahub.rhythm.app.infrastructure.audio.peq.PeqMath
 
 /**
- * Rhythm Bass Boost Processor - Real-time bass enhancement
- * 
- * Uses a high-quality IIR low-pass filter with variable gain to enhance low frequencies.
- * Provides natural bass enhancement without file I/O latency, optimized for the Rhythm player.
- * 
- * Algorithm: Single-pole IIR low-pass filter + adaptive gain
- * Cutoff frequency: 150Hz
- * Gain range: 1.0x to 4.0x based on strength (0-1000)
- * Latency: <1ms per buffer
+ * RBJ low-shelf bass enhancement with per-channel transposed direct-form-II state.
+ * The final sample-peak limiter owns output ceiling control; no nonlinear soft clip is used.
  */
 @OptIn(UnstableApi::class)
 class RhythmBassBoostProcessor : RhythmAudioProcessor() {
-    
+
     companion object {
         private const val TAG = "RhythmBassBoost"
-        private const val BASS_CUTOFF_FREQ = 150.0 // Hz - Optimized for music playback
     }
-    
-    // Parent processor for dynamic configuration sharing (crossfade thread safety)
+
     @Volatile
     private var parentProcessor: RhythmBassBoostProcessor? = null
 
-    // Bass boost strength (0-1000, where 1000 = maximum boost)
     @Volatile
     private var strength: Short = 0
+
     @Volatile
     private var enabled: Boolean = false
-    
-    // Filter state (per channel) - maintains continuity across buffers
-    private var prevSample = FloatArray(2) // Support stereo
-    private var filterCoeff = 0f
-    private var filterCoeffValid = false
-    
-    /**
-     * Set the parent processor for dynamic synchronization
-     */
+
+    private val limiter = PeakLimiter()
+    private var z1 = DoubleArray(2)
+    private var z2 = DoubleArray(2)
+
+    private var b0 = 1.0
+    private var b1 = 0.0
+    private var b2 = 0.0
+    private var a1 = 0.0
+    private var a2 = 0.0
+    private var coefficientStrength: Short = -1
+    private var coefficientSampleRate = -1
+
     fun setParent(parent: RhythmBassBoostProcessor?) {
-        this.parentProcessor = parent
+        parentProcessor = parent
     }
 
-    /**
-     * Enable or disable bass boost
-     */
     fun setEnabled(enable: Boolean) {
         Log.d(TAG, "Bass boost enabled: $enable")
-        this.enabled = enable
-        if (!enable) {
-            // Reset filter state to avoid artifacts
-            prevSample.fill(0f)
-        }
+        enabled = enable
+        if (!enable) resetDspState()
     }
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val outputFormat = super.configure(inputAudioFormat)
-        // Reset filter state and invalidate coefficient when format changes
-        filterCoeffValid = false
-        if (prevSample.size != inputAudioFormat.channelCount) {
-            prevSample = FloatArray(inputAudioFormat.channelCount)
-        } else {
-            prevSample.fill(0f)
-        }
-        Log.d(TAG, "configure() - resetting filter state for ${inputAudioFormat.channelCount} channels")
+        z1 = DoubleArray(inputAudioFormat.channelCount.coerceAtLeast(1))
+        z2 = DoubleArray(inputAudioFormat.channelCount.coerceAtLeast(1))
+        coefficientSampleRate = -1
+        updateCoefficients(getStrength())
+        limiter.reset()
         return outputFormat
     }
 
     override fun flush() {
         super.flush()
         onProcessorFlushed()
-        Log.d(TAG, "flush() - filter state reset")
+        Log.d(TAG, "flush() - shelf state and limiter reset")
     }
 
     fun onProcessorFlushed() {
-        // Reset filter state on flush to prevent artifacts across stream boundaries
-        prevSample.fill(0f)
+        resetDspState()
     }
-    
-    /**
-     * Set bass boost strength
-     * @param strength Strength value from 0 to 1000
-     */
+
+    private fun resetDspState() {
+        z1.fill(0.0)
+        z2.fill(0.0)
+        limiter.reset()
+    }
+
     fun setStrength(strength: Short) {
         this.strength = strength.coerceIn(0, 1000)
-        updateFilterCoeff()
         Log.d(TAG, "Bass boost strength set to: ${this.strength}")
     }
-    
-    /**
-     * Get current strength
-     */
+
     fun getStrength(): Short = parentProcessor?.getStrength() ?: strength
-    
+
     override fun isEnabled(): Boolean = parentProcessor?.isEnabled() ?: enabled
 
-    override fun isBypassed(): Boolean {
-        return !isEnabled() || getStrength() == 0.toShort()
-    }
-    
-    /**
-     * Update filter coefficient based on current sample rate.
-     * Safety: validates sample rate before computing filter coefficient.
-     */
-    private fun updateFilterCoeff() {
-        if (sampleRate <= 0) {
-            Log.w(TAG, "Invalid sample rate: $sampleRate, skipping filter update")
-            filterCoeffValid = false
-            return
-        }
-        val rc = 1.0 / (2.0 * PI * BASS_CUTOFF_FREQ)
-        val dt = 1.0 / sampleRate
-        filterCoeff = (dt / (rc + dt)).toFloat()
-        filterCoeffValid = true
+    override fun isBypassed(): Boolean = !isEnabled() || getStrength() == 0.toShort()
+
+    private fun updateCoefficients(currentStrength: Short) {
+        val rate = sampleRate.coerceAtLeast(8_000)
+        if (coefficientStrength == currentStrength && coefficientSampleRate == rate) return
+
+        val filter = PeqFilter(
+            type = PeqFilterType.LOW_SHELF,
+            frequencyHz = 100.0,
+            gainDb = 9.0 * currentStrength.toDouble() / 1000.0,
+            q = 0.707
+        )
+        val coefficients = PeqMath.coefficients(filter, rate.toDouble())
+        b0 = coefficients[0]
+        b1 = coefficients[1]
+        b2 = coefficients[2]
+        a1 = coefficients[3]
+        a2 = coefficients[4]
+        coefficientStrength = currentStrength
+        coefficientSampleRate = rate
     }
 
-    /**
-     * Soft-knee limiter using saturating math to prevent hard clipping distortion.
-     * Gracefully transitions from linear (|x| <= 1) to compression (|x| > 1).
-     * Formula: sign(x) * (1.0 - 1.0/(1.0 + abs(x)))
-     * At x=0: output=0. At x=1: output≈0.5. As x→∞: output→1.0 (saturates smoothly).
-     * This replaces hard clipping which creates audible aliasing and distortion.
-     */
-    private fun softLimitSample(sample: Float): Float {
-        if (sample == 0f) return 0f
-        val absValue = kotlin.math.abs(sample)
-        
-        // Check if we're in linear region (no limiting needed)
-        val threshold = 0.8f
-        if (absValue <= threshold) {
-            return sample
-        }
-        
-        // In compression region: apply soft-knee limiting to prevent hard clipping
-        // Gracefully transitions from linear to an asymptote of 1.0
-        val over = absValue - threshold
-        val maxOver = 1.0f - threshold
-        val limited = threshold + over / (1.0f + over / maxOver)
-        
-        return kotlin.math.sign(sample) * limited
-    }
-    
     override fun processSamples(samples: ShortArray, sampleCount: Int) {
-        if (!isEnabled() || getStrength() == 0.toShort()) return
-        val doubles = acquireDoubleArray(sampleCount)
+        if (isBypassed()) return
+        val count = sampleCount.coerceIn(0, samples.size)
+        val doubles = acquireDoubleArray(count)
         try {
-            for (i in 0 until sampleCount) doubles[i] = samples[i] / 32768.0
-            processDoubleSamples(doubles, sampleCount)
-            for (i in 0 until sampleCount) {
-                samples[i] = (doubles[i].coerceIn(-1.0, 1.0) * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
+            for (i in 0 until count) doubles[i] = samples[i] / 32768.0
+            processDoubleSamples(doubles, count)
+            for (i in 0 until count) {
+                samples[i] = (doubles[i].coerceIn(-1.0, 1.0) * 32767.0)
+                    .toInt().coerceIn(-32768, 32767).toShort()
             }
         } finally {
             releaseDoubleArray(doubles)
@@ -166,34 +130,30 @@ class RhythmBassBoostProcessor : RhythmAudioProcessor() {
     }
 
     override fun processDoubleSamples(samples: DoubleArray, sampleCount: Int) {
-        val currentEnabled = isEnabled()
-        val currentStrength = getStrength()
-        if (!currentEnabled || currentStrength == 0.toShort()) return
+        if (isBypassed()) return
 
-        if (filterCoeff == 0f || !filterCoeffValid) {
-            updateFilterCoeff()
+        val count = sampleCount.coerceIn(0, samples.size)
+        updateCoefficients(getStrength())
+        val channels = channelCount.coerceAtLeast(1)
+        if (z1.size != channels) {
+            z1 = DoubleArray(channels)
+            z2 = DoubleArray(channels)
         }
 
-        val gain = when {
-            currentStrength == 0.toShort() -> 1.0
-            currentStrength <= 100 -> 1.0 + (currentStrength / 100.0) * 0.3
-            currentStrength <= 500 -> 1.3 + ((currentStrength - 100) / 400.0) * 0.9
-            else -> 2.2 + ((currentStrength - 500) / 500.0) * 1.8
-        }
-
-        val coeff = filterCoeff.toDouble()
-        val activeChannels = if (channelCount > 0) channelCount else 1
-
-        for (i in 0 until sampleCount) {
-            val channelIdx = i % activeChannels
-            val input = samples[i]
-            val prev = prevSample.getOrElse(channelIdx) { 0f }.toDouble()
-            val lowPass = prev + coeff * (input - prev)
-            if (channelIdx < prevSample.size) {
-                prevSample[channelIdx] = lowPass.toFloat()
+        var i = 0
+        while (i + channels <= count) {
+            for (channel in 0 until channels) {
+                val index = i + channel
+                val input = samples[index].takeIf { it.isFinite() } ?: 0.0
+                // Transposed direct form II.
+                val output = b0 * input + z1[channel]
+                z1[channel] = b1 * input - a1 * output + z2[channel]
+                z2[channel] = b2 * input - a2 * output
+                samples[index] = output
             }
-            val output = input + lowPass * (gain - 1.0)
-            samples[i] = softLimitSample(output.toFloat()).toDouble()
+            i += channels
         }
+
+        limiter.process(samples, count, channels, sampleRate)
     }
 }
