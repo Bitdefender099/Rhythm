@@ -1240,12 +1240,20 @@ fun EqualizerScreen(
                 }
 
                 val graphicResponseAt: (Double) -> Double = { frequency ->
-                    chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.graphicEqResponseDb(
-                        gainsDb = displayedGains,
-                        frequency = frequency,
-                        preampDb = displayedPreamp.toDouble(),
-                        preampEnabled = displayedPreampEnabled
-                    )
+                    val centers = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ
+                    val safeFrequency = frequency.coerceIn(centers.first(), centers.last())
+                    val upper = centers.indexOfFirst { it >= safeFrequency }
+                    val gain = when {
+                        upper <= 0 -> displayedGains.first().toDouble()
+                        upper < 0 -> displayedGains.last().toDouble()
+                        else -> {
+                            val lower = upper - 1
+                            val fraction = (kotlin.math.ln(safeFrequency) - kotlin.math.ln(centers[lower])) /
+                                (kotlin.math.ln(centers[upper]) - kotlin.math.ln(centers[lower]))
+                            displayedGains[lower] + (displayedGains[upper] - displayedGains[lower]) * fraction.toFloat()
+                        }
+                    }
+                    gain + if (displayedPreampEnabled) displayedPreamp.toDouble() else 0.0
                 }
                 val graphicNodeFrequencies = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.toList()
                 FrequencyResponseCurve(
@@ -1281,31 +1289,23 @@ fun EqualizerScreen(
                                     else -> String.format(Locale.ROOT, "%.0f", frequency)
                                 }
                                 val sliderState = rememberSliderState(value = displayedGains[index], trackRange = -15f..15f)
-                                // Effects persist across list snapshots; always merge into the newest
-                                // full vector so one slider cannot overwrite its 63 siblings.
-                                val latestDisplayedGains by rememberUpdatedState(displayedGains)
+                                val current by rememberUpdatedState(displayedGains[index])
+                                val onBand by rememberUpdatedState<(Float, Boolean) -> Unit>({ v, release ->
+                                    val updated = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.updateBandGain(displayedGains, index, v)
+                                    displayedGains = updated
+                                    if (release) publishGraphicEq(updated)
+                                })
                                 LaunchedEffect(sliderState) {
-                                    var dragWasActive = false
-                                    snapshotFlow { sliderState.value to sliderState.isDragging }.collect { (value, dragging) ->
-                                        val normalized = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.sanitizeGainDb(value)
-                                        val latest = latestDisplayedGains
-                                        val updated = if (kotlin.math.abs(normalized - latest[index]) > 0.001f) {
-                                            chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.updateBandGain(latest, index, normalized)
-                                        } else latest
-                                        if (updated !== latest) displayedGains = updated
-                                        if (dragging) {
-                                            dragWasActive = true
-                                        } else if (dragWasActive) {
-                                            // Publish one complete 64-band snapshot after the gesture ends.
-                                            publishGraphicEq(updated)
-                                            dragWasActive = false
+                                    var dragged = false
+                                    snapshotFlow { sliderState.value to sliderState.isDragging }.collect { (v, drag) ->
+                                        if (drag) { dragged = true; onBand(v, false) }
+                                        else if (dragged || kotlin.math.abs(v - current) > 0.001f) {
+                                            dragged = false; onBand(v, true)
                                         }
                                     }
                                 }
                                 SideEffect {
-                                    // Ignore incoming snapshots while the user's finger owns this slider.
-                                    val externalValue = latestDisplayedGains[index]
-                                    if (!sliderState.isDragging && sliderState.value != externalValue) sliderState.value = externalValue
+                                    if (!sliderState.isDragging && sliderState.value != current) sliderState.value = current
                                 }
                                 Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(text = String.format(Locale.ROOT, "%+.1f", displayedGains[index]), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
