@@ -11,6 +11,7 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import chromahub.rhythm.app.infrastructure.audio.RhythmAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparatorState
+import chromahub.rhythm.app.infrastructure.audio.dsp.PeakLimiter
 import kotlin.math.roundToInt
 
 /**
@@ -126,6 +127,7 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     @Volatile
     private var activeSettings: PeqSettings = PeqSettings()
 
+    private val limiter = PeakLimiter()
     private val dspEngine = ParametricEqProcessor()
     private val graphicEngine = ParametricEqProcessor()
 
@@ -260,6 +262,7 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         super.flush()
         dspEngine.resetState()
         graphicEngine.resetState()
+        limiter.reset()
         resetTelemetry()
     }
 
@@ -286,8 +289,7 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         graphicEngine.process(samples, count)
 
         val gainReductionDb = if (outputLimiterEnabled) {
-            chromahub.rhythm.app.infrastructure.audio.dsp.RhythmDoubleDspPipeline
-                .applySoftKneeLimiter(samples, count, outputCeilingDb, measureGainReduction = publishTelemetry)
+            limiter.process(samples, count, channelCount, sampleRate, outputCeilingDb)
         } else 0.0
 
         if (publishTelemetry) {
