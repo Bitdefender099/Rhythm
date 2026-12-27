@@ -17,7 +17,7 @@ class PeakLimiterTest {
         }
         val original = samples.copyOf()
         val reductionDb = PeakLimiter().process(
-            samples = samples,
+            s = samples,
             n = samples.size,
             channels = 2,
             rate = 48_000
@@ -36,7 +36,7 @@ class PeakLimiterTest {
         val limiter = PeakLimiter()
 
         val reductionDb = limiter.process(
-            samples = samples,
+            s = samples,
             n = samples.size,
             channels = 2,
             rate = 48_000,
