@@ -607,6 +607,24 @@ fun EqualizerScreen(
 
         // Apply to service
         viewModel.applyEqualizerPreset(preset.name, preset.bands)
+        if (preset.type != EqualizerPresetType.AUTO_EQ) {
+            val gains = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.legacyTenBandTo64(preset.bands)
+            val settings = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings(
+                sourceName = "64-band Graphic EQ",
+                filters = gains.mapIndexed { index, gain ->
+                    chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(
+                        type = chromahub.rhythm.app.infrastructure.audio.peq.PeqFilterType.PEAKING,
+                        frequencyHz = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ[index],
+                        gainDb = gain.toDouble(),
+                        q = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.BAND_Q,
+                        enabled = kotlin.math.abs(gain) >= 0.05f
+                    )
+                }
+            )
+            viewModel.selectEqualizerDspMode(chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64)
+            viewModel.saveGraphicEq64Settings(settings, gains)
+            viewModel.appSettings.setEqualizerPreset(preset.name)
+        }
     }
 
     fun updateBandLevel(band: Int, level: Float) {
