@@ -44,6 +44,41 @@ class PeqSettingsTest {
     }
 
     @Test
+    fun preampEnabledSurvivesJsonRoundTripAndChangesOutputLevel() {
+        // Ten-band PEQ JSON takes the legacy migration path; migration must
+        // retain the explicit preamp switch and its gain.
+        val settings = PeqSettings(
+            preampDb = -6.0,
+            preampEnabled = true,
+            sourceName = "Manual PEQ",
+            filters = List(10) { index ->
+                PeqFilter(
+                    type = PeqFilterType.PEAKING,
+                    frequencyHz = 31.0 * (index + 1),
+                    gainDb = 0.0,
+                    enabled = false
+                )
+            }
+        )
+
+        val restored = requireNotNull(PeqSettings.fromJson(PeqSettings.toJson(settings)))
+        assertTrue(restored.preampEnabled)
+        assertEquals(-6.0, restored.preampDb, 0.0)
+
+        val processor = ParametricEqProcessor().apply {
+            configure(sampleRate = 48_000, channelCount = 2)
+            updateSettings(restored)
+            setEnabled(true)
+        }
+        val samples = DoubleArray(2_000) { 0.5 }
+        processor.process(samples, samples.size)
+
+        val expected = 0.5 * Math.pow(10.0, -6.0 / 20.0)
+        assertEquals(expected, samples.last(), 1.0e-6)
+        assertNotEquals(0.5, samples.last(), 1.0e-6)
+    }
+
+    @Test
     fun sanitizingRepairsDuplicateIdsWithoutDroppingBands() {
         val duplicate = PeqFilter(id = "same")
         val clean = PeqSettings(filters = listOf(duplicate, duplicate)).sanitized()
