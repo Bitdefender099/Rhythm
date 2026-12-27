@@ -1826,7 +1826,7 @@ private fun ManualPreampControls(
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Text(stringResource(R.string.equalizer_preamp_value, String.format(Locale.ROOT, "%+.1f", value)), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold ) }
             Spacer(Modifier.width(8.dp))
-            TunerAnimatedSwitch(checked = preampEnabled, onCheckedChange = onEnabledChange, enabled = canEdit)
+            Switch(checked = preampEnabled, onCheckedChange = onEnabledChange, enabled = canEdit)
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
 Slider(value = value.coerceIn(-24f, 12f), onValueChange = onValueChange, valueRange = -24f..12f, enabled = canEdit && preampEnabled)
