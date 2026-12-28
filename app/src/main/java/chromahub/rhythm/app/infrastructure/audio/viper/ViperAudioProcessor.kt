@@ -13,6 +13,7 @@ import androidx.media3.common.util.UnstableApi
 import chromahub.rhythm.app.infrastructure.audio.RhythmAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparatorState
 import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbGainRamp
+import chromahub.rhythm.app.infrastructure.audio.dsp.PeakLimiter
 import chromahub.rhythm.app.infrastructure.audio.viper.dsp.BiquadFilter
 import chromahub.rhythm.app.infrastructure.audio.viper.dsp.FastConvolver
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,6 +81,9 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
     private var audioThreadDspAbBypassed: Boolean? = null
 
     private val dspAbGainRamp = DspAbGainRamp()
+    private val masterLimiter = PeakLimiter()
+    private val mbBandL = FloatArray(5)
+    private val mbBandR = FloatArray(5)
 
     // Transient bypass (e.g., Bit-Perfect routing mode) without overwriting saved user config
     @Volatile
@@ -349,6 +353,7 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
     }
 
     private fun resetDspStates() {
+        masterLimiter.reset()
         convolver.reset()
         for (f in ddcFilters) f.reset()
         bassFilter.reset()
@@ -565,11 +570,9 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
     }
 
     private fun softLimitExciter(sample: Float): Float {
-        val normalized = sample / 32768.0f
-        val magnitude = abs(normalized)
-        if (magnitude <= 0.85f) return sample
-        val limited = 0.85f + 0.13f * tanh((magnitude - 0.85f) / 0.13f)
-        return sign(normalized) * limited * 32768.0f
+        val m = abs(sample)
+        if (m <= 0.85f) return sample
+        return sign(sample) * (0.85f + 0.13f * tanh((m - 0.85f) / 0.13f))
     }
 
     override fun processDoubleSamples(samples: DoubleArray, sampleCount: Int) {
@@ -613,7 +616,6 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
         val panL = if (pan > 0f) 1.0f - pan else 1.0f
         val panR = if (pan < 0f) 1.0f + pan else 1.0f
 
-        val limiterThresholdLinear = 10.0f.pow(cfg.masterGate.limiterThresholdDb / 20.0f)
         val isLimiterEnabled = cfg.masterGate.limiterEnabled &&
             (cfg.masterEnabled || isDspAbCompensationActive())
 
@@ -863,13 +865,13 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
 
             // 7. Psychoacoustic Bass (Band-limited Harmonic Generator)
             if (psychoEnabled) {
-                val bassL = (psychoBassLp.processLeft(left) / 32768.0f).coerceIn(-0.98f, 0.98f)
-                val bassR = (psychoBassLp.processRight(right) / 32768.0f).coerceIn(-0.98f, 0.98f)
+                val bassL = psychoBassLp.processLeft(left).coerceIn(-0.98f, 0.98f)
+                val bassR = psychoBassLp.processRight(right).coerceIn(-0.98f, 0.98f)
                 // sin(order * asin(x)) is a bounded Chebyshev-style harmonic shaper.
                 val harmonicL = sin(psychoHarmonicOrder * asin(bassL)) * psychoIntensity
                 val harmonicR = sin(psychoHarmonicOrder * asin(bassR)) * psychoIntensity
-                left = softLimitExciter((left * psychoOriginal) + (harmonicL * 32768.0f))
-                right = softLimitExciter((right * psychoOriginal) + (harmonicR * 32768.0f))
+                left = softLimitExciter(left * psychoOriginal + harmonicL)
+                right = softLimitExciter(right * psychoOriginal + harmonicR)
             }
 
             // 8. Spectrum Extension (Band-limited Harmonic Exciter)
@@ -1057,8 +1059,12 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
                 val b4L = -mbHp4.processLeft(r3L)
                 val b4R = -mbHp4.processRight(r3R)
 
-                val bandSamplesL = floatArrayOf(b0L, b1L, b2L, b3L, b4L)
-                val bandSamplesR = floatArrayOf(b0R, b1R, b2R, b3R, b4R)
+                mbBandL[0] = b0L; mbBandL[1] = b1L; mbBandL[2] = b2L
+                mbBandL[3] = b3L; mbBandL[4] = b4L
+                mbBandR[0] = b0R; mbBandR[1] = b1R; mbBandR[2] = b2R
+                mbBandR[3] = b3R; mbBandR[4] = b4R
+                val bandSamplesL = mbBandL
+                val bandSamplesR = mbBandR
                 var sumL = 0.0f
                 var sumR = 0.0f
                 for (b in 0 until 5) {
@@ -1120,34 +1126,6 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
             left = left * masterGainLinear * panL
             right = right * masterGainLinear * panR
 
-            // 21. Master Limiter (True ceiling soft-knee transparent limiter)
-            if (isLimiterEnabled) {
-                val knee = limiterThresholdLinear * 0.85f
-                val headroom = max(0.0001f, limiterThresholdLinear - knee)
-                val absL = abs(left)
-                val absR = abs(right)
-                if (absL > knee) {
-                    val excess = (absL - knee) / headroom
-                    left = (knee + tanh(excess) * headroom) * sign(left)
-                    if (measureLimiterTelemetry && abs(left) > 0.0f) {
-                        maximumLimiterGainReductionDb = max(
-                            maximumLimiterGainReductionDb,
-                            20.0f * log10(absL / abs(left))
-                        )
-                    }
-                }
-                if (absR > knee) {
-                    val excess = (absR - knee) / headroom
-                    right = (knee + tanh(excess) * headroom) * sign(right)
-                    if (measureLimiterTelemetry && abs(right) > 0.0f) {
-                        maximumLimiterGainReductionDb = max(
-                            maximumLimiterGainReductionDb,
-                            20.0f * log10(absR / abs(right))
-                        )
-                    }
-                }
-            }
-
             // Track peaks for telemetry
             if (abs(left) > peakL) peakL = abs(left)
             if (abs(right) > peakR) peakR = abs(right)
@@ -1157,6 +1135,14 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
             samples[sampleIdx + 1] = right.toDouble()
 
             sampleIdx += 2
+        }
+
+        if (isLimiterEnabled) {
+            val reduction = masterLimiter.process(samples, sampleCount, 2,
+                sampleRate, cfg.masterGate.limiterThresholdDb.toDouble()
+                    .coerceIn(-24.0, 0.0))
+            if (measureLimiterTelemetry)
+                maximumLimiterGainReductionDb = reduction.toFloat()
         }
 
         // Periodically update telemetry (every ~20 buffers = ~0.5s)
