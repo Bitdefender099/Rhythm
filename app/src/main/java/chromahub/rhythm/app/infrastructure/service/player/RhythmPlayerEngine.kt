@@ -1600,6 +1600,37 @@ class RhythmPlayerEngine(
         updateTrackSelectionParameters()
         return true
     }
+
+    fun createCastProcessors(): List<AudioProcessor> {
+        val s = AppSettings.getInstance(appContext)
+        if (s.audioRoutingMode.value == "app") return emptyList()
+        val downmix = SurroundDownmixAudioProcessor().apply {
+            setEnabled(s.playbackPrefs.surroundDownmixEnabled.value)
+        }
+        val cap = SampleRateCapAudioProcessor().apply {
+            setMaxSampleRateHz(s.playbackPrefs.sampleRateCapHz.value)
+        }
+        val gain = ReplayGainAudioProcessor()
+        applyReplayGainSettingsOnProcessor(gain, s.replayGain.value)
+        playerA.audioFormat?.let { gain.setRootFormat(it) }
+        playerA.currentMediaItem?.mediaId
+            ?.let { ReplayGainCache.get(it) }?.let { gain.setTags(it) }
+        val sonic = SonicAudioProcessor().apply {
+            setSpeed(s.playbackSpeed.value.coerceIn(0.25f, 3f))
+            setPitch(s.playbackPitch.value.coerceIn(0.5f, 2f))
+        }
+        return listOfNotNull(
+            downmix, cap, gain,
+            parametricEqProcessor?.let { p -> RhythmParametricEqAudioProcessor().apply { setParent(p) } },
+            bassBoostProcessor?.let { p -> RhythmBassBoostProcessor().apply { setParent(p) } },
+            spatializationProcessor?.let { p -> RhythmSpatializationProcessor().apply { setParent(p) } },
+            monoProcessor?.let { p -> RhythmMonoAudioProcessor().apply { setParent(p) } },
+            viperProcessor?.let { p ->
+                chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply { setParent(p) }
+            },
+            sonic
+        )
+    }
 }
 
 data class EngineAudioFormat(
@@ -1680,36 +1711,6 @@ private fun androidx.media3.common.Tracks.getFirstSelectedTrackFormatByType(trac
     return null
 }
 
-    fun createCastProcessors(): List<AudioProcessor> {
-        val s = AppSettings.getInstance(appContext)
-        if (s.audioRoutingMode.value == "app") return emptyList()
-        val downmix = SurroundDownmixAudioProcessor().apply {
-            setEnabled(s.playbackPrefs.surroundDownmixEnabled.value)
-        }
-        val cap = SampleRateCapAudioProcessor().apply {
-            setMaxSampleRateHz(s.playbackPrefs.sampleRateCapHz.value)
-        }
-        val gain = ReplayGainAudioProcessor()
-        applyReplayGainSettingsOnProcessor(gain, s.replayGain.value)
-        playerA.audioFormat?.let { gain.setRootFormat(it) }
-        playerA.currentMediaItem?.mediaId
-            ?.let { ReplayGainCache.get(it) }?.let { gain.setTags(it) }
-        val sonic = SonicAudioProcessor().apply {
-            setSpeed(s.playbackSpeed.value.coerceIn(0.25f, 3f))
-            setPitch(s.playbackPitch.value.coerceIn(0.5f, 2f))
-        }
-        return listOfNotNull(
-            downmix, cap, gain,
-            parametricEqProcessor?.let { p -> RhythmParametricEqAudioProcessor().apply { setParent(p) } },
-            bassBoostProcessor?.let { p -> RhythmBassBoostProcessor().apply { setParent(p) } },
-            spatializationProcessor?.let { p -> RhythmSpatializationProcessor().apply { setParent(p) } },
-            monoProcessor?.let { p -> RhythmMonoAudioProcessor().apply { setParent(p) } },
-            viperProcessor?.let { p ->
-                chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply { setParent(p) }
-            },
-            sonic
-        )
-    }
 
 }
 
