@@ -88,7 +88,7 @@ internal class DlnaFifoBridge(
 
     /** Bounded OutputStream API used by the PCM worker, never by the audio-render callback. */
     fun writePcm(bytes: ByteArray) {
-        if (bytes.isNotEmpty()) ring.output.write(bytes)
+        if (bytes.isNotEmpty()) ring.offer(bytes)
     }
 
     private fun copyAudio() {
@@ -151,6 +151,33 @@ internal class DlnaFifoBridge(
         private var lastWriteAtMs = System.currentTimeMillis()
         @Volatile var silenceTimedOut: Boolean = false
             private set
+
+        /** Non-blocking live-audio write; discard oldest queued bytes when this client lags. */
+        fun offer(source: ByteArray) {
+            if (source.isEmpty()) return
+            lock.lock()
+            try {
+                if (isClosed) throw IOException("DLNA circular buffer is closed")
+                val retained = if (source.size > data.size) source.copyOfRange(source.size - data.size, source.size) else source
+                val overflow = (size + retained.size - data.size).coerceAtLeast(0)
+                if (overflow > 0) {
+                    readPosition = (readPosition + overflow) % data.size
+                    size -= overflow
+                }
+                var cursor = 0
+                while (cursor < retained.size) {
+                    val writable = minOf(retained.size - cursor, data.size - size, data.size - writePosition)
+                    System.arraycopy(retained, cursor, data, writePosition, writable)
+                    writePosition = (writePosition + writable) % data.size
+                    size += writable
+                    cursor += writable
+                }
+                lastWriteAtMs = System.currentTimeMillis()
+                changed.signalAll()
+            } finally {
+                lock.unlock()
+            }
+        }
 
         val output: OutputStream = object : OutputStream() {
             override fun write(value: Int) {
