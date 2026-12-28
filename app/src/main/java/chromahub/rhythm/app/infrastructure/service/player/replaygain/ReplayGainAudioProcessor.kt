@@ -67,7 +67,7 @@ class ReplayGainAudioProcessor : BaseAudioProcessor() {
                 compressor!!.compress(
                     inputAudioFormat.channelCount,
                     localTargetGain,
-                    kneeThresholdDb!!, 1f, inputForCompressor,
+                    (kneeThresholdDb ?: 0f), 1f, inputForCompressor,
                     outputBuffer, frameCount
                 )
                 inputForCompressor.position(inputForCompressor.limit())
