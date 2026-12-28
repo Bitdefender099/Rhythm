@@ -21,10 +21,10 @@ object GraphicEq64 {
     val BAND_Q: Double = sqrt(ratio) / (ratio - 1.0)
 
     /** Calibrate the 64-band filter bank so each requested band gain is preserved at its center. */
-    fun calibrate(s: PeqSettings): PeqSettings {
+    fun calibrate(s: PeqSettings, rate: Double = 48_000.0): PeqSettings {
         if (s.filters.size != BAND_COUNT) return s
         val f = s.filters.map { x ->
-            val w = 2.0 * Math.PI * x.frequencyHz / 48_000.0
+            val w = 2.0 * Math.PI * x.frequencyHz / rate
             x.copy(q = BAND_Q * 0.7 * kotlin.math.sin(w) / w, enabled = true)
         }
         val wanted = DoubleArray(BAND_COUNT) {
@@ -34,7 +34,7 @@ object GraphicEq64 {
         repeat(40) {
             val now = f.mapIndexed { i, x -> x.copy(gainDb = g[i]) }
             val r = DoubleArray(BAND_COUNT) {
-                PeqMath.filtersDb(now, f[it].frequencyHz)
+                PeqMath.filtersDb(now, f[it].frequencyHz, rate)
             }
             for (i in g.indices) {
                 g[i] = (g[i] + 0.4 * (wanted[i] - r[i])).coerceIn(-24.0, 24.0)

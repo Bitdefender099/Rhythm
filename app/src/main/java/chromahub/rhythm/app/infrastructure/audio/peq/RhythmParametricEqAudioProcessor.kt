@@ -131,8 +131,9 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     private val dspEngine = ParametricEqProcessor()
     private val graphicEngine = ParametricEqProcessor()
 
-    @Volatile
-    private var activeGraphicSettings: PeqSettings = PeqSettings()
+    @Volatile private var cal44 = PeqSettings()
+    @Volatile private var cal48 = PeqSettings()
+    @Volatile private var cal96 = PeqSettings()
 
     @Volatile
     private var outputLimiterEnabled: Boolean = true
@@ -191,12 +192,19 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     fun currentSettings(): PeqSettings = parentProcessor?.currentSettings() ?: activeSettings
 
     fun updateGraphicSettings(settings: PeqSettings) {
-        activeGraphicSettings = GraphicEq64.calibrate(settings.sanitized())
-        graphicEngine.updateSettings(activeGraphicSettings)
+        val clean = settings.sanitized()
+        cal44 = GraphicEq64.calibrate(clean, 44_100.0)
+        cal48 = GraphicEq64.calibrate(clean, 48_000.0)
+        cal96 = GraphicEq64.calibrate(clean, 96_000.0)
+        graphicEngine.updateSettings(currentGraphicSettings())
     }
 
-    fun currentGraphicSettings(): PeqSettings =
-        parentProcessor?.currentGraphicSettings() ?: activeGraphicSettings
+    fun currentGraphicSettings(rate: Int = sampleRate): PeqSettings =
+        parentProcessor?.currentGraphicSettings(rate) ?: when {
+            rate >= 88_200 -> cal96
+            rate == 44_100 -> cal44
+            else -> cal48
+        }
 
     override fun isEnabled(): Boolean =
         !currentDspAbComparatorState().bypassed && (parentProcessor?.isEnabled() ?: enabled)

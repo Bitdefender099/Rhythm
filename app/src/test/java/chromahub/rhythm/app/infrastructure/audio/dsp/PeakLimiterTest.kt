@@ -16,7 +16,8 @@ class PeakLimiterTest {
             0.98 * sin(2.0 * PI * 1_000.0 * (index / 2) / 48_000.0)
         }
         val original = samples.copyOf()
-        val reductionDb = PeakLimiter().process(
+        val limiter = PeakLimiter()
+        val reductionDb = limiter.process(
             s = samples,
             n = samples.size,
             channels = 2,
@@ -24,7 +25,11 @@ class PeakLimiterTest {
         )
 
         assertEquals(0.0, reductionDb, 0.0)
-        for (i in samples.indices) assertEquals(original[i], samples[i], 0.0)
+        val latencySamples = limiter.latencyFrames * 2
+        for (i in samples.indices) {
+            val expected = if (i < latencySamples) 0.0 else original[i - latencySamples]
+            assertEquals(expected, samples[i], 0.0)
+        }
     }
 
     @Test

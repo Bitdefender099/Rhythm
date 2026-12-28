@@ -106,6 +106,35 @@ class PeqSettingsTest {
         }
     }
 
+
+    @Test
+    fun graphicCalibrationTracksSixDbAt44100And96000Hz() {
+        val settings = PeqSettings(
+            filters = GraphicEq64.CENTER_FREQUENCIES_HZ.map { frequency ->
+                PeqFilter(
+                    type = PeqFilterType.PEAKING,
+                    frequencyHz = frequency,
+                    gainDb = 6.0,
+                    q = GraphicEq64.BAND_Q,
+                    enabled = true
+                )
+            }
+        )
+        for (rate in listOf(44_100.0, 96_000.0)) {
+            val calibrated = GraphicEq64.calibrate(settings, rate)
+            val measured = listOf(100.0, 1_000.0, 10_000.0).associateWith { frequency ->
+                PeqMath.responseDb(calibrated, frequency, rate)
+            }
+            println(
+                "64-band +6 dB at ${rate.toInt()} Hz: " +
+                    measured.entries.joinToString { "${it.key.toInt()} Hz=${"%.3f".format(java.util.Locale.ROOT, it.value)} dB" }
+            )
+            measured.forEach { (frequency, value) ->
+                assertEquals("${rate.toInt()} Hz response at ${frequency.toInt()} Hz", 6.0, value, 1.0)
+            }
+        }
+    }
+
     @Test
     fun sanitizingRepairsDuplicateIdsWithoutDroppingBands() {
         val duplicate = PeqFilter(id = "same")
