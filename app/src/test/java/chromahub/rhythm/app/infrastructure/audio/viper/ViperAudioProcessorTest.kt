@@ -107,16 +107,14 @@ class ViperAudioProcessorTest {
     }
 
     @Test
-    fun testFireEqualizerAndDdcPresets() {
+    fun testViperDdcPresetAndActiveEffectCount() {
         val config = ViperMasterConfig(
             masterEnabled = true,
-            fireEqualizer = FireEqualizerConfig(enabled = true, presetName = "Rock"),
             viperDdc = ViperDdcConfig(enabled = true, deviceName = "Apple AirPods Pro")
         )
         val activeCount = ViperAudioProcessor.countActiveEffects(config)
-        // limiter + fireEq + viperDdc = 3 active effects
-        assertEquals(3, activeCount)
-        assertTrue(config.fireEqualizer.bands.size == 10)
+        // limiter + Viper DDC = 2 active effects; the legacy Fire Equalizer is removed.
+        assertEquals(2, activeCount)
         assertTrue(ViperDdcConfig.BUILTIN_DEVICES.contains("Apple AirPods Pro"))
     }
 
@@ -129,17 +127,16 @@ class ViperAudioProcessorTest {
         // Initial config on parent
         val initialConfig = ViperMasterConfig(
             masterEnabled = true,
-            fireEqualizer = FireEqualizerConfig(enabled = true, bands = List(10) { 0.0f })
+            viperDdc = ViperDdcConfig(enabled = true, deviceName = "Apple AirPods Pro")
         )
         parent.updateConfig(initialConfig)
 
         // Child config should immediately reflect parent
         assertEquals(initialConfig, child.getConfig())
 
-        // Update parent with boosted EQ bands
-        val boostedBands = List(10) { 6.0f }
+        // Update a remaining ViPER effect and verify the child receives the new config.
         val updatedConfig = initialConfig.copy(
-            fireEqualizer = FireEqualizerConfig(enabled = true, bands = boostedBands)
+            viperDdc = initialConfig.viperDdc.copy(deviceName = "Sony WH-1000XM5")
         )
         parent.updateConfig(updatedConfig)
 

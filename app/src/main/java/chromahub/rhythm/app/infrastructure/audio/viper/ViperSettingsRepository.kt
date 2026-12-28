@@ -200,10 +200,6 @@ class ViperSettingsRepository private constructor(context: Context) {
     private fun sanitizeConfig(c: ViperMasterConfig?): ViperMasterConfig {
         if (c == null) return ViperMasterConfig()
         val default = ViperMasterConfig()
-        val feq = if (c.fireEqualizer != null) c.fireEqualizer else default.fireEqualizer
-        val bands = feq.bands
-        val sanitizedBands = if (bands != null && bands.size == 10) bands else List(10) { 0.0f }
-        val sanitizedFeq = feq.copy(bands = sanitizedBands)
         return c.copy(
             masterGate = if (c.masterGate != null) c.masterGate else default.masterGate,
             dcRemover = if (c.dcRemover != null) c.dcRemover else default.dcRemover,
@@ -212,7 +208,6 @@ class ViperSettingsRepository private constructor(context: Context) {
             tiltEq = if (c.tiltEq != null) c.tiltEq else default.tiltEq,
             playbackGain = if (c.playbackGain != null) c.playbackGain else default.playbackGain,
             fetCompressor = if (c.fetCompressor != null) c.fetCompressor else default.fetCompressor,
-            fireEqualizer = sanitizedFeq,
             viperDdc = if (c.viperDdc != null) c.viperDdc else default.viperDdc,
             spectrumExtension = if (c.spectrumExtension != null) c.spectrumExtension else default.spectrumExtension,
             convolver = if (c.convolver != null) c.convolver else default.convolver,
@@ -261,9 +256,6 @@ class ViperSettingsRepository private constructor(context: Context) {
             } catch (_: Exception) {}
         }
 
-        val bandsString = prefs.getString("feq_bands", null)
-        val bandsList = bandsString?.split(",")?.mapNotNull { it.toFloatOrNull() } ?: List(10) { 0.0f }
-
         return ViperMasterConfig(
             masterEnabled = masterEnabled,
             uiMode = uiMode,
@@ -290,11 +282,6 @@ class ViperSettingsRepository private constructor(context: Context) {
                 releaseMs = prefs.getFloat("fet_release", 60.0f),
                 makeupGainDb = prefs.getFloat("fet_makeup", 0.0f),
                 noClip = prefs.getBoolean("fet_noclip", true)
-            ),
-            fireEqualizer = FireEqualizerConfig(
-                enabled = prefs.getBoolean("feq_enabled", false),
-                presetName = prefs.getString("feq_preset", "Flat") ?: "Flat",
-                bands = bandsList
             ),
             viperDdc = ViperDdcConfig(
                 enabled = prefs.getBoolean("vddc_enabled", false),
@@ -413,11 +400,6 @@ class ViperSettingsRepository private constructor(context: Context) {
             putFloat("mg_limiter_thresh", c.masterGate.limiterThresholdDb)
             putFloat("mg_out_vol", c.masterGate.outputVolumeDb)
             putFloat("mg_pan", c.masterGate.channelPan)
-
-            // FireEqualizer
-            putBoolean("feq_enabled", c.fireEqualizer.enabled)
-            putString("feq_preset", c.fireEqualizer.presetName)
-            putString("feq_bands", c.fireEqualizer.bands.joinToString(","))
 
             // ViperDDC
             putBoolean("vddc_enabled", c.viperDdc.enabled)

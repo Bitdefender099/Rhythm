@@ -42,7 +42,6 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
             if (cfg.tiltEq.enabled) count++
             if (cfg.playbackGain.enabled) count++
             if (cfg.fetCompressor.enabled) count++
-            if (cfg.fireEqualizer.enabled) count++
             if (cfg.viperDdc.enabled) count++
             if (cfg.viperBass.enabled) count++
             if (cfg.bassMono.enabled) count++

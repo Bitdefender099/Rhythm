@@ -48,31 +48,6 @@ data class FetCompressorConfig(
     val noClip: Boolean = true
 )
 
-data class FireEqualizerConfig(
-    val enabled: Boolean = false,
-    val bandCount: Int = 10,
-    val presetName: String = "Flat",
-    val bands: List<Float> = List(10) { 0.0f }
-) {
-    companion object {
-        val FREQUENCIES_10 = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
-        val BUILTIN_PRESETS = mapOf(
-            "Flat" to List(10) { 0.0f },
-            "Acoustic" to listOf(4.5f, 4.5f, 3.5f, 1.2f, 1.0f, 0.5f, 1.4f, 1.7f, 3.5f, 2.5f),
-            "Bass Booster" to listOf(6.0f, 4.0f, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f),
-            "Bass Reducer" to listOf(-6.0f, -4.0f, -2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f),
-            "Classical" to listOf(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -3.0f, -3.0f, -3.0f, -5.0f),
-            "Deep" to listOf(3.0f, 2.0f, 1.0f, 0.5f, 0.5f, 0.0f, -1.0f, -2.0f, -3.0f, -3.5f),
-            "R&B" to listOf(3.0f, 6.0f, 4.0f, 1.0f, -1.0f, -0.5f, 1.0f, 1.5f, 2.5f, 3.0f),
-            "Rock" to listOf(4.0f, 3.0f, 1.0f, 0.0f, -0.5f, 0.0f, 1.5f, 2.5f, 3.5f, 4.0f),
-            "Small Speakers" to listOf(3.0f, 2.0f, 1.5f, 1.0f, 0.5f, -0.5f, -1.5f, -2.0f, -3.0f, -3.5f),
-            "Treble Booster" to listOf(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f),
-            "Treble Reducer" to listOf(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, -2.0f, -3.0f, -4.0f, -5.0f),
-            "Vocal Booster" to listOf(-1.0f, -0.5f, 0.5f, 2.5f, 3.5f, 3.5f, 2.0f, 1.0f, 0.0f, -1.0f)
-        )
-    }
-}
-
 data class ViperDdcConfig(
     val enabled: Boolean = false,
     val deviceName: String = "None"
@@ -273,7 +248,6 @@ data class ViperMasterConfig(
     val tiltEq: TiltEqConfig = TiltEqConfig(),
     val playbackGain: PlaybackGainConfig = PlaybackGainConfig(),
     val fetCompressor: FetCompressorConfig = FetCompressorConfig(),
-    val fireEqualizer: FireEqualizerConfig = FireEqualizerConfig(),
     val viperDdc: ViperDdcConfig = ViperDdcConfig(),
     val spectrumExtension: SpectrumExtensionConfig = SpectrumExtensionConfig(),
     val convolver: ConvolverConfig = ConvolverConfig(),
