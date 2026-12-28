@@ -269,4 +269,29 @@ class ReplayGainAudioProcessorTest {
             firstFrameVal > lastFrameVal)
         assertEquals(newTargetGain, processor.currentGain, 0.01f)
     }
+
+    @Test
+    fun positiveReplayGainClampsFullScale16BitSamplesInsteadOfWrapping() {
+        processor.configure(createStereo16BitFormat())
+        processor.setMode(ReplayGainUtil.Mode.Track)
+        processor.setTags(
+            ReplayGainUtil.ReplayGainInfo(
+                trackGain = 6.0f,
+                trackPeak = null,
+                albumGain = null,
+                albumPeak = null
+            )
+        )
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
+
+        val input = createByteBufferWithShorts(Short.MAX_VALUE, Short.MIN_VALUE)
+        processor.queueInput(input)
+
+        val output = processor.output.order(ByteOrder.nativeOrder()).asShortBuffer()
+        assertEquals(2, output.remaining())
+        assertEquals(Short.MAX_VALUE, output.get())
+        assertEquals(Short.MIN_VALUE, output.get())
+    }
+
+
 }

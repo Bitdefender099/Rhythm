@@ -83,12 +83,12 @@ class ReplayGainAudioProcessor : BaseAudioProcessor() {
                         while (inputBuffer.hasRemaining()) {
                             when (inputAudioFormat.encoding) {
                                 C.ENCODING_PCM_8BIT -> outputBuffer.put(
-                                    (inputBuffer.get() * g).toInt().toByte()
+                                    ((((inputBuffer.get().toInt() and 0xFF) - 128) * g).toInt().coerceIn(-128, 127) + 128).toByte()
                                 )
 
                                 C.ENCODING_PCM_16BIT, C.ENCODING_PCM_16BIT_BIG_ENDIAN ->
                                     outputBuffer.putShort(
-                                        (inputBuffer.getShort() * g).toInt().toShort()
+                                        (inputBuffer.getShort() * g).toInt().coerceIn(-32768, 32767).toShort()
                                     )
 
                                 C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> {
@@ -96,8 +96,7 @@ class ReplayGainAudioProcessor : BaseAudioProcessor() {
                                         outputBuffer, (Util.getInt24(
                                             inputBuffer,
                                             inputBuffer.position()
-                                        ) * g).toInt()
-                                            .shl(8).shr(8)
+                                        ) * g).toInt().coerceIn(-8388608, 8388607)
                                     )
                                     inputBuffer.position(inputBuffer.position() + 3)
                                 }
@@ -126,12 +125,12 @@ class ReplayGainAudioProcessor : BaseAudioProcessor() {
                             for (c in 0 until channels) {
                                 when (inputAudioFormat.encoding) {
                                     C.ENCODING_PCM_8BIT -> outputBuffer.put(
-                                        (inputBuffer.get() * effectiveGain).toInt().toByte()
+                                        ((((inputBuffer.get().toInt() and 0xFF) - 128) * effectiveGain).toInt().coerceIn(-128, 127) + 128).toByte()
                                     )
 
                                     C.ENCODING_PCM_16BIT, C.ENCODING_PCM_16BIT_BIG_ENDIAN ->
                                         outputBuffer.putShort(
-                                            (inputBuffer.getShort() * effectiveGain).toInt().toShort()
+                                            (inputBuffer.getShort() * effectiveGain).toInt().coerceIn(-32768, 32767).toShort()
                                         )
 
                                     C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> {
@@ -139,8 +138,7 @@ class ReplayGainAudioProcessor : BaseAudioProcessor() {
                                             outputBuffer, (Util.getInt24(
                                                 inputBuffer,
                                                 inputBuffer.position()
-                                            ) * effectiveGain).toInt()
-                                                .shl(8).shr(8)
+                                            ) * effectiveGain).toInt().coerceIn(-8388608, 8388607)
                                         )
                                         inputBuffer.position(inputBuffer.position() + 3)
                                     }

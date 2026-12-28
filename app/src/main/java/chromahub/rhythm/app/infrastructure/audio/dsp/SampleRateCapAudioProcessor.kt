@@ -26,11 +26,14 @@ class SampleRateCapAudioProcessor : BaseAudioProcessor() {
     @Volatile
     private var parentProcessor: SampleRateCapAudioProcessor? = null
 
-    private var prevHistory = Array(8) { DoubleArray(4) }
-    private var fracPos: Double = 0.0
-    private var stepRatio: Double = 1.0
-    private var inScratch = DoubleArray(0)
-    private var outScratch = DoubleArray(0)
+    private var table = emptyArray<DoubleArray>()
+    private var buf = DoubleArray(0)
+    private var held = 0
+    private var pos = 0.0
+    private var step = 1.0
+    private var half = 32
+    private var out = DoubleArray(0)
+    private var channels = 2
     private val dither = TpdfDitherState()
 
     fun setParent(parent: SampleRateCapAudioProcessor?) {
@@ -44,99 +47,75 @@ class SampleRateCapAudioProcessor : BaseAudioProcessor() {
     fun getMaxSampleRateHz(): Int = parentProcessor?.getMaxSampleRateHz() ?: maxSampleRateHz
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (!RhythmDoubleDspPipeline.isSupportedEncoding(inputAudioFormat.encoding)) {
+        if (!RhythmDoubleDspPipeline.isSupportedEncoding(inputAudioFormat.encoding))
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
-        }
         val cap = getMaxSampleRateHz()
-        if (cap <= 0 || inputAudioFormat.sampleRate <= cap) {
+        if (cap <= 0 || inputAudioFormat.sampleRate <= cap)
             return AudioProcessor.AudioFormat.NOT_SET
+        channels = inputAudioFormat.channelCount
+        step = inputAudioFormat.sampleRate.toDouble() / cap
+        half = (32 * step).toInt().coerceIn(32, 128)
+        val fc = 0.47 / step
+        table = Array(513) { p ->
+            val row = DoubleArray(2 * half) { k ->
+                val x = k - (half - 1) - p / 512.0
+                val u = (x + half) / (2.0 * half)
+                val w = 0.35875 - 0.48829 * kotlin.math.cos(2 * Math.PI * u) +
+                    0.14128 * kotlin.math.cos(4 * Math.PI * u) -
+                    0.01168 * kotlin.math.cos(6 * Math.PI * u)
+                val a = 2 * Math.PI * fc * x
+                (if (kotlin.math.abs(a) < 1e-9) 1.0 else kotlin.math.sin(a) / a) * 2 * fc * w
+            }
+            val sum = row.sum()
+            DoubleArray(row.size) { row[it] / sum }
         }
-        val chCount = inputAudioFormat.channelCount.coerceIn(1, 8)
-        prevHistory = Array(chCount) { DoubleArray(4) }
-        fracPos = 0.0
-        stepRatio = inputAudioFormat.sampleRate.toDouble() / cap.toDouble()
-        return AudioProcessor.AudioFormat(cap, chCount, inputAudioFormat.encoding)
+        return AudioProcessor.AudioFormat(cap, channels, inputAudioFormat.encoding)
     }
 
     override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
-        for (hist in prevHistory) hist.fill(0.0)
-        fracPos = 0.0
+        buf = DoubleArray(8192 * channels)
+        held = half - 1
+        pos = (half - 1).toDouble()
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val frames = inputBuffer.remaining() / inputAudioFormat.bytesPerFrame
         if (frames <= 0) return
-
-        val ch = inputAudioFormat.channelCount.coerceIn(1, 8)
-        val encoding = inputAudioFormat.encoding
-        val totalInSamples = frames * ch
-        if (inScratch.size < totalInSamples) inScratch = DoubleArray(totalInSamples)
-
-        val read = RhythmDoubleDspPipeline.readToDoubles(inputBuffer, encoding, inScratch)
-        val validFrames = read / ch
-        if (validFrames <= 0) return
-
-        val maxOutFrames = ((validFrames.toDouble() / stepRatio) + 4).toInt().coerceAtLeast(1)
-        if (outScratch.size < maxOutFrames * ch) outScratch = DoubleArray(maxOutFrames * ch)
-
-        var outFrames = 0
-        var consumedSrcFrame = 0
-
-        fun sampleAt(frameIdx: Int, channel: Int): Double = when {
-            frameIdx < 0 -> {
-                val histIdx = (3 + frameIdx).coerceIn(0, 3)
-                prevHistory[channel][histIdx]
+        val incoming = DoubleArray(frames * channels)
+        RhythmDoubleDspPipeline.readToDoubles(inputBuffer, inputAudioFormat.encoding, incoming)
+        if (buf.size < (held + frames) * channels) buf = buf.copyOf((held + frames) * channels * 2)
+        incoming.copyInto(buf, held * channels)
+        held += frames
+        val max = ((held / step).toInt() + 2) * channels
+        if (out.size < max) out = DoubleArray(max)
+        var n = 0
+        while (pos.toInt() + half < held) {
+            val i = pos.toInt()
+            val phase = (pos - i) * 512
+            val p = phase.toInt().coerceAtMost(511)
+            val mix = phase - p
+            val a = table[p]
+            val b = table[p + 1]
+            val start = i - (half - 1)
+            for (c in 0 until channels) {
+                var y = 0.0
+                for (k in a.indices)
+                    y += buf[(start + k) * channels + c] * (a[k] + (b[k] - a[k]) * mix)
+                out[n++] = y.coerceIn(-1.0, 1.0)
             }
-            frameIdx < validFrames -> inScratch[frameIdx * ch + channel]
-            else -> inScratch[(validFrames - 1) * ch + channel]
+            pos += step
         }
-
-        while (fracPos < validFrames.toDouble() && outFrames < maxOutFrames) {
-            val i0 = fracPos.toInt()
-            val mu = fracPos - i0.toDouble()
-            for (c in 0 until ch) {
-                val ym1 = sampleAt(i0 - 1, c)
-                val y0 = sampleAt(i0, c)
-                val y1 = sampleAt(i0 + 1, c)
-                val y2 = sampleAt(i0 + 2, c)
-                val interp = cubicHermite(ym1, y0, y1, y2, mu)
-                outScratch[outFrames * ch + c] = interp.coerceIn(-1.0, 1.0)
-            }
-            outFrames++
-            fracPos += stepRatio
+        val drop = minOf(pos.toInt() - (half - 1), held)
+        if (drop > 0) {
+            buf.copyInto(buf, 0, drop * channels, held * channels)
+            held -= drop
+            pos -= drop
         }
-
-        // Preserve trailing 4 frames in ring history for seamless cross-buffer interpolation
-        for (c in 0 until ch) {
-            for (k in 0 until 4) {
-                val srcIdx = validFrames - 4 + k
-                prevHistory[c][k] = if (srcIdx >= 0) {
-                    inScratch[srcIdx * ch + c]
-                } else {
-                    val shiftIdx = 4 + srcIdx
-                    if (shiftIdx in 0..3) prevHistory[c][shiftIdx] else 0.0
-                }
-            }
-        }
-        consumedSrcFrame = validFrames
-        fracPos -= consumedSrcFrame.toDouble()
-
-        val outputBuffer = replaceOutputBuffer(outFrames * outputAudioFormat.bytesPerFrame)
+        val result = replaceOutputBuffer(n / channels * outputAudioFormat.bytesPerFrame)
         RhythmDoubleDspPipeline.writeFromDoubles(
-            samples = outScratch,
-            sampleCount = outFrames * ch,
-            encoding = encoding,
-            output = outputBuffer,
-            ditherRng = if (encoding == androidx.media3.common.C.ENCODING_PCM_16BIT) dither else null
+            out, n, inputAudioFormat.encoding, result,
+            if (inputAudioFormat.encoding == androidx.media3.common.C.ENCODING_PCM_16BIT) dither else null
         )
-        outputBuffer.flip()
-    }
-
-    private fun cubicHermite(ym1: Double, y0: Double, y1: Double, y2: Double, t: Double): Double {
-        val c0 = y0
-        val c1 = 0.5 * (y1 - ym1)
-        val c2 = ym1 - 2.5 * y0 + 2.0 * y1 - 0.5 * y2
-        val c3 = 0.5 * (y2 - ym1) + 1.5 * (y0 - y1)
-        return ((c3 * t + c2) * t + c1) * t + c0
+        result.flip()
     }
 }
