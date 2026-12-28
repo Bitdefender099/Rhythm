@@ -53,7 +53,7 @@ private enum class SpriteSeason(
     SPRING(Color(0xFFF8CFDD), Color(0xFFBFE3BC),
         listOf(Color(0xFFF48FB1), Color(0xFFF8A9C2), Color(0xFFFFC4D6)), Color(0xFF81C784), 24, 60),
     SUMMER(Color(0xFFF6E7A1), Color(0xFF5E9B55),
-        listOf(Color(0xFFFFC107), Color(0xFFFFD54F), Color(0xFFD4E157)), Color.Transparent, 0, 55),
+        listOf(Color(0xFFFFC107), Color(0xFFFFD54F), Color(0xFFD4E157)), Color.Transparent, 0, 16),
     AUTUMN(Color(0xFFE9A15B), Color(0xFF7A5241),
         listOf(Color(0xFFC0481B), Color(0xFFE07B16), Color(0xFF9E2F14), Color(0xFFE5A50F)), Color(0xFFFFB74D), 36, 65),
     // Deeper than "pale blue" so that white snow stays visible
@@ -131,17 +131,6 @@ private fun flake(c: Color) = sprite(64) {
     drawCircle(Color.White, 2.5f)
 }
 
-/** Water lens: shaded on top, bright at the bottom, thin rim, specular dot. */
-private fun waterDrop() = sprite(96) {
-    val at = Offset(20f, 6f)
-    val s = Size(56f, 82f)
-    drawOval(Color(0x33001828), Offset(23f, 11f), s)   // contact shadow
-    drawOval(Brush.verticalGradient(listOf(Color(0x66355070), Color(0x44B3D9FF), Color(0xCCF4FBFF)), 6f, 88f), at, s)
-    drawOval(Color(0x77405870), at, s, style = Stroke(2.5f))
-    drawOval(Color.White, Offset(31f, 18f), Size(13f, 18f))
-    drawCircle(Color.White.copy(alpha = .8f), 4f, Offset(58f, 70f))
-}
-
 // ───────────── Simulation (everything preallocated) ─────────────
 
 private const val FALLING = 0
@@ -169,6 +158,7 @@ private class Scene(
 ) {
     val rng = Random(System.nanoTime())
     val ctx = FrameContext()
+    val extras = SeasonExtras(season.ordinal, w, h, density)
     val sprites = Array(season.palette.size) {
         val c = season.palette[it]
         when (season) {
@@ -178,7 +168,7 @@ private class Scene(
             SpriteSeason.WINTER -> flake(c)
         }
     }
-    val drop = if (season == SpriteSeason.SPRING) waterDrop() else null
+    val drop: ImageBitmap? = null
 
     // Sorted far → near so close particles overlap distant ones
     val particles = Array(count) { Particle().also { p -> spawn(p, true) } }
@@ -252,6 +242,7 @@ private class Scene(
         ctx.amp += (target - ctx.amp) * min(1f, dt * if (target > ctx.amp) 12f else 3f)
         // Wind = two out-of-phase sines, strengthened by the music
         ctx.wind = (sin(ctx.time * .5f) * .65f + sin(ctx.time * 1.7f + 1.3f) * .35f) * (1f + ctx.amp * 2f)
+        extras.update(dt, ctx.amp)
         for (p in particles) move(p)
         for (d in drops) {
             d.age += dt
@@ -578,6 +569,6 @@ private fun SpriteSeasonalBackground(
             drawRect(sky)
             if (season != SpriteSeason.SUMMER) drawRect(glow)
         }
-        scene?.let { drawScene(it) }
+        scene?.let { drawScene(it); it.extras.draw(this) }
     }
 }
