@@ -299,7 +299,7 @@ class RhythmDoubleDspPipelineTest {
         // Feed enough PCM frames to cover the limiter's 2 ms lookahead latency
         // before asserting that output-peak telemetry reflects non-silent samples.
         repeat(8) {
-            val input = ByteBuffer.allocateDirect(2_048).order(ByteOrder.nativeOrder())
+            val input = ByteBuffer.allocateDirect(4_096).order(ByteOrder.nativeOrder())
             repeat(256) {
                 input.putFloat(1.5f).putFloat(-1.5f).putFloat(0.5f).putFloat(-0.5f)
             }
