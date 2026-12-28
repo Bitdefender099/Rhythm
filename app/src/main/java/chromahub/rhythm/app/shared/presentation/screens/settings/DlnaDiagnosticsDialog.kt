@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
@@ -136,7 +134,13 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.dlna_output_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(status)
                 when (connectionState) {
                     DlnaConnectionState.CONNECTING -> Text(stringResource(R.string.dlna_state_connecting))
@@ -170,33 +174,34 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
                     SelectionContainer {
                         Text(
                             text = diagnosticsSnapshot.ifBlank { stringResource(R.string.dlna_diagnostics_empty) },
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState()),
-                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    items(devices, key = { it.udn }) { device ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = selectedUdn == device.udn,
-                                onClick = { selectedUdn = device.udn },
-                                enabled = !busy
-                            )
-                            Column {
-                                Text(device.friendlyName)
-                                Text(device.location.host, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-                                device.capabilityProfile?.let { profile ->
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 180.d                if (devices.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.dlna_status_devices_found_count, devices.size),
+                        style = androidx.compose.material3.MaterialTheme.typography.titleSmall
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        devices.forEach { device ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = selectedUdn == device.udn,
+                                    onClick = { selectedUdn = device.udn },
+                                    enabled = !busy
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(device.friendlyName)
                                     Text(
-                                        stringResource(R.string.dlna_selected_pcm, profile.preferredImplementedFormat),
-                                        style = androidx.compose.material3.MaterialTheme.typography.labelSmall
+                                        device.location.host,
+                                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall
                                     )
+                                    device.capabilityProfile?.let { profile ->
+                                        Text(
+                                            stringResource(R.string.dlna_selected_pcm, profile.preferredImplementedFormat),
+                                            style = androidx.compose.material3.MaterialTheme.typography.labelSmall
+                                        )
+                                    }
                                 }
                             }
                         }
