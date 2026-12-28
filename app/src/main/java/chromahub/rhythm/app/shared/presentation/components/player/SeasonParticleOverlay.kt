@@ -153,6 +153,7 @@ private class Settled { var x = 0f; var y = 0f; var size = 0f; var angle = 0f; v
 
 private class FrameContext { var dt = 0f; var time = 0f; var amp = 0f; var wind = 0f }
 
+@androidx.annotation.Keep
 private class Scene(
     val season: SpriteSeason, val w: Float, val h: Float, val density: Float, count: Int
 ) {
