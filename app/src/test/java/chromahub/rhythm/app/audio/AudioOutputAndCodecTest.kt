@@ -100,7 +100,8 @@ class AudioOutputAndCodecTest {
         capProc.queueInput(buf)
         val out = capProc.getOutput()
         val outFrames = out.remaining() / 4
-        assertTrue("Expected ~480 frames, got $outFrames", abs(outFrames - 480) <= 2)
+        // The windowed-sinc FIR retains 64 input frames (32 output frames) as lookahead.
+        assertTrue("Expected ~448 frames after FIR lookahead, got $outFrames", abs(outFrames - 448) <= 2)
 
         assertEquals(
             AudioProcessor.AudioFormat.NOT_SET,

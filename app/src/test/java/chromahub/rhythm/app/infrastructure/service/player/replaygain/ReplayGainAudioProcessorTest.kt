@@ -277,7 +277,8 @@ class ReplayGainAudioProcessorTest {
         processor.setTags(
             ReplayGainUtil.ReplayGainInfo(
                 trackGain = 6.0f,
-                trackPeak = null,
+                // Keep post-gain peak at 0 dBFS so this exercises integer clamping, not compression.
+                trackPeak = 0.5f,
                 albumGain = null,
                 albumPeak = null
             )
