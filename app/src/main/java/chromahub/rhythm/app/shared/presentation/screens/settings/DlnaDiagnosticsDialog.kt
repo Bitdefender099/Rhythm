@@ -174,7 +174,12 @@ fun DlnaDiagnosticsDialog(onDismiss: () -> Unit) {
                     SelectionContainer {
                         Text(
                             text = diagnosticsSnapshot.ifBlank { stringResource(R.string.dlna_diagnostics_empty) },
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 180.d                if (devices.isNotEmpty()) {
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState()),
+                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                if (devices.isNotEmpty()) {
                     Text(
                         stringResource(R.string.dlna_status_devices_found_count, devices.size),
                         style = androidx.compose.material3.MaterialTheme.typography.titleSmall
