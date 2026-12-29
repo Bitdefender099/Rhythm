@@ -189,8 +189,16 @@ object PeqMath {
         val f = filter.frequencyHz
         val w = 2.0 * PI * f / safeFs
         val cs = cos(w)
-        val alpha = sin(w) / (2.0 * max(filter.q, 0.05))
         val a = 10.0.pow(filter.gainDb.coerceIn(-30.0, 30.0) / 40.0)
+        // RBJ shelf slope S (0 < S <= 1). PeqFilter.q stores S for shelves;
+        // peaking and pass filters continue to interpret q as conventional Q.
+        val shelfAlpha = sin(w) / 2.0 * sqrt(
+            ((a + 1.0 / a) * (1.0 / filter.q.coerceIn(0.1, 1.0) - 1.0) + 2.0)
+                .coerceAtLeast(0.0)
+        )
+        val alpha = if (filter.type == PeqFilterType.LOW_SHELF ||
+            filter.type == PeqFilterType.HIGH_SHELF) shelfAlpha
+        else sin(w) / (2.0 * max(filter.q, 0.05))
         val b0: Double
         val b1: Double
         val b2: Double
@@ -241,8 +249,17 @@ object PeqMath {
                 a2 = 1.0 - alpha / a
             }
         }
-        return doubleArrayOf(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
+        if (!a0.isFinite() || abs(a0) < 1e-18) return doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0)
+        val normalized = doubleArrayOf(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
+        if (normalized.any { !it.isFinite() } || !isStableDenominator(normalized[3], normalized[4])) {
+            return doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0)
+        }
+        return normalized
     }
+
+    /** Jury stability conditions for a normalized second-order denominator. */
+    private fun isStableDenominator(a1: Double, a2: Double): Boolean =
+        abs(a2) < 1.0 && 1.0 + a1 + a2 > 1e-12 && 1.0 - a1 + a2 > 1e-12
 
     fun filterDb(filter: PeqFilter, frequency: Double, sampleRate: Double = DEFAULT_SAMPLE_RATE): Double {
         if (!filter.enabled) return 0.0

@@ -96,6 +96,55 @@ class GraphicEq64Test {
         }
     }
 
+    
+    @Test fun rbjShelfSlopeKeepsCorrectLowAndHighFrequencyEndpoints() {
+        for (rate in intArrayOf(44_100, 48_000, 96_000, 192_000)) {
+            val low = PeqFilter(PeqFilterType.LOW_SHELF, 120.0, 6.0, 0.7)
+            val high = PeqFilter(PeqFilterType.HIGH_SHELF, 8_000.0, 5.0, 0.7)
+            assertEquals("low-shelf passband at $rate", 6.0,
+                PeqMath.filterDb(low, 20.0, rate.toDouble()), 0.12)
+            assertEquals("low-shelf stopband at $rate", 0.0,
+                PeqMath.filterDb(low, minOf(18_000.0, rate * 0.4), rate.toDouble()), 0.12)
+            assertEquals("high-shelf stopband at $rate", 0.0,
+                PeqMath.filterDb(high, 100.0, rate.toDouble()), 0.12)
+            assertEquals("high-shelf passband at $rate", 5.0,
+                PeqMath.filterDb(high, minOf(18_000.0, rate * 0.4), rate.toDouble()), 0.15)
+        }
+    }
+
+    @Test fun coefficientGenerationRemainsFiniteAndStableAtSampleRateEdges() {
+        for (rate in intArrayOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000)) {
+            for (type in PeqFilterType.entries) {
+                for (frequency in doubleArrayOf(20.0, 105.0, 1_000.0, rate * 0.45)) {
+                    val filter = PeqFilter(type, frequency, 18.0, 0.1)
+                    val c = PeqMath.coefficients(filter, rate.toDouble())
+                    assertTrue("non-finite $type coefficients at $rate/$frequency", c.all { it.isFinite() })
+                    assertTrue("unstable denominator at $rate/$frequency",
+                        kotlin.math.abs(c[4]) < 1.0 &&
+                            1.0 + c[3] + c[4] > 0.0 && 1.0 - c[3] + c[4] > 0.0)
+                }
+            }
+        }
+    }
+
+    @Test fun rapidOppositeEqUpdatesRemainFiniteDuringCoefficientRamps() {
+        for (rate in intArrayOf(44_100, 48_000, 96_000, 192_000)) {
+            val engine = ParametricEqProcessor().apply { configure(rate, 2); setEnabled(true) }
+            val positive = PeqSettings(filters = listOf(
+                PeqFilter(frequencyHz = 1_000.0, gainDb = 18.0, q = 0.2)))
+            val negative = PeqSettings(filters = listOf(
+                PeqFilter(frequencyHz = 1_000.0, gainDb = -18.0, q = 8.0)))
+            repeat(8) { cycle ->
+                engine.updateSettings(if (cycle % 2 == 0) positive else negative)
+                val pcm = DoubleArray(4096) { i ->
+                    0.25 * sin(2.0 * Math.PI * 997.0 * (i / 2) / rate)
+                }
+                engine.process(pcm, pcm.size)
+                assertTrue("transition produced non-finite PCM at $rate", pcm.all { it.isFinite() })
+            }
+        }
+    }
+
     @Test fun dspModeIsStrictlyMutuallyExclusive() {
         assertEquals(setOf(EqualizerDspMode.GRAPHIC_64), EqualizerDspMode.activeStages(EqualizerDspMode.GRAPHIC_64, true))
         assertEquals(setOf(EqualizerDspMode.PARAMETRIC), EqualizerDspMode.activeStages(EqualizerDspMode.PARAMETRIC, true))

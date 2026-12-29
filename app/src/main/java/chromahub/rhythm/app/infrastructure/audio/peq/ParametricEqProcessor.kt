@@ -20,15 +20,18 @@ class ParametricEqProcessor {
         var b0 = 1.0; var b1 = 0.0; var b2 = 0.0; var a1 = 0.0; var a2 = 0.0
         var t0 = 1.0; var t1 = 0.0; var t2 = 0.0; var ta1 = 0.0; var ta2 = 0.0
         var active = false; var targetActive = false
+        var s0 = 1.0; var s1 = 0.0; var s2 = 0.0; var sa1 = 0.0; var sa2 = 0.0
     }
 
     private val filters = Array(count) { Biquad() }
     private var z1 = Array(count) { DoubleArray(channelCount) }
     private var z2 = Array(count) { DoubleArray(channelCount) }
     private var transitionFrames = 0
+    private var transitionTotalFrames = 0
+    private var transitionElapsedFrames = 0
     private var preamp = 1.0
+    private var startPreamp = 1.0
     private var targetPreamp = 1.0
-    private var preampStep = 0.0
     @Volatile private var dirty = true
 
     fun configure(sampleRate: Int, channelCount: Int) {
@@ -37,7 +40,8 @@ class ParametricEqProcessor {
         if (this.sampleRate != rate || this.channelCount != channels) {
             this.sampleRate = rate; this.channelCount = channels
             z1 = Array(count) { DoubleArray(channels) }; z2 = Array(count) { DoubleArray(channels) }
-            transitionFrames = 0; dirty = true
+            transitionFrames = 0; transitionTotalFrames = 0; transitionElapsedFrames = 0
+            dirty = true
         }
     }
 
@@ -63,7 +67,8 @@ class ParametricEqProcessor {
             f.t0=1.0; f.t1=0.0; f.t2=0.0; f.ta1=0.0; f.ta2=0.0
             f.active=false; f.targetActive=false
         }
-        transitionFrames=0; preamp=1.0; targetPreamp=1.0; preampStep=0.0
+        transitionFrames=0; transitionTotalFrames=0; transitionElapsedFrames=0
+        preamp=1.0; startPreamp=1.0; targetPreamp=1.0
     }
 
     private fun refreshTargets() {
@@ -73,26 +78,47 @@ class ParametricEqProcessor {
             val active = model != null && model.enabled && abs(model.gainDb) >= 0.05
             val c = if (active) PeqMath.coefficients(model!!, sampleRate.toDouble())
                     else doubleArrayOf(1.0,0.0,0.0,0.0,0.0)
+            f.s0=f.b0; f.s1=f.b1; f.s2=f.b2; f.sa1=f.a1; f.sa2=f.a2
             f.t0=c[0]; f.t1=c[1]; f.t2=c[2]; f.ta1=c[3]; f.ta2=c[4]
             f.targetActive=active
         }
+        startPreamp=preamp
         targetPreamp=if (settings.preampEnabled) 10.0.pow(settings.preampDb/20.0) else 1.0
-        // A truly flat configuration must remain a bit-transparent bypass. Do not
-        // schedule a coefficient ramp that would run the limiter/clipper path.
-        transitionFrames=if (settings.isFlat) 0 else (sampleRate/100).coerceAtLeast(1)
-        preampStep=(targetPreamp-preamp)/transitionFrames.coerceAtLeast(1)
+        // Use a deterministic 10 ms smoothstep transition. Coefficients are
+        // checked against the second-order Jury conditions on every intermediate frame.
+        transitionTotalFrames=if (settings.isFlat) 0 else (sampleRate/100).coerceAtLeast(1)
+        transitionFrames=transitionTotalFrames
+        transitionElapsedFrames=0
+        if (transitionFrames == 0) {
+            for (f in filters) {
+                f.b0=f.t0; f.b1=f.t1; f.b2=f.t2; f.a1=f.ta1; f.a2=f.ta2
+                f.active=f.targetActive
+            }
+            preamp=targetPreamp
+        }
         dirty=false
     }
 
     private fun advanceTransition() {
         if (transitionFrames<=0) return
-        val inv=1.0/transitionFrames
+        transitionElapsedFrames++
+        val linear = (transitionElapsedFrames.toDouble() / transitionTotalFrames.coerceAtLeast(1))
+            .coerceIn(0.0, 1.0)
+        val t = linear * linear * (3.0 - 2.0 * linear)
         for (f in filters) {
-            f.b0+=(f.t0-f.b0)*inv; f.b1+=(f.t1-f.b1)*inv; f.b2+=(f.t2-f.b2)*inv
-            f.a1+=(f.ta1-f.a1)*inv; f.a2+=(f.ta2-f.a2)*inv
+            val a1 = f.sa1 + (f.ta1 - f.sa1) * t
+            val a2 = f.sa2 + (f.ta2 - f.sa2) * t
+            // Never install an unstable intermediate denominator. The transition
+            // continues on the next frame and the validated target is installed at completion.
+            if (isStableDenominator(a1, a2)) {
+                f.b0=f.s0+(f.t0-f.s0)*t
+                f.b1=f.s1+(f.t1-f.s1)*t
+                f.b2=f.s2+(f.t2-f.s2)*t
+                f.a1=a1; f.a2=a2
+            }
             f.active=f.active || f.targetActive
         }
-        preamp+=preampStep
+        preamp=startPreamp+(targetPreamp-startPreamp)*t
         transitionFrames--
         if (transitionFrames==0) {
             preamp=targetPreamp
@@ -102,6 +128,10 @@ class ParametricEqProcessor {
             }
         }
     }
+
+    private fun isStableDenominator(a1: Double, a2: Double): Boolean =
+        a1.isFinite() && a2.isFinite() && kotlin.math.abs(a2) < 1.0 &&
+            1.0 + a1 + a2 > 1e-12 && 1.0 - a1 + a2 > 1e-12
 
     /** Processes interleaved normalized Double PCM in-place. */
     fun process(samples: DoubleArray, sampleCount: Int) {
