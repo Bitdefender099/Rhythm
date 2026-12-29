@@ -24,6 +24,16 @@ class GraphicEq64Test {
         assertEquals(0f, GraphicEq64.sanitizeGainDb(Float.NaN), 0f)
     }
 
+    @Test fun geometricBandEdgesAndQMatchThe64BandSpacing() {
+        val ratio = GraphicEq64.CENTER_RATIO
+        assertEquals(GraphicEq64.CENTER_FREQUENCIES_HZ[1] / GraphicEq64.CENTER_FREQUENCIES_HZ[0], ratio, 1e-12)
+        assertEquals(GraphicEq64.CENTER_FREQUENCIES_HZ[0] / kotlin.math.sqrt(ratio), GraphicEq64.LOWER_EDGES_HZ[0], 1e-12)
+        assertEquals(GraphicEq64.CENTER_FREQUENCIES_HZ.last() * kotlin.math.sqrt(ratio), GraphicEq64.UPPER_EDGES_HZ.last(), 1e-8)
+        val expectedQ = 1.0 / (kotlin.math.sqrt(ratio) - 1.0 / kotlin.math.sqrt(ratio))
+        assertEquals(expectedQ, GraphicEq64.BAND_Q, 1e-12)
+        assertEquals(kotlin.math.ln(ratio) / kotlin.math.ln(2.0), GraphicEq64.BANDWIDTH_OCTAVES, 1e-12)
+    }
+
     @Test fun exact64LogCentersInclude20HzAnd20kHz() {
         val f = GraphicEq64.CENTER_FREQUENCIES_HZ
         assertEquals(64, f.size)
@@ -60,8 +70,22 @@ class GraphicEq64Test {
         assertTrue("neighbor skirt must be below selected center", lower < center && upper < center)
     }
 
+    @Test fun bandsAboveNyquistGuardAreIdentityInsteadOfBeingFoldedDown() {
+        for (rate in intArrayOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000)) {
+            val highCenter = 20_000.0
+            val filter = PeqFilter(frequencyHz = highCenter, gainDb = 12.0, q = GraphicEq64.BAND_Q)
+            val coefficients = PeqMath.coefficients(filter, rate.toDouble())
+            if (highCenter >= rate * 0.49) {
+                assertArrayEquals("unrenderable band must be identity at $rate Hz", doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0), coefficients, 0.0)
+            } else {
+                assertTrue("renderable band must have finite coefficients at $rate Hz", coefficients.all { it.isFinite() })
+                assertTrue("renderable band must not be identity at $rate Hz", coefficients.any { it != doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0)[0] })
+            }
+        }
+    }
+
     @Test fun sampleRates44100And48000RemainFinite() {
-        for (rate in intArrayOf(44_100, 48_000)) {
+        for (rate in intArrayOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000)) {
             val engine = ParametricEqProcessor()
             engine.configure(rate, 2)
             engine.setEnabled(true)

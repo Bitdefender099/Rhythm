@@ -181,7 +181,12 @@ object PeqMath {
     /** Normalized [b0/a0, b1/a0, b2/a0, a1/a0, a2/a0] RBJ coefficients. */
     fun coefficients(filter: PeqFilter, sampleRate: Double = DEFAULT_SAMPLE_RATE): DoubleArray {
         val safeFs = sampleRate.coerceAtLeast(8_000.0)
-        val f = filter.frequencyHz.coerceIn(10.0, safeFs * 0.49)
+        // Do not fold a center above the usable Nyquist guard down onto 0.49 Fs.
+        // Such a band is genuinely unrenderable at this rate and must be identity.
+        if (!GraphicEq64.isRenderableAt(safeFs, filter.frequencyHz)) {
+            return doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0)
+        }
+        val f = filter.frequencyHz
         val w = 2.0 * PI * f / safeFs
         val cs = cos(w)
         val alpha = sin(w) / (2.0 * max(filter.q, 0.05))

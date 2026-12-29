@@ -13,12 +13,23 @@ object GraphicEq64 {
     const val MIN_FREQUENCY_HZ = 20.0
     const val MAX_FREQUENCY_HZ = 20_000.0
 
-    private val ratio = Math.pow(MAX_FREQUENCY_HZ / MIN_FREQUENCY_HZ, 1.0 / (BAND_COUNT - 1))
+    /** Constant ratio between adjacent band centers (the grid spans exactly three decades). */
+    val CENTER_RATIO: Double = Math.pow(MAX_FREQUENCY_HZ / MIN_FREQUENCY_HZ, 1.0 / (BAND_COUNT - 1))
     val CENTER_FREQUENCIES_HZ = DoubleArray(BAND_COUNT) { i ->
         MIN_FREQUENCY_HZ * Math.pow(MAX_FREQUENCY_HZ / MIN_FREQUENCY_HZ, i.toDouble() / (BAND_COUNT - 1))
     }
-    /** RBJ cookbook Q for one-sixth-octave band spacing. */
-    val BAND_Q: Double = sqrt(ratio) / (ratio - 1.0)
+    /** Full bandwidth in octaves, measured between geometric half-spacing edges. */
+    val BANDWIDTH_OCTAVES: Double = kotlin.math.ln(CENTER_RATIO) / kotlin.math.ln(2.0)
+    /** Geometric lower/upper edges; endpoints are extrapolated by half a band spacing. */
+    val LOWER_EDGES_HZ = DoubleArray(BAND_COUNT) { i -> CENTER_FREQUENCIES_HZ[i] / sqrt(CENTER_RATIO) }
+    val UPPER_EDGES_HZ = DoubleArray(BAND_COUNT) { i -> CENTER_FREQUENCIES_HZ[i] * sqrt(CENTER_RATIO) }
+    /** Constant-Q approximation from the exact geometric band edges. */
+    val BAND_Q: Double = 1.0 / (sqrt(CENTER_RATIO) - 1.0 / sqrt(CENTER_RATIO))
+
+    /** A center is renderable only when it remains below the processor Nyquist guard. */
+    fun isRenderableAt(sampleRate: Double, centerHz: Double): Boolean =
+        sampleRate.isFinite() && sampleRate >= 8_000.0 && centerHz.isFinite() &&
+            centerHz >= MIN_FREQUENCY_HZ && centerHz < sampleRate * 0.49
 
     /** Calibrate the 64-band filter bank so each requested band gain is preserved at its center. */
     fun calibrate(s: PeqSettings, rate: Double = 48_000.0): PeqSettings {
