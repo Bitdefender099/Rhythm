@@ -67,9 +67,14 @@ class ParametricEqProcessor {
     }
 
     private fun refreshTargets() {
+        // Calibrate only the canonical Graphic-64 bank, using the actual
+        // configured playback rate. Arbitrary user PEQs retain their exact settings.
+        val effectiveSettings = if (GraphicEq64.isGraphicGrid(settings)) {
+            GraphicEq64.calibrate(settings, sampleRate.toDouble())
+        } else settings
         for (i in 0 until count) {
             val f = filters[i]
-            val model = settings.filters.getOrNull(i)
+            val model = effectiveSettings.filters.getOrNull(i)
             val active = model != null && model.enabled && abs(model.gainDb) >= 0.05
             val c = if (active) PeqMath.coefficients(model!!, sampleRate.toDouble())
                     else doubleArrayOf(1.0,0.0,0.0,0.0,0.0)
