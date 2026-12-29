@@ -49,7 +49,7 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         processing: Boolean = false
     ): DspTelemetrySnapshot {
         val abBypassed = currentDspAbComparatorState().bypassed
-        val eqBypassed = abBypassed || (dspEngine.isBypassed() && graphicEngine.isBypassed())
+        val eqBypassed = abBypassed || dspEngine.isBypassed()
         return DspTelemetrySnapshot(
             inputSampleRateHz = sampleRate,
             outputSampleRateHz = sampleRate,
@@ -71,8 +71,6 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         telemetryBufferCounter = 0
         dspEngine.setEnabled(isEnabled())
         dspEngine.updateSettings(currentSettings())
-        graphicEngine.setEnabled(isEnabled())
-        graphicEngine.updateSettings(currentGraphicSettings())
         latestTelemetry = currentSnapshot()
     }
 
@@ -129,11 +127,6 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
 
     private val limiter = PeakLimiter()
     private val dspEngine = ParametricEqProcessor()
-    private val graphicEngine = ParametricEqProcessor()
-
-    @Volatile private var cal44 = PeqSettings()
-    @Volatile private var cal48 = PeqSettings()
-    @Volatile private var cal96 = PeqSettings()
 
     @Volatile
     private var outputLimiterEnabled: Boolean = true
@@ -176,10 +169,8 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     fun setEnabled(enable: Boolean) {
         this.enabled = enable
         dspEngine.setEnabled(enable)
-        graphicEngine.setEnabled(enable)
         if (!enable) {
             dspEngine.resetState()
-            graphicEngine.resetState()
         }
     }
 
@@ -191,20 +182,11 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
 
     fun currentSettings(): PeqSettings = parentProcessor?.currentSettings() ?: activeSettings
 
-    fun updateGraphicSettings(settings: PeqSettings) {
-        val clean = settings.sanitized()
-        cal44 = GraphicEq64.calibrate(clean, 44_100.0)
-        cal48 = GraphicEq64.calibrate(clean, 48_000.0)
-        cal96 = GraphicEq64.calibrate(clean, 96_000.0)
-        graphicEngine.updateSettings(currentGraphicSettings())
-    }
+    /** Compatibility entry point; Graphic EQ now uses the same authoritative engine. */
+    fun updateGraphicSettings(settings: PeqSettings) = updateSettings(settings)
 
-    fun currentGraphicSettings(rate: Int = sampleRate): PeqSettings =
-        parentProcessor?.currentGraphicSettings(rate) ?: when {
-            rate >= 88_200 -> cal96
-            rate == 44_100 -> cal44
-            else -> cal48
-        }
+    /** Compatibility accessor; returns the single active EQ settings snapshot. */
+    fun currentGraphicSettings(rate: Int = sampleRate): PeqSettings = currentSettings()
 
     override fun isEnabled(): Boolean =
         !currentDspAbComparatorState().bypassed && (parentProcessor?.isEnabled() ?: enabled)
@@ -214,10 +196,8 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     override fun isBypassed(): Boolean {
         dspEngine.setEnabled(isEnabled())
         dspEngine.updateSettings(currentSettings())
-        graphicEngine.setEnabled(isEnabled())
-        graphicEngine.updateSettings(currentGraphicSettings())
         val abBypassed = currentDspAbComparatorState().bypassed
-        val eqBypassed = abBypassed || (dspEngine.isBypassed() && graphicEngine.isBypassed())
+        val eqBypassed = abBypassed || dspEngine.isBypassed()
         val bypassed = abBypassed || (eqBypassed && !outputLimiterEnabled)
         val previous = telemetrySnapshot()
         if (previous.processorBypassed != bypassed ||
@@ -243,7 +223,6 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val out = super.configure(inputAudioFormat)
         dspEngine.configure(out.sampleRate, out.channelCount)
-        graphicEngine.configure(out.sampleRate, out.channelCount)
         resetTelemetry()
         return out
     }
@@ -251,7 +230,6 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     override fun flush() {
         super.flush()
         dspEngine.resetState()
-        graphicEngine.resetState()
         limiter.reset()
         resetTelemetry()
     }
@@ -272,11 +250,7 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         dspEngine.setEnabled(isEnabled())
         dspEngine.updateSettings(currentSettings())
         dspEngine.configure(sampleRate, channelCount)
-        graphicEngine.setEnabled(isEnabled())
-        graphicEngine.updateSettings(currentGraphicSettings())
-        graphicEngine.configure(sampleRate, channelCount)
         dspEngine.process(samples, count)
-        graphicEngine.process(samples, count)
 
         val gainReductionDb = if (outputLimiterEnabled) {
             limiter.process(samples, count, channelCount, sampleRate, outputCeilingDb)
