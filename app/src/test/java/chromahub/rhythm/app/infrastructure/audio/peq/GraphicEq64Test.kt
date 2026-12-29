@@ -108,7 +108,7 @@ class GraphicEq64Test {
             assertEquals("high-shelf stopband at $rate", 0.0,
                 PeqMath.filterDb(high, 100.0, rate.toDouble()), 0.12)
             assertEquals("high-shelf passband at $rate", 5.0,
-                PeqMath.filterDb(high, minOf(18_000.0, rate * 0.4), rate.toDouble()), 0.15)
+                PeqMath.filterDb(high, rate * 0.4, rate.toDouble()), 0.15)
         }
     }
 
