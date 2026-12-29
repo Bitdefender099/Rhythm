@@ -140,6 +140,16 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     @Volatile
     private var cal96: PeqSettings = PeqSettings()
 
+    /** All sample-rate calibrations become visible to the audio thread in one publication. */
+    private data class GraphicCalibrationSnapshot(
+        val cal44: PeqSettings,
+        val cal48: PeqSettings,
+        val cal96: PeqSettings
+    )
+
+    @Volatile
+    private var graphicCalibration = GraphicCalibrationSnapshot(cal44, cal48, cal96)
+
     private val limiter = PeakLimiter()
     private val dspEngine = ParametricEqProcessor()
 
@@ -206,20 +216,28 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
             "Graphic EQ requires exactly 64 peaking filters"
         }
         graphicSourceSettings = clean
-        cal44 = GraphicEq64.calibrate(clean, 44_100.0)
-        cal48 = GraphicEq64.calibrate(clean, 48_000.0)
-        cal96 = GraphicEq64.calibrate(clean, 96_000.0)
+        val next44 = GraphicEq64.calibrate(clean, 44_100.0)
+        val next48 = GraphicEq64.calibrate(clean, 48_000.0)
+        val next96 = GraphicEq64.calibrate(clean, 96_000.0)
+        cal44 = next44
+        cal48 = next48
+        cal96 = next96
+        // Publish only after every calibration is ready; readers never observe mixed generations.
+        graphicCalibration = GraphicCalibrationSnapshot(next44, next48, next96)
         activeSettings = clean
         graphicSettingsActive = true
     }
 
     /** Compatibility accessor; returns the cached calibration for the requested rate. */
-    fun currentGraphicSettings(rate: Int = sampleRate): PeqSettings =
-        parentProcessor?.currentGraphicSettings(rate) ?: when {
-            rate <= 44_100 -> cal44
-            rate <= 48_000 -> cal48
-            else -> cal96
+    fun currentGraphicSettings(rate: Int = sampleRate): PeqSettings {
+        parentProcessor?.let { return it.currentGraphicSettings(rate) }
+        val snapshot = graphicCalibration
+        return when {
+            rate <= 44_100 -> snapshot.cal44
+            rate <= 48_000 -> snapshot.cal48
+            else -> snapshot.cal96
         }
+    }
 
     private fun currentPlaybackSettings(rate: Int): PeqSettings =
         parentProcessor?.currentPlaybackSettings(rate) ?: if (graphicSettingsActive) {
