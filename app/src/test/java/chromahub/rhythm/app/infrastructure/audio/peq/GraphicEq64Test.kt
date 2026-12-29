@@ -196,6 +196,20 @@ class GraphicEq64Test {
         }
     }
 
+    @Test fun graphicCalibrationDisablesBandsOutsideTheNyquistGuard() {
+        val source = PeqSettings(filters = GraphicEq64.CENTER_FREQUENCIES_HZ.map { hz ->
+            PeqFilter(frequencyHz = hz, gainDb = 5.0, q = GraphicEq64.BAND_Q)
+        })
+        val calibrated = GraphicEq64.calibrate(source, 32_000.0)
+        calibrated.filters.forEachIndexed { index, filter ->
+            val renderable = GraphicEq64.isRenderableAt(32_000.0, filter.frequencyHz)
+            assertEquals("renderability mismatch at band $index", renderable, filter.enabled)
+            if (!renderable) assertEquals("unrenderable band gain at $index", 0.0, filter.gainDb, 0.0)
+        }
+        assertTrue(calibrated.filters.any { !it.enabled })
+        assertTrue(calibrated.filters.filter { it.enabled }.all { it.gainDb.isFinite() })
+    }
+
     @Test fun legacyTenBandValuesMigrateLogarithmically() {
         val migrated = GraphicEq64.legacyTenBandTo64(listOf(6f,4f,2f,0f,-2f,-1f,0f,1f,3f,5f))
         assertEquals(64, migrated.size)

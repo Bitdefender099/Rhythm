@@ -34,25 +34,36 @@ object GraphicEq64 {
     /** Calibrate the 64-band filter bank so each requested band gain is preserved at its center. */
     fun calibrate(s: PeqSettings, rate: Double = 48_000.0): PeqSettings {
         if (s.filters.size != BAND_COUNT) return s
+        val safeRate = rate.takeIf { it.isFinite() && it >= 8_000.0 } ?: 48_000.0
         val f = s.filters.map { x ->
-            val w = 2.0 * Math.PI * x.frequencyHz / rate
-            x.copy(q = BAND_Q * 0.7 * kotlin.math.sin(w) / w, enabled = true)
+            val w = 2.0 * Math.PI * x.frequencyHz / safeRate
+            val renderable = isRenderableAt(safeRate, x.frequencyHz)
+            val safeW = w.takeIf { it.isFinite() && kotlin.math.abs(it) > 1.0e-12 } ?: 1.0
+            x.copy(
+                q = BAND_Q * 0.7 * kotlin.math.sin(safeW) / safeW,
+                gainDb = if (renderable && x.enabled) x.gainDb else 0.0,
+                enabled = renderable && x.enabled
+            )
         }
-        val wanted = DoubleArray(BAND_COUNT) {
-            if (s.filters[it].enabled) s.filters[it].gainDb else 0.0
+        val wanted = DoubleArray(BAND_COUNT) { i ->
+            if (f[i].enabled) s.filters[i].gainDb else 0.0
         }
         val g = wanted.copyOf()
         repeat(40) {
             val now = f.mapIndexed { i, x -> x.copy(gainDb = g[i]) }
-            val r = DoubleArray(BAND_COUNT) {
-                PeqMath.filtersDb(now, f[it].frequencyHz, rate)
+            val response = DoubleArray(BAND_COUNT) { i ->
+                if (f[i].enabled) PeqMath.filtersDb(now, f[i].frequencyHz, safeRate) else 0.0
             }
             for (i in g.indices) {
-                g[i] = (g[i] + 0.4 * (wanted[i] - r[i])).coerceIn(-24.0, 24.0)
+                g[i] = if (f[i].enabled) {
+                    (g[i] + 0.4 * (wanted[i] - response[i])).coerceIn(-24.0, 24.0)
+                } else {
+                    0.0
+                }
             }
         }
         return s.copy(filters = f.mapIndexed { i, x ->
-            x.copy(gainDb = g[i], enabled = kotlin.math.abs(g[i]) >= 0.05)
+            x.copy(gainDb = g[i], enabled = x.enabled && kotlin.math.abs(g[i]) >= 0.05)
         })
     }
 

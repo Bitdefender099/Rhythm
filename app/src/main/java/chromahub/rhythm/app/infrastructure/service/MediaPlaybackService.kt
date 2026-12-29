@@ -4356,7 +4356,13 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             dspMode, storedPeq
         )
         val eqEnabled = appSettings.equalizerEnabled.value && !bitPerfect && useDoublePeq && modeCompatible
-        peq.updateSettings(if (modeCompatible) storedPeq else chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings())
+        if (modeCompatible && dspMode == chromahub.rhythm.app.infrastructure.audio.peq.EqualizerDspMode.GRAPHIC_64) {
+            // Keep the 64-band source snapshot authoritative; the processor publishes
+            // pre-calibrated 44.1/48/96 kHz snapshots for the active playback thread.
+            peq.updateGraphicSettings(storedPeq)
+        } else {
+            peq.updateSettings(if (modeCompatible) storedPeq else chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings())
+        }
         peq.setEnabled(eqEnabled && !storedPeq.isFlat)
     }
 
