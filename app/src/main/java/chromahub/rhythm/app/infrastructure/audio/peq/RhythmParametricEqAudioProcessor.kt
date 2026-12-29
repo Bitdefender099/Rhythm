@@ -70,7 +70,7 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     private fun resetTelemetry() {
         telemetryBufferCounter = 0
         dspEngine.setEnabled(isEnabled())
-        dspEngine.updateSettings(currentSettings())
+        dspEngine.updateSettings(currentPlaybackSettings(sampleRate))
         latestTelemetry = currentSnapshot()
     }
 
@@ -125,6 +125,21 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     @Volatile
     private var activeSettings: PeqSettings = PeqSettings()
 
+    @Volatile
+    private var graphicSettingsActive: Boolean = false
+
+    @Volatile
+    private var graphicSourceSettings: PeqSettings = PeqSettings()
+
+    @Volatile
+    private var cal44: PeqSettings = PeqSettings()
+
+    @Volatile
+    private var cal48: PeqSettings = PeqSettings()
+
+    @Volatile
+    private var cal96: PeqSettings = PeqSettings()
+
     private val limiter = PeakLimiter()
     private val dspEngine = ParametricEqProcessor()
 
@@ -167,26 +182,51 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         parentProcessor?.currentDspAbComparatorState() ?: dspAbComparatorState
 
     fun setEnabled(enable: Boolean) {
+        // This method may be called from the UI/service thread. The mutable DSP engine
+        // is deliberately owned by the playback thread and is updated in isBypassed/process.
         this.enabled = enable
-        dspEngine.setEnabled(enable)
-        if (!enable) {
-            dspEngine.resetState()
-        }
     }
 
     fun updateSettings(settings: PeqSettings) {
+        graphicSettingsActive = false
         val clean = settings.sanitized()
         this.activeSettings = clean
-        dspEngine.updateSettings(clean)
     }
 
     fun currentSettings(): PeqSettings = parentProcessor?.currentSettings() ?: activeSettings
 
-    /** Compatibility entry point; Graphic EQ now uses the same authoritative engine. */
-    fun updateGraphicSettings(settings: PeqSettings) = updateSettings(settings)
+    /**
+     * Publish one immutable Graphic EQ source snapshot and pre-calibrate it for the
+     * common playback rates. No coefficient engine state is touched on the caller thread.
+     */
+    fun updateGraphicSettings(settings: PeqSettings) {
+        val clean = settings.sanitized()
+        require(clean.filters.size == GraphicEq64.BAND_COUNT &&
+            clean.filters.all { it.type == PeqFilterType.PEAKING }) {
+            "Graphic EQ requires exactly 64 peaking filters"
+        }
+        graphicSourceSettings = clean
+        cal44 = GraphicEq64.calibrate(clean, 44_100.0)
+        cal48 = GraphicEq64.calibrate(clean, 48_000.0)
+        cal96 = GraphicEq64.calibrate(clean, 96_000.0)
+        activeSettings = clean
+        graphicSettingsActive = true
+    }
 
-    /** Compatibility accessor; returns the single active EQ settings snapshot. */
-    fun currentGraphicSettings(rate: Int = sampleRate): PeqSettings = currentSettings()
+    /** Compatibility accessor; returns the cached calibration for the requested rate. */
+    fun currentGraphicSettings(rate: Int = sampleRate): PeqSettings =
+        parentProcessor?.currentGraphicSettings(rate) ?: when {
+            rate <= 44_100 -> cal44
+            rate <= 48_000 -> cal48
+            else -> cal96
+        }
+
+    private fun currentPlaybackSettings(rate: Int): PeqSettings =
+        parentProcessor?.currentPlaybackSettings(rate) ?: if (graphicSettingsActive) {
+            currentGraphicSettings(rate)
+        } else {
+            activeSettings
+        }
 
     override fun isEnabled(): Boolean =
         !currentDspAbComparatorState().bypassed && (parentProcessor?.isEnabled() ?: enabled)
@@ -195,7 +235,7 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
 
     override fun isBypassed(): Boolean {
         dspEngine.setEnabled(isEnabled())
-        dspEngine.updateSettings(currentSettings())
+        dspEngine.updateSettings(currentPlaybackSettings(sampleRate))
         val abBypassed = currentDspAbComparatorState().bypassed
         val eqBypassed = abBypassed || dspEngine.isBypassed()
         val bypassed = abBypassed || (eqBypassed && !outputLimiterEnabled)
@@ -248,7 +288,7 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         }
 
         dspEngine.setEnabled(isEnabled())
-        dspEngine.updateSettings(currentSettings())
+        dspEngine.updateSettings(currentPlaybackSettings(sampleRate))
         dspEngine.configure(sampleRate, channelCount)
         dspEngine.process(samples, count)
 

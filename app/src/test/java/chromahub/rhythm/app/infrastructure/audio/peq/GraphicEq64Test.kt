@@ -173,6 +173,29 @@ class GraphicEq64Test {
         assertTrue(PeqFilterType.entries.contains(PeqFilterType.HIGH_PASS))
     }
 
+
+    @Test fun graphicCalibrationUsesThePlaybackSampleRateAndKeepsUnrenderableBandsNeutral() {
+        val source = PeqSettings(filters = GraphicEq64.CENTER_FREQUENCIES_HZ.mapIndexed { index, hz ->
+            PeqFilter(
+                frequencyHz = hz,
+                gainDb = if (index == 63) 6.0 else 0.0,
+                q = GraphicEq64.BAND_Q
+            )
+        })
+        for (rate in doubleArrayOf(44_100.0, 48_000.0, 96_000.0)) {
+            val calibrated = GraphicEq64.calibrate(source, rate)
+            assertEquals(64, calibrated.filters.size)
+            assertTrue("non-finite calibrated gain at $rate", calibrated.filters.all { it.gainDb.isFinite() })
+            val highest = calibrated.filters.last()
+            if (highest.frequencyHz >= rate * 0.49) {
+                assertFalse("band above Nyquist guard must be disabled at $rate", highest.enabled)
+            } else {
+                val response = PeqMath.filtersDb(calibrated.filters, highest.frequencyHz, rate)
+                assertEquals("calibrated center response at $rate", 6.0, response, 0.25)
+            }
+        }
+    }
+
     @Test fun legacyTenBandValuesMigrateLogarithmically() {
         val migrated = GraphicEq64.legacyTenBandTo64(listOf(6f,4f,2f,0f,-2f,-1f,0f,1f,3f,5f))
         assertEquals(64, migrated.size)
