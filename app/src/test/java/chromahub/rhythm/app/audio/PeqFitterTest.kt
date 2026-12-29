@@ -5,6 +5,7 @@
 
 package chromahub.rhythm.app.audio
 
+import chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64
 import chromahub.rhythm.app.infrastructure.audio.peq.ParametricEqProcessor
 import chromahub.rhythm.app.infrastructure.audio.peq.ParametricEqText
 import chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter
