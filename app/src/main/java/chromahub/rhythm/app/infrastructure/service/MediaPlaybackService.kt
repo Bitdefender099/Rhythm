@@ -4344,10 +4344,10 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                     val bands = AudioEffectsCoordinator.parseBandLevels(appSettings.equalizerBandLevels.value)
                         ?.toList().orEmpty()
                     if (bands.any { kotlin.math.abs(it) >= 0.01f }) {
-                        if (bands.size == 64) chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+                        if (bands.size == 64) chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandResponseFit(
                             bands,
                             chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.map { it.toInt() }
-                        ) else chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(bands)
+                        ) else chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandResponseFit(bands)
                     } else chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings()
                 }
             } else chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings()

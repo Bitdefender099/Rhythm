@@ -102,6 +102,31 @@ object PeqFitter {
         )
     }
 
+    /**
+     * Migrates legacy graphic-band gains by fitting their interpolated response,
+     * then solving the 64-band bank against that fitted response.
+     */
+    fun from10BandResponseFit(
+        bandGainsDb: List<Float>,
+        bandFrequenciesHz: List<Int> = AutoEQProfile.BAND_FREQUENCIES,
+        sourceName: String? = "Migrated 10-band EQ"
+    ): PeqSettings {
+        if (bandGainsDb.isEmpty()) return PeqSettings(sourceName = sourceName)
+        val target = curveFrom10BandProfile(bandGainsDb, bandFrequenciesHz)
+        val fitted = fit(target, iterations = 48, sourceName = sourceName)
+        val seed = PeqSettings(
+            preampDb = 0.0,
+            preampEnabled = false,
+            filters = GraphicEq64.CENTER_FREQUENCIES_HZ.map { frequency ->
+                val gain = PeqMath.filtersDb(fitted.filters, frequency).coerceIn(-15.0, 15.0)
+                PeqFilter(PeqFilterType.PEAKING, frequency, gain, GraphicEq64.BAND_Q,
+                    enabled = abs(gain) >= 0.05)
+            },
+            sourceName = sourceName
+        )
+        return GraphicEq64.calibrate(seed).copy(fitRmsErrorDb = fitted.fitRmsErrorDb)
+    }
+
     /** Fits [desiredDb] over [grid] into parametric EQ filters via Levenberg-Marquardt. */
     fun fit(
         desiredDb: DoubleArray,

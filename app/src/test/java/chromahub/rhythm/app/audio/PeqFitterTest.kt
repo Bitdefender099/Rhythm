@@ -26,6 +26,20 @@ import kotlin.math.sqrt
 class PeqFitterTest {
 
     @Test
+    fun legacy10BandMigrationFitsAudibleResponseIntoGraphic64Bank() {
+        val legacy = listOf(5f, 4f, 1f, -2f, -3f, -1f, 2f, 4f, 1f, -2f)
+        val migrated = PeqFitter.from10BandResponseFit(legacy)
+        assertEquals(GraphicEq64.BAND_COUNT, migrated.filters.size)
+        assertTrue(migrated.filters.all { it.frequencyHz.isFinite() && it.q.isFinite() && it.q > 0.0 })
+        assertTrue(migrated.filters.any { it.enabled })
+        val target = PeqFitter.curveFrom10BandProfile(legacy)
+        val rms = PeqFitter.rmsError(migrated, target)
+        assertTrue("Migrated response RMS=$rms", rms < 1.8)
+        assertEquals(0.0, migrated.preampDb, 0.001)
+        assertFalse(migrated.preampEnabled)
+    }
+
+    @Test
     fun equalApoParserAndFormatterRoundTrip() {
         val raw = """
             Preamp: -4.2 dB

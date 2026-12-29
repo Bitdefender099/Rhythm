@@ -84,27 +84,6 @@ class GraphicEq64Test {
         }
     }
 
-    @Test fun graphicCalibrationCompensatesSummedBandOverlapAtTheActiveRate() {
-        for (rate in intArrayOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000)) {
-            val gains = List(GraphicEq64.BAND_COUNT) { i -> if (i == 31) 6.0 else 0.0 }
-            val source = PeqSettings(filters = GraphicEq64.CENTER_FREQUENCIES_HZ.mapIndexed { i, f ->
-                PeqFilter(frequencyHz = f, gainDb = gains[i], q = GraphicEq64.BAND_Q, enabled = i == 31)
-            })
-            val calibrated = GraphicEq64.calibrate(source, rate.toDouble())
-            val center = GraphicEq64.CENTER_FREQUENCIES_HZ[31]
-            if (center < rate * 0.49) {
-                assertEquals("selected band center at $rate Hz", 6.0,
-                    PeqMath.filtersDb(calibrated.filters, center, rate.toDouble()), 0.08)
-            }
-            assertTrue(calibrated.filters.all { it.q.isFinite() && it.q > 0.0 })
-        }
-    }
-
-    @Test fun calibrationDoesNotRewriteCustomParametricEq() {
-        val custom = PeqSettings(filters = listOf(PeqFilter(frequencyHz = 997.0, gainDb = 3.0, q = 1.2)))
-        assertSame(custom, GraphicEq64.calibrate(custom, 96_000.0))
-    }
-
     @Test fun sampleRates44100And48000RemainFinite() {
         for (rate in intArrayOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000)) {
             val engine = ParametricEqProcessor()

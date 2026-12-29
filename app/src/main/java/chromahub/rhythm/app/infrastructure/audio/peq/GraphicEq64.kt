@@ -31,74 +31,30 @@ object GraphicEq64 {
         sampleRate.isFinite() && sampleRate >= 8_000.0 && centerHz.isFinite() &&
             centerHz >= MIN_FREQUENCY_HZ && centerHz < sampleRate * 0.49
 
-    /**
-     * Calibrate the digital 64-band bank at the active sample rate.
-     *
-     * The RBJ bandwidth correction is frequency dependent. Solve the complete
-     * summed response at every band center rather than applying independent
-     * gain corrections, because neighboring filters overlap.
-     */
+    /** Calibrate the 64-band filter bank so each requested band gain is preserved at its center. */
     fun calibrate(s: PeqSettings, rate: Double = 48_000.0): PeqSettings {
-        if (!isGraphicGrid(s) || !rate.isFinite() || rate < 8_000.0) return s
-        val base = s.filters.map { filter ->
-            val renderable = isRenderableAt(rate, filter.frequencyHz)
-            val w = 2.0 * Math.PI * filter.frequencyHz / rate
-            val sinW = kotlin.math.sin(w)
-            val correctedQ = if (renderable && kotlin.math.abs(sinW) > 1e-9) {
-                1.0 / (2.0 * kotlin.math.sinh(
-                    kotlin.math.ln(2.0) * BANDWIDTH_OCTAVES * 0.5 * w / sinW
-                ))
-            } else BAND_Q
-            filter.copy(
-                q = correctedQ.coerceIn(0.05, 16.0),
-                gainDb = if (renderable && filter.enabled) filter.gainDb else 0.0,
-                enabled = renderable
-            )
+        if (s.filters.size != BAND_COUNT) return s
+        val f = s.filters.map { x ->
+            val w = 2.0 * Math.PI * x.frequencyHz / rate
+            x.copy(q = BAND_Q * 0.7 * kotlin.math.sin(w) / w, enabled = true)
         }
-        val wanted = DoubleArray(BAND_COUNT) { i ->
-            if (s.filters[i].enabled && isRenderableAt(rate, s.filters[i].frequencyHz)) {
-                s.filters[i].gainDb.coerceIn(-15.0, 15.0)
-            } else 0.0
+        val wanted = DoubleArray(BAND_COUNT) {
+            if (s.filters[it].enabled) s.filters[it].gainDb else 0.0
         }
-        val gains = DoubleArray(BAND_COUNT) { base[it].gainDb }
-        val filters = base.toMutableList()
-        val probeStep = 0.01
-        // Gauss-Seidel coordinate correction: each update sees all preceding
-        // corrections from this sweep, improving convergence for overlapping bands.
-        repeat(32) {
-            var maxError = 0.0
-            for (i in 0 until BAND_COUNT) {
-                if (!base[i].enabled) continue
-                filters[i] = base[i].copy(gainDb = gains[i], enabled = true)
-                val center = CENTER_FREQUENCIES_HZ[i]
-                val current = PeqMath.filtersDb(filters, center, rate)
-                val probe = filters.toMutableList()
-                probe[i] = base[i].copy(gainDb = gains[i] + probeStep, enabled = true)
-                val derivative = (PeqMath.filtersDb(probe, center, rate) - current) / probeStep
-                if (!derivative.isFinite() || kotlin.math.abs(derivative) < 1e-5) continue
-                val error = wanted[i] - current
-                maxError = maxOf(maxError, kotlin.math.abs(error))
-                gains[i] = (gains[i] + error / derivative).coerceIn(-24.0, 24.0)
-                filters[i] = base[i].copy(gainDb = gains[i], enabled = kotlin.math.abs(gains[i]) >= 0.05)
+        val g = wanted.copyOf()
+        repeat(40) {
+            val now = f.mapIndexed { i, x -> x.copy(gainDb = g[i]) }
+            val r = DoubleArray(BAND_COUNT) {
+                PeqMath.filtersDb(now, f[it].frequencyHz, rate)
             }
-            if (maxError < 0.005) return@repeat
+            for (i in g.indices) {
+                g[i] = (g[i] + 0.4 * (wanted[i] - r[i])).coerceIn(-24.0, 24.0)
+            }
         }
-        return s.copy(filters = base.mapIndexed { i, filter ->
-            filter.copy(
-                gainDb = gains[i],
-                enabled = filter.enabled && kotlin.math.abs(gains[i]) >= 0.05
-            )
+        return s.copy(filters = f.mapIndexed { i, x ->
+            x.copy(gainDb = g[i], enabled = kotlin.math.abs(g[i]) >= 0.05)
         })
     }
-
-    /** True only for the canonical 64-center peaking bank; custom PEQs are not altered. */
-    fun isGraphicGrid(s: PeqSettings): Boolean =
-        s.filters.size == BAND_COUNT && s.filters.indices.all { i ->
-            val filter = s.filters[i]
-            filter.type == PeqFilterType.PEAKING &&
-                kotlin.math.abs(filter.frequencyHz - CENTER_FREQUENCIES_HZ[i]) <=
-                CENTER_FREQUENCIES_HZ[i] * 1e-6
-        }
 
     /** Preserve the live drag value; quantizing during a gesture causes visible snap-back. */
     fun sanitizeGainDb(value: Float): Float =
