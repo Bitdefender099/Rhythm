@@ -62,9 +62,10 @@ class PeakLimiter {
                 if (value.isFinite()) framePeak = max(framePeak, abs(value))
             }
 
-            val requiredGain = if (framePeak > ceiling) ceiling / framePeak else 1.0
-            envelope = if (requiredGain < envelope) {
-                requiredGain
+            envelope = if (framePeak > ceiling) {
+                // Never release while the current frame still exceeds the ceiling. In particular,
+                // repeated over-ceiling frames must retain enough attenuation to cap every sample.
+                min(envelope, ceiling / framePeak)
             } else {
                 min(1.0, envelope + (1.0 - envelope) * releaseCoefficient)
             }

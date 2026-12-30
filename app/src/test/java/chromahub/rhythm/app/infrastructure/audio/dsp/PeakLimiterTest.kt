@@ -160,21 +160,18 @@ class PeakLimiterTest {
         assertEquals(256 * 2 * Float.SIZE_BYTES, output.remaining())
         val outputSamples = output.asFloatBuffer()
         var peak = 0.0f
+        var limitedTransient = 0.0f
+        var sampleIndex = 0
         while (outputSamples.hasRemaining()) {
-            peak = maxOf(peak, kotlin.math.abs(outputSamples.get()))
+            val sample = outputSamples.get()
+            peak = maxOf(peak, kotlin.math.abs(sample))
+            if (sampleIndex == 64) limitedTransient = sample
+            sampleIndex++
         }
 
         val ceiling = 10.0.pow(-0.1 / 20.0).toFloat()
         assertTrue("final float PCM peak $peak exceeded ceiling $ceiling", peak <= ceiling + 1.0e-5f)
-        assertEquals(ceiling, kotlin.math.abs(
-            processorOutputAtFrameForTest(
-                sample = 1.5f,
-                ceiling = ceiling
-            )
-        ), 1.0e-5f)
+        assertEquals(ceiling, kotlin.math.abs(limitedTransient), 1.0e-5f)
     }
-
-    private fun processorOutputAtFrameForTest(sample: Float, ceiling: Float): Float =
-        sample * (ceiling / sample)
 
 }
