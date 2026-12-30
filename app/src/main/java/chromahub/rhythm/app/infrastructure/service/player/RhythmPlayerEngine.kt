@@ -48,6 +48,7 @@ import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaBoundedPcmCapture
 import chromahub.rhythm.app.infrastructure.audio.dsp.RhythmAudioSinkCoordinator
 import chromahub.rhythm.app.infrastructure.audio.dsp.SampleRateCapAudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.dsp.RhythmFinalLimiterAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.dsp.SurroundDownmixAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsController
 import chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsTapProcessor
@@ -671,6 +672,7 @@ class RhythmPlayerEngine(
                 )
                 val safeSilenceSkippingProcessor = SafeSilenceSkippingAudioProcessor(silenceSkippingDelegate)
                 val sonicAudioProcessor = SonicAudioProcessor()
+                val finalLimiterProcessor = RhythmFinalLimiterAudioProcessor(parametricEqProcessor)
                 val seasonAmplitudeProcessor = TeeAudioProcessor(
                     SeasonAmplitudeAudioBufferSink(
                         onAmplitude = { amplitude ->
@@ -690,7 +692,7 @@ class RhythmPlayerEngine(
                 )
                 val allProcessors: Array<androidx.media3.common.audio.AudioProcessor> =
                     (listOf(safeSilenceSkippingProcessor) + processors + sonicAudioProcessor +
-                        dlnaPcmTapProcessor + seasonAmplitudeProcessor).toTypedArray()
+                        finalLimiterProcessor + dlnaPcmTapProcessor + seasonAmplitudeProcessor).toTypedArray()
                 val processorChain = object : androidx.media3.common.audio.AudioProcessorChain {
                     override fun getAudioProcessors(): Array<androidx.media3.common.audio.AudioProcessor> = allProcessors
 
@@ -1619,16 +1621,19 @@ class RhythmPlayerEngine(
             setSpeed(s.playbackSpeed.value.coerceIn(0.25f, 3f))
             setPitch(s.playbackPitch.value.coerceIn(0.5f, 2f))
         }
+        val castEq = parametricEqProcessor?.let { p -> RhythmParametricEqAudioProcessor().apply { setParent(p) } }
+        val castLimiter = RhythmFinalLimiterAudioProcessor(castEq)
         return listOfNotNull(
             downmix, cap, gain,
-            parametricEqProcessor?.let { p -> RhythmParametricEqAudioProcessor().apply { setParent(p) } },
+            castEq,
             bassBoostProcessor?.let { p -> RhythmBassBoostProcessor().apply { setParent(p) } },
             spatializationProcessor?.let { p -> RhythmSpatializationProcessor().apply { setParent(p) } },
             monoProcessor?.let { p -> RhythmMonoAudioProcessor().apply { setParent(p) } },
             viperProcessor?.let { p ->
                 chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply { setParent(p) }
             },
-            sonic
+            sonic,
+            castLimiter
         )
     }
 }

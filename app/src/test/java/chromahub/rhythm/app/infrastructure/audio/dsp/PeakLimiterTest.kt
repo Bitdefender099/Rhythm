@@ -25,11 +25,55 @@ class PeakLimiterTest {
         )
 
         assertEquals(0.0, reductionDb, 0.0)
-        val latencySamples = limiter.latencyFrames * 2
-        for (i in samples.indices) {
-            val expected = if (i < latencySamples) 0.0 else original[i - latencySamples]
-            assertEquals(expected, samples[i], 0.0)
+        assertEquals(0, limiter.latencyFrames)
+        for (i in samples.indices) assertEquals(original[i], samples[i], 0.0)
+    }
+
+    @Test
+    fun transientPeakIsLimitedWithoutDroppingTail() {
+        val ceiling = 10.0.pow(-0.1 / 20.0)
+        val samples = DoubleArray(2_048)
+        samples[512] = 1.8
+        samples[513] = -1.8
+        PeakLimiter().process(samples, samples.size, 2, 48_000, -0.1)
+        assertTrue(samples.maxOf { abs(it) } <= ceiling + 1.0e-12)
+        assertTrue(samples.minOf { it } >= -ceiling - 1.0e-12)
+        assertEquals(ceiling, samples[512], 1.0e-12)
+        assertEquals(-ceiling, samples[513], 1.0e-12)
+    }
+
+    @Test
+    fun stereoChannelsShareOneGainEnvelope() {
+        val samples = DoubleArray(4_096)
+        samples[700] = 1.5
+        samples[701] = 0.25
+        PeakLimiter().process(samples, samples.size, 2, 48_000, -0.1)
+        assertTrue(abs(samples[700]) <= 10.0.pow(-0.1 / 20.0) + 1.0e-12)
+        assertTrue(abs(samples[701]) < 0.25)
+    }
+
+    @Test
+    fun processingIsContinuousAcrossArbitraryBufferBoundaries() {
+        val input = DoubleArray(12_000) { index ->
+            1.35 * sin(2.0 * PI * 997.0 * (index / 2) / 48_000.0)
         }
+        val whole = input.copyOf()
+        val chunked = input.copyOf()
+        PeakLimiter().process(whole, whole.size, 2, 48_000, -0.1)
+
+        val limiter = PeakLimiter()
+        var offset = 0
+        val chunks = intArrayOf(2, 34, 510, 4_096, 18, 2_300, 5_040)
+        for (size in chunks) {
+            val count = size.coerceAtMost(chunked.size - offset)
+            if (count <= 0) break
+            val buffer = chunked.copyOfRange(offset, offset + count)
+            limiter.process(buffer, buffer.size, 2, 48_000, -0.1)
+            buffer.copyInto(chunked, offset)
+            offset += count
+        }
+        assertEquals(chunked.size, offset)
+        assertTrue(whole.indices.all { abs(whole[it] - chunked[it]) < 1.0e-12 })
     }
 
     @Test

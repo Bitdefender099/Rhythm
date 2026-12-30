@@ -11,7 +11,6 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import chromahub.rhythm.app.infrastructure.audio.RhythmAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparatorState
-import chromahub.rhythm.app.infrastructure.audio.dsp.PeakLimiter
 import kotlin.math.roundToInt
 
 /**
@@ -61,8 +60,8 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
             interpolatedPeakEstimateDbfs = interpolatedPeakDbfs,
             limiterGainReductionDb = limiterGainReductionDb,
             eqBypassed = eqBypassed,
-            limiterEnabled = outputLimiterEnabled,
-            processorBypassed = abBypassed || (eqBypassed && !outputLimiterEnabled),
+            limiterEnabled = isOutputLimiterEnabled(),
+            processorBypassed = eqBypassed && !isOutputLimiterEnabled(),
             isProcessing = processing
         )
     }
@@ -150,7 +149,6 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     @Volatile
     private var graphicCalibration = GraphicCalibrationSnapshot(cal44, cal48, cal96)
 
-    private val limiter = PeakLimiter()
     private val dspEngine = ParametricEqProcessor()
 
     @Volatile
@@ -167,6 +165,29 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     /** Sets the limiter ceiling in dBFS; accepted range is -24 dBFS to 0 dBFS. */
     fun setOutputCeilingDb(ceilingDb: Double) {
         outputCeilingDb = if (ceilingDb.isFinite()) ceilingDb.coerceIn(-24.0, 0.0) else -0.1
+    }
+
+    /** Effective limiter state, inherited by the player-specific child processor. */
+    fun isOutputLimiterEnabled(): Boolean =
+        parentProcessor?.isOutputLimiterEnabled() ?: outputLimiterEnabled
+
+    /** Effective output ceiling, inherited by the player-specific child processor. */
+    fun outputLimiterCeilingDb(): Double =
+        parentProcessor?.outputLimiterCeilingDb() ?: outputCeilingDb
+
+    /** Publish measurements from the limiter that runs after the complete effects chain. */
+    fun publishFinalLimiterTelemetry(gainReductionDb: Double, outputPeakDbfs: Double) {
+        val parent = parentProcessor
+        if (parent != null) {
+            parent.publishFinalLimiterTelemetry(gainReductionDb, outputPeakDbfs)
+        } else {
+            latestTelemetry = latestTelemetry.copy(
+                limiterEnabled = outputLimiterEnabled,
+                limiterGainReductionDb = gainReductionDb.coerceIn(0.0, 120.0),
+                outputPeakDbfs = outputPeakDbfs.coerceIn(-120.0, 12.0),
+                processorBypassed = latestTelemetry.eqBypassed && !outputLimiterEnabled
+            )
+        }
     }
 
     fun setParent(parent: RhythmParametricEqAudioProcessor?) {
@@ -256,13 +277,13 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         dspEngine.updateSettings(currentPlaybackSettings(sampleRate))
         val abBypassed = currentDspAbComparatorState().bypassed
         val eqBypassed = abBypassed || dspEngine.isBypassed()
-        val bypassed = abBypassed || (eqBypassed && !outputLimiterEnabled)
+        val bypassed = eqBypassed
         val previous = telemetrySnapshot()
         if (previous.processorBypassed != bypassed ||
             previous.eqBypassed != eqBypassed ||
             previous.inputSampleRateHz != sampleRate ||
             previous.inputBitDepth != bitDepthLabel(encoding) ||
-            previous.limiterEnabled != outputLimiterEnabled
+            previous.limiterEnabled != isOutputLimiterEnabled()
         ) {
             latestTelemetry = previous.copy(
                 inputSampleRateHz = sampleRate,
@@ -270,8 +291,8 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
                 inputBitDepth = bitDepthLabel(encoding),
                 outputBitDepth = bitDepthLabel(encoding),
                 eqBypassed = eqBypassed,
-                limiterEnabled = outputLimiterEnabled,
-                processorBypassed = bypassed,
+                limiterEnabled = isOutputLimiterEnabled(),
+                processorBypassed = eqBypassed && !isOutputLimiterEnabled(),
                 isProcessing = if (bypassed) false else previous.isProcessing
             )
         }
@@ -288,7 +309,6 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     override fun flush() {
         super.flush()
         dspEngine.resetState()
-        limiter.reset()
         resetTelemetry()
     }
 
@@ -310,10 +330,6 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         dspEngine.configure(sampleRate, channelCount)
         dspEngine.process(samples, count)
 
-        val gainReductionDb = if (outputLimiterEnabled) {
-            limiter.process(samples, count, channelCount, sampleRate, outputCeilingDb)
-        } else 0.0
-
         if (publishTelemetry) {
             var outputPeak = 0.0
             for (i in 0 until count) {
@@ -325,7 +341,7 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
                 inputPeakDbfs = peakDbfs(inputPeak),
                 outputPeakDbfs = peakDbfs(outputPeak),
                 interpolatedPeakDbfs = peakDbfs(interpolatedPeak(samples, count)),
-                limiterGainReductionDb = gainReductionDb.coerceIn(0.0, 120.0),
+                limiterGainReductionDb = telemetrySnapshot().limiterGainReductionDb,
                 processing = true
             )
         }
