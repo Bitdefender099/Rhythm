@@ -40,6 +40,7 @@ class RhythmFinalLimiterAudioProcessor(
     }
 
     override fun processDoubleSamples(samples: DoubleArray, sampleCount: Int) {
+        val count = sampleCount.coerceIn(0, samples.size)
         var inputPeak = 0.0
         for (index in 0 until count) {
             val value = samples[index]
@@ -53,7 +54,6 @@ class RhythmFinalLimiterAudioProcessor(
             ceilingDb = settingsOwner?.outputLimiterCeilingDb() ?: -0.1
         )
         var peak = 0.0
-        val count = sampleCount.coerceIn(0, samples.size)
         for (index in 0 until count) {
             val value = samples[index]
             if (value.isFinite()) peak = maxOf(peak, abs(value))
