@@ -58,10 +58,12 @@ class RhythmFinalLimiterAudioProcessor(
             val value = samples[index]
             if (value.isFinite()) peak = maxOf(peak, abs(value))
         }
+        val interpolatedPeak = PeakLimiter.estimateInterpolatedPeak(samples, count, channelCount)
         settingsOwner?.publishFinalLimiterTelemetry(
             gainReductionDb = reductionDb,
             outputPeakDbfs = (20.0 * log10(peak.coerceAtLeast(1.0e-6))).coerceIn(-120.0, 12.0),
-            inputPeakDbfs = (20.0 * log10(inputPeak.coerceAtLeast(1.0e-6))).coerceIn(-120.0, 12.0)
+            inputPeakDbfs = (20.0 * log10(inputPeak.coerceAtLeast(1.0e-6))).coerceIn(-120.0, 12.0),
+            interpolatedPeakDbfs = (20.0 * log10(interpolatedPeak.coerceAtLeast(1.0e-6))).coerceIn(-120.0, 12.0)
         )
     }
 

@@ -179,17 +179,19 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     fun publishFinalLimiterTelemetry(
         gainReductionDb: Double,
         outputPeakDbfs: Double,
-        inputPeakDbfs: Double
+        inputPeakDbfs: Double,
+        interpolatedPeakDbfs: Double = outputPeakDbfs
     ) {
         val parent = parentProcessor
         if (parent != null) {
-            parent.publishFinalLimiterTelemetry(gainReductionDb, outputPeakDbfs, inputPeakDbfs)
+            parent.publishFinalLimiterTelemetry(gainReductionDb, outputPeakDbfs, inputPeakDbfs, interpolatedPeakDbfs)
         } else {
             latestTelemetry = latestTelemetry.copy(
                 limiterEnabled = outputLimiterEnabled,
                 limiterGainReductionDb = gainReductionDb.coerceIn(0.0, 120.0),
                 inputPeakDbfs = inputPeakDbfs.coerceIn(-120.0, 12.0),
                 outputPeakDbfs = outputPeakDbfs.coerceIn(-120.0, 12.0),
+                interpolatedPeakEstimateDbfs = interpolatedPeakDbfs.coerceIn(-120.0, 12.0),
                 processorBypassed = latestTelemetry.eqBypassed && !outputLimiterEnabled,
                 isProcessing = true
             )

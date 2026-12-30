@@ -2,6 +2,7 @@ package chromahub.rhythm.app.infrastructure.audio.dsp
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -172,6 +173,36 @@ class PeakLimiterTest {
         val ceiling = 10.0.pow(-0.1 / 20.0).toFloat()
         assertTrue("final float PCM peak $peak exceeded ceiling $ceiling", peak <= ceiling + 1.0e-5f)
         assertEquals(ceiling, kotlin.math.abs(limitedTransient), 1.0e-5f)
+    }
+
+    @androidx.media3.common.util.UnstableApi
+    @Test
+    fun finalLimiterPublishesInterpolatedPeakFromPostLimiterOutput() {
+        val owner = RhythmParametricEqAudioProcessor()
+        val processor = RhythmFinalLimiterAudioProcessor(settingsOwner = owner)
+        processor.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+
+        val input = ByteBuffer.allocateDirect(128 * 2 * Float.SIZE_BYTES)
+            .order(ByteOrder.nativeOrder())
+        repeat(128) { frame ->
+            val sample = (0.9 * sin(2.0 * PI * 0.4 * frame + 0.1)).toFloat()
+            input.putFloat(sample)
+            input.putFloat(sample)
+        }
+        input.flip()
+        processor.queueInput(input)
+
+        val output = processor.output.order(ByteOrder.nativeOrder())
+        val outputSamples = output.asFloatBuffer()
+        val samples = DoubleArray(outputSamples.remaining()) { outputSamples.get().toDouble() }
+        val estimatedPeak = PeakLimiter.estimateInterpolatedPeak(samples, samples.size, 2)
+        val expectedDbfs = (20.0 * kotlin.math.log10(estimatedPeak.coerceAtLeast(1.0e-6)))
+            .coerceIn(-120.0, 12.0)
+        assertEquals(
+            expectedDbfs,
+            RhythmParametricEqAudioProcessor.telemetrySnapshot().interpolatedPeakEstimateDbfs,
+            1.0e-5
+        )
     }
 
     @Test
