@@ -131,6 +131,7 @@ class PeakLimiterTest {
         )
 
         assertTrue(samples.take(2).all { abs(it) <= ceiling + 1.0e-12 })
-        assertEquals(0.75, samples[2], 0.0)
+        assertTrue("trailing partial-frame sample was not limited", abs(samples[2]) < 0.75)
+        assertTrue(abs(samples[2]) <= ceiling + 1.0e-12)
     }
 }
