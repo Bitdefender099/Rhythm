@@ -46,12 +46,21 @@ class DlnaHttpRequestPolicyTest {
         )
         assertFalse(fixedLength.chunked)
         assertEquals(1234L, fixedLength.contentLength)
+        assertFalse(fixedLength.closeDelimited)
+
+        val closeDelimited = DlnaHttpRequestPolicy.responseFraming(
+            "GET", "HTTP/1.1", DlnaAdaptiveLearning.CLOSE_DELIMITED, 1234L
+        )
+        assertFalse(closeDelimited.chunked)
+        assertEquals(null, closeDelimited.contentLength)
+        assertTrue(closeDelimited.closeDelimited)
 
         val head = DlnaHttpRequestPolicy.responseFraming(
             "HEAD", "HTTP/1.1", DlnaAdaptiveLearning.CHUNKED, 1234L
         )
         assertFalse(head.chunked)
         assertEquals(1234L, head.contentLength)
+        assertFalse(head.closeDelimited)
     }
 
     @Test fun malformedOrUnsupportedRequestLineIsRejected() {

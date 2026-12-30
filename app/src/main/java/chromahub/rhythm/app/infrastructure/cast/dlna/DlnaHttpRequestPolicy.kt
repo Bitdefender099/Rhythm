@@ -9,11 +9,17 @@ internal fun liveResourcePath(isL16: Boolean): String =
 
 internal object DlnaHttpRequestPolicy {
     data class RequestLine(val method: String, val target: String, val path: String, val version: String)
-    data class ResponseFraming(val chunked: Boolean, val contentLength: Long?)
+    data class ResponseFraming(val chunked: Boolean, val contentLength: Long?, val closeDelimited: Boolean)
 
     fun responseFraming(method: String, version: String, transferMethod: String, contentLength: Long): ResponseFraming {
         val chunked = shouldUseChunked(method, version, transferMethod)
-        return ResponseFraming(chunked, if (chunked) null else contentLength)
+        val closeDelimited = method.equals("GET", ignoreCase = true) &&
+            !chunked && transferMethod == DlnaAdaptiveLearning.CLOSE_DELIMITED
+        return ResponseFraming(
+            chunked = chunked,
+            contentLength = if (chunked || closeDelimited) null else contentLength,
+            closeDelimited = closeDelimited
+        )
     }
 
     fun parse(line: String): RequestLine? {

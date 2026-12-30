@@ -570,10 +570,10 @@ object DlnaPcmStreamServer {
                 val response = buildString {
                     append("$responseVersion ${if (match != null) "206 Partial Content" else "200 OK"}\r\n")
                     append("Content-Type: $responseContentType\r\n")
-                    if (framing.contentLength != null) {
-                        append("Content-Length: ${framing.contentLength}\r\n")
-                    } else {
-                        append("Transfer-Encoding: chunked\r\n")
+                    when {
+                        framing.chunked -> append("Transfer-Encoding: chunked\r\n")
+                        framing.contentLength != null -> append("Content-Length: ${framing.contentLength}\r\n")
+                        // No Content-Length or Transfer-Encoding: HTTP/1.x connection close delimits the live body.
                     }
                     append("Accept-Ranges: bytes\r\n")
                     if (match != null) append("Content-Range: bytes $first-$last/$total\r\n")
