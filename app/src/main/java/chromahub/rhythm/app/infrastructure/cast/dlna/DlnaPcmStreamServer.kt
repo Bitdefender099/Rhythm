@@ -632,7 +632,7 @@ object DlnaPcmStreamServer {
                 // Mute only after the renderer opens a real GET, not during discovery or HEAD.
                 RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
                 DlnaDiagnosticLog.record(
-                    "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=${if (match != null) "206 Partial Content" else "200 OK"}; range=${range ?: "none"}; transfer=${if (requestChunked) "chunked" else "content-length"}; ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType; ringBuffer=${fifoBufferCapacityBytes}B; FIFO=ready"
+                    "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=${if (match != null) "206 Partial Content" else "200 OK"}; range=${range ?: "none"}; transfer=${when { requestChunked -> "chunked"; framing.closeDelimited -> "close-delimited"; else -> "content-length" }}; ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType; ringBuffer=${fifoBufferCapacityBytes}B; FIFO=ready"
                 )
                 output.write(response.toByteArray(Charsets.US_ASCII))
                 var left = length
