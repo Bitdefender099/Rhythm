@@ -6,6 +6,7 @@ package chromahub.rhythm.app.infrastructure.audio.peq
 
 import kotlin.math.ln
 import kotlin.math.sqrt
+import kotlin.math.sinh
 
 /** Exact 64-band 20 Hz..20 kHz logarithmic grid and legacy migration helpers. */
 object GraphicEq64 {
@@ -26,6 +27,24 @@ object GraphicEq64 {
     /** Constant-Q approximation from the exact geometric band edges. */
     val BAND_Q: Double = 1.0 / (sqrt(CENTER_RATIO) - 1.0 / sqrt(CENTER_RATIO))
 
+    /**
+     * Digital RBJ Q for the grid's exact octave bandwidth. The w/sin(w)
+     * correction preserves the intended bandwidth as the center approaches Nyquist.
+     */
+    fun digitalBandQ(centerHz: Double, sampleRate: Double): Double {
+        if (!centerHz.isFinite() || !sampleRate.isFinite() || sampleRate < 8_000.0 ||
+            centerHz <= 0.0 || centerHz >= sampleRate * 0.49
+        ) return BAND_Q
+        val w = 2.0 * Math.PI * centerHz / sampleRate
+        val sinW = kotlin.math.sin(w)
+        if (!sinW.isFinite() || kotlin.math.abs(sinW) < 1.0e-12) return BAND_Q
+        val argument = (ln(2.0) / 2.0) * BANDWIDTH_OCTAVES * (w / sinW)
+        val denominator = 2.0 * sinh(argument)
+        return if (denominator.isFinite() && denominator > 1.0e-12) {
+            (1.0 / denominator).coerceIn(0.05, 16.0)
+        } else BAND_Q
+    }
+
     /** A center is renderable only when it remains below the processor Nyquist guard. */
     fun isRenderableAt(sampleRate: Double, centerHz: Double): Boolean =
         sampleRate.isFinite() && sampleRate >= 8_000.0 && centerHz.isFinite() &&
@@ -40,7 +59,7 @@ object GraphicEq64 {
             x.copy(
                 // A disabled out-of-band filter still needs a valid positive Q for
                 // settings/UI/export consumers; never publish the negative sin(w)/w tail.
-                q = if (renderable) BAND_Q * 0.7 * kotlin.math.sin(safeW) / safeW else BAND_Q * 0.7,
+                q = if (renderable) digitalBandQ(x.frequencyHz, safeRate) else BAND_Q,
                 gainDb = if (renderable && x.enabled) x.gainDb else 0.0,
                 enabled = renderable && x.enabled
             )
