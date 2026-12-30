@@ -174,4 +174,23 @@ class PeakLimiterTest {
         assertEquals(ceiling, kotlin.math.abs(limitedTransient), 1.0e-5f)
     }
 
+    @Test
+    fun consecutiveOverCeilingFramesNeverRiseAboveTheCeilingDuringRelease() {
+        val ceiling = 10.0.pow(-0.1 / 20.0)
+        val samples = doubleArrayOf(1.5, 1.5, -1.5, -1.5, 0.2, 0.2)
+
+        PeakLimiter().process(
+            samples = samples,
+            sampleCount = samples.size,
+            channelCount = 2,
+            rate = 48_000,
+            ceilingDb = -0.1
+        )
+
+        assertTrue(
+            "consecutive transient exceeded ceiling: ${samples.take(4).maxOf { abs(it) }}",
+            samples.take(4).all { abs(it) <= ceiling + 1.0e-12 }
+        )
+    }
+
 }
