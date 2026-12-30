@@ -10,6 +10,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DlnaHttpRequestPolicyTest {
+    @Test fun liveResourcePathMatchesNegotiatedContainer() {
+        assertEquals("/rhythm/live.wav", liveResourcePath(false))
+        assertEquals("/rhythm/live.l16", liveResourcePath(true))
+    }
+
     @Test fun routesUsingPathWithoutQueryOrFragment() {
         val request = requireNotNull(DlnaHttpRequestPolicy.parse("GET /rhythm/live.wav?range=no HTTP/1.1"))
         assertEquals("/rhythm/live.wav", request.path)

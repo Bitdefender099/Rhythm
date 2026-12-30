@@ -4,6 +4,9 @@
  */
 package chromahub.rhythm.app.infrastructure.cast.dlna
 
+internal fun liveResourcePath(isL16: Boolean): String =
+    if (isL16) "/rhythm/live.l16" else "/rhythm/live.wav"
+
 internal object DlnaHttpRequestPolicy {
     data class RequestLine(val method: String, val target: String, val path: String, val version: String)
 
