@@ -175,6 +175,7 @@ class PeakLimiterTest {
         assertEquals(ceiling, kotlin.math.abs(limitedTransient), 1.0e-5f)
     }
 
+    // This validates telemetry ownership only; the sample-peak limiter is not a true-peak limiter.
     @androidx.media3.common.util.UnstableApi
     @Test
     fun finalLimiterPublishesInterpolatedPeakFromPostLimiterOutput() {
