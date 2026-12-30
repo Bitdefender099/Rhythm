@@ -36,9 +36,7 @@ object GraphicEq64 {
         if (s.filters.size != BAND_COUNT) return s
         val safeRate = rate.takeIf { it.isFinite() && it >= 8_000.0 } ?: 48_000.0
         val f = s.filters.map { x ->
-            val w = 2.0 * Math.PI * x.frequencyHz / safeRate
             val renderable = isRenderableAt(safeRate, x.frequencyHz)
-            val safeW = w.takeIf { it.isFinite() && kotlin.math.abs(it) > 1.0e-12 } ?: 1.0
             x.copy(
                 // A disabled out-of-band filter still needs a valid positive Q for
                 // settings/UI/export consumers; never publish the negative sin(w)/w tail.

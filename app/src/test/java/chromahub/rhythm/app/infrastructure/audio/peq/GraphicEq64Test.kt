@@ -3,6 +3,7 @@ package chromahub.rhythm.app.infrastructure.audio.peq
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.sin
+import kotlin.math.sinh
 
 class GraphicEq64Test {
     @Test fun bandUpdateChangesOnlyTheSelectedBandAndPreservesDragPrecision() {
@@ -32,6 +33,28 @@ class GraphicEq64Test {
         val expectedQ = 1.0 / (kotlin.math.sqrt(ratio) - 1.0 / kotlin.math.sqrt(ratio))
         assertEquals(expectedQ, GraphicEq64.BAND_Q, 1e-12)
         assertEquals(kotlin.math.ln(ratio) / kotlin.math.ln(2.0), GraphicEq64.BANDWIDTH_OCTAVES, 1e-12)
+    }
+
+    @Test fun digitalBandQUsesTheExactRbJBandwidthTransform() {
+        for (rate in doubleArrayOf(44_100.0, 48_000.0, 96_000.0, 192_000.0)) {
+            for (index in intArrayOf(0, 31, 63)) {
+                val center = GraphicEq64.CENTER_FREQUENCIES_HZ[index]
+                if (!GraphicEq64.isRenderableAt(rate, center)) continue
+                val w = 2.0 * Math.PI * center / rate
+                val expected = 1.0 / (2.0 * sinh(
+                    kotlin.math.ln(2.0) / 2.0 *
+                        GraphicEq64.BANDWIDTH_OCTAVES * (w / sin(w))
+                ))
+                val actual = GraphicEq64.digitalBandQ(center, rate)
+                assertEquals("digital Q at $rate Hz / $center Hz", expected, actual, 1.0e-12)
+                assertTrue("digital Q must remain finite and positive", actual.isFinite() && actual > 0.0)
+            }
+        }
+        assertEquals(
+            GraphicEq64.BAND_Q,
+            GraphicEq64.digitalBandQ(20.0, 192_000.0),
+            1.0e-4
+        )
     }
 
     @Test fun exact64LogCentersInclude20HzAnd20kHz() {
