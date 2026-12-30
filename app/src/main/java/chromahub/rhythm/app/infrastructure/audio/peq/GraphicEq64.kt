@@ -40,7 +40,9 @@ object GraphicEq64 {
             val renderable = isRenderableAt(safeRate, x.frequencyHz)
             val safeW = w.takeIf { it.isFinite() && kotlin.math.abs(it) > 1.0e-12 } ?: 1.0
             x.copy(
-                q = BAND_Q * 0.7 * kotlin.math.sin(safeW) / safeW,
+                // A disabled out-of-band filter still needs a valid positive Q for
+                // settings/UI/export consumers; never publish the negative sin(w)/w tail.
+                q = if (renderable) BAND_Q * 0.7 * kotlin.math.sin(safeW) / safeW else BAND_Q * 0.7,
                 gainDb = if (renderable && x.enabled) x.gainDb else 0.0,
                 enabled = renderable && x.enabled
             )

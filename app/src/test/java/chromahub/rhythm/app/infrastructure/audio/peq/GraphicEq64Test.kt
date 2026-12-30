@@ -208,6 +208,8 @@ class GraphicEq64Test {
         }
         assertTrue(calibrated.filters.any { !it.enabled })
         assertTrue(calibrated.filters.filter { it.enabled }.all { it.gainDb.isFinite() })
+        assertTrue("all published Q values must remain finite and positive",
+            calibrated.filters.all { it.q.isFinite() && it.q > 0.0 })
     }
 
     @Test fun legacyTenBandValuesMigrateLogarithmically() {
