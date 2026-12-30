@@ -34,6 +34,26 @@ class DlnaHttpRequestPolicyTest {
         assertFalse(DlnaHttpRequestPolicy.shouldUseChunked("GET", "HTTP/1.1", DlnaAdaptiveLearning.CLOSE_DELIMITED))
     }
 
+    @Test fun responseFramingMatchesNegotiatedTransferMethod() {
+        val chunked = DlnaHttpRequestPolicy.responseFraming(
+            "GET", "HTTP/1.1", DlnaAdaptiveLearning.CHUNKED, 1234L
+        )
+        assertTrue(chunked.chunked)
+        assertEquals(null, chunked.contentLength)
+
+        val fixedLength = DlnaHttpRequestPolicy.responseFraming(
+            "GET", "HTTP/1.0", DlnaAdaptiveLearning.CHUNKED, 1234L
+        )
+        assertFalse(fixedLength.chunked)
+        assertEquals(1234L, fixedLength.contentLength)
+
+        val head = DlnaHttpRequestPolicy.responseFraming(
+            "HEAD", "HTTP/1.1", DlnaAdaptiveLearning.CHUNKED, 1234L
+        )
+        assertFalse(head.chunked)
+        assertEquals(1234L, head.contentLength)
+    }
+
     @Test fun malformedOrUnsupportedRequestLineIsRejected() {
         assertEquals(null, DlnaHttpRequestPolicy.parse("GET /rhythm/live.wav"))
         assertEquals(null, DlnaHttpRequestPolicy.parse("GET /rhythm/live.wav HTTP/2.0"))

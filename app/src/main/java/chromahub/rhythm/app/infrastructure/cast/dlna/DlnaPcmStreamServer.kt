@@ -564,10 +564,19 @@ object DlnaPcmStreamServer {
                 }
                 val length = last - first + 1
                 val features = responseContentFeatures?.replace(Regex("DLNA\\.ORG_OP=\\d{2}"), "DLNA.ORG_OP=01")
+                val framing = DlnaHttpRequestPolicy.responseFraming(
+                    method, responseVersion, transferMethod, length
+                )
+                val requestChunked = framing.chunked
                 val response = buildString {
                     append("$responseVersion ${if (match != null) "206 Partial Content" else "200 OK"}\r\n")
                     append("Content-Type: $responseContentType\r\n")
-                    append("Content-Length: $length\r\nAccept-Ranges: bytes\r\n")
+                    if (framing.contentLength != null) {
+                        append("Content-Length: ${framing.contentLength}\r\n")
+                    } else {
+                        append("Transfer-Encoding: chunked\r\n")
+                    }
+                    append("Accept-Ranges: bytes\r\n")
                     if (match != null) append("Content-Range: bytes $first-$last/$total\r\n")
                     append("transferMode.dlna.org: Streaming\r\n")
                     if (requestHeaders["getcontentfeatures.dlna.org"] == "1") {
@@ -586,15 +595,16 @@ object DlnaPcmStreamServer {
                     var position = first
                     if (position < headerSize) {
                         val n = minOf(headerSize - position, length).toInt()
-                        output.write(wavHeader(rate), position.toInt(), n)
+                        writeHttpBody(output, wavHeader(rate), position.toInt(), n, chunked = requestChunked)
                         position += n
                     }
                     val zeros = ByteArray(16 * 1024)
                     while (position <= last) {
                         val n = minOf(zeros.size.toLong(), last - position + 1).toInt()
-                        output.write(zeros, 0, n)
+                        writeHttpBody(output, zeros, 0, n, chunked = requestChunked)
                         position += n
                     }
+                    if (requestChunked) output.write("0\r\n\r\n".toByteArray(Charsets.US_ASCII))
                     output.flush()
                     return
                 }
@@ -623,17 +633,17 @@ object DlnaPcmStreamServer {
                 // Mute only after the renderer opens a real GET, not during discovery or HEAD.
                 RhythmAudioSinkCoordinator.setDlnaOutputEnabled(true)
                 DlnaDiagnosticLog.record(
-                    "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=200 OK; range=${range ?: "none"} (ignored for live stream); ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType; ringBuffer=${fifoBufferCapacityBytes}B; FIFO=ready"
+                    "PCM HTTP GET stream opened; client=${connection.inetAddress.hostAddress}; status=${if (match != null) "206 Partial Content" else "200 OK"}; range=${range ?: "none"}; transfer=${if (requestChunked) "chunked" else "content-length"}; ua=${requestHeaders["user-agent"] ?: "unknown"}; Content-Type=$responseContentType; ringBuffer=${fifoBufferCapacityBytes}B; FIFO=ready"
                 )
                 output.write(response.toByteArray(Charsets.US_ASCII))
                 var left = length
                 if (first < headerSize) {
                     val n = minOf(headerSize - first, left).toInt()
-                    output.write(wavHeader(rate), first.toInt(), n)
+                    writeHttpBody(output, wavHeader(rate), first.toInt(), n, chunked = requestChunked)
                     left -= n
                 } else {
                     val pad = minOf((4 - (first - headerSize) % 4) % 4, left).toInt()
-                    output.write(ByteArray(pad))
+                    if (pad > 0) writeHttpBody(output, ByteArray(pad), chunked = requestChunked)
                     left -= pad
                 }
                 output.flush()
@@ -641,7 +651,7 @@ object DlnaPcmStreamServer {
                 val silence = ByteArray(16 * 1024)
                 while (cushion > 0) {
                     val n = minOf(cushion, silence.size.toLong()).toInt()
-                    writeHttpBody(output, silence, 0, n, chunked = false)
+                    writeHttpBody(output, silence, 0, n, chunked = requestChunked)
                     cushion -= n
                     left -= n
                 }
@@ -664,7 +674,7 @@ object DlnaPcmStreamServer {
                     }
                     val writeStartedAt = SystemClock.elapsedRealtime()
                     val send = minOf(count.toLong(), left).toInt()
-                    writeHttpBody(output, copyBuffer, 0, send, chunked = false)
+                    writeHttpBody(output, copyBuffer, 0, send, chunked = requestChunked)
                     left -= send
                     output.flush()
                     val writeDurationMs = SystemClock.elapsedRealtime() - writeStartedAt

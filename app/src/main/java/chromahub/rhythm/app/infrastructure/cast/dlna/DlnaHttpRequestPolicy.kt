@@ -9,6 +9,12 @@ internal fun liveResourcePath(isL16: Boolean): String =
 
 internal object DlnaHttpRequestPolicy {
     data class RequestLine(val method: String, val target: String, val path: String, val version: String)
+    data class ResponseFraming(val chunked: Boolean, val contentLength: Long?)
+
+    fun responseFraming(method: String, version: String, transferMethod: String, contentLength: Long): ResponseFraming {
+        val chunked = shouldUseChunked(method, version, transferMethod)
+        return ResponseFraming(chunked, if (chunked) null else contentLength)
+    }
 
     fun parse(line: String): RequestLine? {
         val fields = line.trim().split(Regex("\\s+"))
