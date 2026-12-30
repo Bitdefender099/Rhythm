@@ -102,7 +102,6 @@ class PeakLimiterTest {
         assertTrue(reductionDb > 0.0)
     }
 
-
     @Test
     fun partialTrailingFrameIsLimitedInsteadOfBypassed() {
         val ceiling = 10.0.pow(-0.1 / 20.0)
