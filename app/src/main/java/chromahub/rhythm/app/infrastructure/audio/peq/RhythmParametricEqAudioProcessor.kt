@@ -176,16 +176,22 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         parentProcessor?.outputLimiterCeilingDb() ?: outputCeilingDb
 
     /** Publish measurements from the limiter that runs after the complete effects chain. */
-    fun publishFinalLimiterTelemetry(gainReductionDb: Double, outputPeakDbfs: Double) {
+    fun publishFinalLimiterTelemetry(
+        gainReductionDb: Double,
+        outputPeakDbfs: Double,
+        inputPeakDbfs: Double
+    ) {
         val parent = parentProcessor
         if (parent != null) {
-            parent.publishFinalLimiterTelemetry(gainReductionDb, outputPeakDbfs)
+            parent.publishFinalLimiterTelemetry(gainReductionDb, outputPeakDbfs, inputPeakDbfs)
         } else {
             latestTelemetry = latestTelemetry.copy(
                 limiterEnabled = outputLimiterEnabled,
                 limiterGainReductionDb = gainReductionDb.coerceIn(0.0, 120.0),
+                inputPeakDbfs = inputPeakDbfs.coerceIn(-120.0, 12.0),
                 outputPeakDbfs = outputPeakDbfs.coerceIn(-120.0, 12.0),
-                processorBypassed = latestTelemetry.eqBypassed && !outputLimiterEnabled
+                processorBypassed = latestTelemetry.eqBypassed && !outputLimiterEnabled,
+                isProcessing = true
             )
         }
     }
@@ -278,8 +284,9 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         val abBypassed = currentDspAbComparatorState().bypassed
         val eqBypassed = abBypassed || dspEngine.isBypassed()
         val bypassed = eqBypassed
+        val pipelineBypassed = eqBypassed && !isOutputLimiterEnabled()
         val previous = telemetrySnapshot()
-        if (previous.processorBypassed != bypassed ||
+        if (previous.processorBypassed != pipelineBypassed ||
             previous.eqBypassed != eqBypassed ||
             previous.inputSampleRateHz != sampleRate ||
             previous.inputBitDepth != bitDepthLabel(encoding) ||
@@ -293,7 +300,7 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
                 eqBypassed = eqBypassed,
                 limiterEnabled = isOutputLimiterEnabled(),
                 processorBypassed = eqBypassed && !isOutputLimiterEnabled(),
-                isProcessing = if (bypassed) false else previous.isProcessing
+                isProcessing = if (pipelineBypassed) false else previous.isProcessing
             )
         }
         return bypassed

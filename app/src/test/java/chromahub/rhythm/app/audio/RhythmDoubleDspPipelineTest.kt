@@ -10,6 +10,7 @@ import androidx.media3.common.audio.AudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparatorState
 import chromahub.rhythm.app.infrastructure.audio.dsp.ParameterGlide
 import chromahub.rhythm.app.infrastructure.audio.dsp.RhythmDoubleDspPipeline
+import chromahub.rhythm.app.infrastructure.audio.dsp.RhythmFinalLimiterAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.dsp.TpdfDitherState
 import chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter
 import chromahub.rhythm.app.infrastructure.audio.peq.PeqFilterType
@@ -106,9 +107,13 @@ class RhythmDoubleDspPipelineTest {
             setOutputLimiterEnabled(true)
             configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
         }
+        val finalLimiter = RhythmFinalLimiterAudioProcessor(peq).apply {
+            configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+        }
         repeat(8) {
             peq.queueInput(floatInput(1.5f, -1.5f, 0.5f, -0.5f))
-            peq.getOutput()
+            finalLimiter.queueInput(peq.getOutput())
+            finalLimiter.getOutput()
         }
         val peqBeforeBypass = RhythmParametricEqAudioProcessor.telemetrySnapshot()
         assertTrue(peqBeforeBypass.limiterGainReductionDb > 0.0)
@@ -134,7 +139,8 @@ class RhythmDoubleDspPipelineTest {
         peq.setDspAbComparatorState(bypassState)
         viper.setDspAbComparatorState(bypassState)
         peq.queueInput(floatInput(0.25f, -0.25f))
-        peq.getOutput()
+        finalLimiter.queueInput(peq.getOutput())
+        finalLimiter.getOutput()
         viper.queueInput(floatInput(0.25f, -0.25f))
         viper.getOutput()
 
@@ -151,6 +157,7 @@ class RhythmDoubleDspPipelineTest {
         assertEquals(viperBeforeBypass.peakOutputL, viperAfterBypass.peakOutputL, 0.0f)
         assertEquals(viperBeforeBypass.peakOutputR, viperAfterBypass.peakOutputR, 0.0f)
         peq.reset()
+        finalLimiter.reset()
         viper.reset()
     }
 
@@ -277,10 +284,15 @@ class RhythmDoubleDspPipelineTest {
             val input = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
                 .putFloat(1.4f).putFloat(-1.4f).putFloat(0.25f).putFloat(-0.25f)
             input.flip()
+            val finalLimiter = RhythmFinalLimiterAudioProcessor(proc).apply {
+                configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+            }
             proc.queueInput(input)
-            val output = proc.getOutput().order(ByteOrder.nativeOrder())
+            finalLimiter.queueInput(proc.getOutput())
+            val output = finalLimiter.getOutput().order(ByteOrder.nativeOrder())
             val peak = abs(output.getFloat())
             proc.reset()
+            finalLimiter.reset()
             return peak
         }
 
@@ -296,8 +308,10 @@ class RhythmDoubleDspPipelineTest {
             configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
         }
 
-        // Feed enough PCM frames to cover the limiter's 2 ms lookahead latency
-        // before asserting that output-peak telemetry reflects non-silent samples.
+        val finalLimiter = RhythmFinalLimiterAudioProcessor(processor).apply {
+            configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+        }
+
         repeat(8) {
             val input = ByteBuffer.allocateDirect(4_096).order(ByteOrder.nativeOrder())
             repeat(256) {
@@ -305,7 +319,8 @@ class RhythmDoubleDspPipelineTest {
             }
             input.flip()
             processor.queueInput(input)
-            processor.getOutput()
+            finalLimiter.queueInput(processor.getOutput())
+            finalLimiter.getOutput()
         }
 
         val measured = RhythmParametricEqAudioProcessor.telemetrySnapshot()
@@ -317,6 +332,7 @@ class RhythmDoubleDspPipelineTest {
         assertTrue("Limiter gain reduction must be measured, not fabricated", measured.limiterGainReductionDb > 0.0)
 
         processor.flush()
+        finalLimiter.flush()
         val afterFlush = RhythmParametricEqAudioProcessor.telemetrySnapshot()
         assertTrue(afterFlush.inputPeakDbfs <= -119.0)
         assertTrue(afterFlush.outputPeakDbfs <= -119.0)
@@ -324,12 +340,14 @@ class RhythmDoubleDspPipelineTest {
         assertTrue(!afterFlush.isProcessing)
 
         processor.configure(AudioProcessor.AudioFormat(96_000, 2, C.ENCODING_PCM_24BIT))
+        finalLimiter.configure(AudioProcessor.AudioFormat(96_000, 2, C.ENCODING_PCM_24BIT))
         val afterFormatChange = RhythmParametricEqAudioProcessor.telemetrySnapshot()
         assertEquals(96_000, afterFormatChange.inputSampleRateHz)
         assertEquals(96_000, afterFormatChange.outputSampleRateHz)
         assertEquals("24-bit PCM", afterFormatChange.inputBitDepth)
         assertTrue(afterFormatChange.outputPeakDbfs <= -119.0)
         processor.reset()
+        finalLimiter.reset()
     }
 
     @Test

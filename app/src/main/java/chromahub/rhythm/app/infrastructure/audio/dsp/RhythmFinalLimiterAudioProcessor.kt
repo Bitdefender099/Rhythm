@@ -40,6 +40,11 @@ class RhythmFinalLimiterAudioProcessor(
     }
 
     override fun processDoubleSamples(samples: DoubleArray, sampleCount: Int) {
+        var inputPeak = 0.0
+        for (index in 0 until count) {
+            val value = samples[index]
+            if (value.isFinite()) inputPeak = maxOf(inputPeak, abs(value))
+        }
         val reductionDb = limiter.process(
             samples = samples,
             sampleCount = sampleCount,
@@ -55,7 +60,8 @@ class RhythmFinalLimiterAudioProcessor(
         }
         settingsOwner?.publishFinalLimiterTelemetry(
             gainReductionDb = reductionDb,
-            outputPeakDbfs = (20.0 * log10(peak.coerceAtLeast(1.0e-6))).coerceIn(-120.0, 12.0)
+            outputPeakDbfs = (20.0 * log10(peak.coerceAtLeast(1.0e-6))).coerceIn(-120.0, 12.0),
+            inputPeakDbfs = (20.0 * log10(inputPeak.coerceAtLeast(1.0e-6))).coerceIn(-120.0, 12.0)
         )
     }
 
