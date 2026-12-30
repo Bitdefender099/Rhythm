@@ -102,4 +102,35 @@ class PeakLimiterTest {
         assertTrue(reductionDb > 0.0)
     }
 
+
+    @Test
+    fun partialTrailingFrameIsLimitedInsteadOfBypassed() {
+        val ceiling = 10.0.pow(-0.1 / 20.0)
+        val samples = doubleArrayOf(0.25, -0.25, 1.8, 99.0)
+        PeakLimiter().process(
+            samples = samples,
+            sampleCount = 3,
+            channelCount = 2,
+            rate = 48_000
+        )
+
+        assertTrue(abs(samples[2]) <= ceiling + 1.0e-12)
+        assertEquals(99.0, samples[3], 0.0)
+    }
+
+    @Test
+    fun nonFiniteCeilingFallsBackToSafeDefaultAndSampleCountIsClamped() {
+        val ceiling = 10.0.pow(-0.1 / 20.0)
+        val samples = doubleArrayOf(1.5, -1.5, 0.75)
+        PeakLimiter().process(
+            samples = samples,
+            sampleCount = Int.MAX_VALUE,
+            channelCount = 2,
+            rate = 48_000,
+            ceilingDb = Double.NaN
+        )
+
+        assertTrue(samples.take(2).all { abs(it) <= ceiling + 1.0e-12 })
+        assertEquals(0.75, samples[2], 0.0)
+    }
 }
