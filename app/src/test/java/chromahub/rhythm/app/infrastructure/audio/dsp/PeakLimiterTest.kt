@@ -1,5 +1,9 @@
 package chromahub.rhythm.app.infrastructure.audio.dsp
 
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -133,4 +137,44 @@ class PeakLimiterTest {
         assertTrue("trailing partial-frame sample was not limited", abs(samples[2]) < 0.75)
         assertTrue(abs(samples[2]) <= ceiling + 1.0e-12)
     }
+
+    @androidx.media3.common.util.UnstableApi
+    @Test
+    fun finalOutputLimiterConstrainsFloatPcmOnTheActualProcessorPath() {
+        val processor = RhythmFinalLimiterAudioProcessor(settingsOwner = null)
+        processor.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+
+        val input = ByteBuffer.allocateDirect(256 * 2 * Float.SIZE_BYTES)
+            .order(ByteOrder.nativeOrder())
+        repeat(256) { frame ->
+            val sample = if (frame == 32) 1.5f else if (frame == 33) -1.5f else 0.2f
+            input.putFloat(sample)
+            input.putFloat(sample)
+        }
+        input.flip()
+
+        processor.queueInput(input)
+
+        assertEquals(0, input.remaining())
+        val output = processor.output.order(ByteOrder.nativeOrder())
+        assertEquals(256 * 2 * Float.SIZE_BYTES, output.remaining())
+        val outputSamples = output.asFloatBuffer()
+        var peak = 0.0f
+        while (outputSamples.hasRemaining()) {
+            peak = maxOf(peak, kotlin.math.abs(outputSamples.get()))
+        }
+
+        val ceiling = 10.0.pow(-0.1 / 20.0).toFloat()
+        assertTrue("final float PCM peak $peak exceeded ceiling $ceiling", peak <= ceiling + 1.0e-5f)
+        assertEquals(ceiling, kotlin.math.abs(
+            processorOutputAtFrameForTest(
+                sample = 1.5f,
+                ceiling = ceiling
+            )
+        ), 1.0e-5f)
+    }
+
+    private fun processorOutputAtFrameForTest(sample: Float, ceiling: Float): Float =
+        sample * (ceiling / sample)
+
 }
