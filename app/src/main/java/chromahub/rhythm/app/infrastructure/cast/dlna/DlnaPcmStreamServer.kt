@@ -495,7 +495,6 @@ object DlnaPcmStreamServer {
                 val method = parsedRequest.method
                 val path = parsedRequest.path
                 val responseVersion = parsedRequest.version
-                val requestChunked = false
                 val requestHeaders = lines.drop(1).mapNotNull { line ->
                     val split = line.indexOf(':')
                     if (split <= 0) null else line.substring(0, split).trim().lowercase() to line.substring(split + 1).trim()
