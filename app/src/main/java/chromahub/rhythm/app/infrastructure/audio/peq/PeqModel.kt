@@ -133,17 +133,22 @@ data class PeqSettings(
                     if (array.isEmpty) return null
                     if (array.first().isJsonPrimitive && array.first().asJsonPrimitive.isNumber) {
                         val legacy = array.mapNotNull { runCatching { it.asDouble }.getOrNull() }
-                        val gains = if (legacy.size == GraphicEq64.BAND_COUNT) {
-                            legacy.map { it.toFloat() }
+                        if (legacy.size == GraphicEq64.BAND_COUNT) {
+                            PeqFitter.from10BandDirect(
+                                legacy.map { it.toFloat() },
+                                GraphicEq64.CENTER_FREQUENCIES_HZ.map { it.toInt() }
+                            )
                         } else {
-                            GraphicEq64.legacyTenBandTo64(legacy.map { it.toFloat() })
+                            PeqFitter.from10BandResponseFit(
+                                legacy.map { it.toFloat() },
+                                sourceName = "Migrated legacy 10-band EQ"
+                            )
                         }
-                        PeqFitter.from10BandDirect(gains, GraphicEq64.CENTER_FREQUENCIES_HZ.map { it.toInt() })
                     } else {
                         val listType = object : TypeToken<List<PeqFilter>>() {}.type
                         val parsed: List<PeqFilter> = GsonUtils.gson.fromJson(trimmed, listType) ?: return null
                         if (parsed.isEmpty()) null else if (parsed.size == 10 && parsed.all { it.type == PeqFilterType.PEAKING }) {
-                            PeqFitter.from10BandDirect(
+                            PeqFitter.from10BandResponseFit(
                                 parsed.map { it.gainDb.toFloat() },
                                 parsed.map { it.frequencyHz.toInt() },
                                 "Migrated legacy 10-band PEQ"
@@ -153,7 +158,7 @@ data class PeqSettings(
                 } else {
                     val parsed = GsonUtils.gson.fromJson(trimmed, PeqSettings::class.java)
                     if (parsed == null) null else if (parsed.filters.size == 10 && parsed.filters.all { it.type == PeqFilterType.PEAKING }) {
-                        PeqFitter.from10BandDirect(
+                        PeqFitter.from10BandResponseFit(
                             parsed.filters.map { it.gainDb.toFloat() },
                             parsed.filters.map { it.frequencyHz.toInt() },
                             parsed.sourceName ?: "Migrated legacy 10-band PEQ"
