@@ -225,4 +225,34 @@ class PeakLimiterTest {
         )
     }
 
+
+    @Test
+    fun interpolatedPeakEstimatorClampsCountAndIgnoresNonFiniteSamples() {
+        val samples = doubleArrayOf(Double.NaN, Double.POSITIVE_INFINITY, 0.25, -0.25)
+        val peak = PeakLimiter.estimateInterpolatedPeak(samples, Int.MAX_VALUE, 2)
+
+        assertTrue("interpolated peak must be finite", peak.isFinite())
+        assertEquals(0.25, peak, 1.0e-12)
+        assertEquals(0.0, PeakLimiter.estimateInterpolatedPeak(samples, 0, 2), 0.0)
+    }
+
+    @Test
+    fun interpolatedPeakEstimatorKeepsStereoChannelsIndependent() {
+        // Each channel is constant over time but has a different value. Interpolation must
+        // advance by the channel stride and must never use the adjacent channel as a neighbor.
+        val samples = doubleArrayOf(0.0, 0.75, 0.0, 0.75, 0.0, 0.75)
+        val peak = PeakLimiter.estimateInterpolatedPeak(samples, samples.size, 2)
+
+        assertEquals(0.75, peak, 1.0e-12)
+    }
+
+    @Test
+    fun interpolatedPeakEstimatorTreatsZeroChannelCountAsMono() {
+        val samples = doubleArrayOf(0.1, -0.2, 0.3, -0.4)
+        val peak = PeakLimiter.estimateInterpolatedPeak(samples, samples.size, 0)
+
+        assertTrue(peak.isFinite())
+        assertTrue(peak >= 0.4)
+    }
+
 }
