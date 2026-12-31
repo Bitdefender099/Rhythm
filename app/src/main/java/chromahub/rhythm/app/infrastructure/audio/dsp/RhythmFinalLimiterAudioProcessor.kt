@@ -58,6 +58,7 @@ class RhythmFinalLimiterAudioProcessor(
             val value = samples[index]
             if (value.isFinite()) peak = maxOf(peak, abs(value))
         }
+        // Metering uses 4x windowed-sinc reconstruction; limiting remains sample-peak and zero-latency.
         val interpolatedPeak = PeakLimiter.estimateInterpolatedPeak(samples, count, channelCount)
         settingsOwner?.publishFinalLimiterTelemetry(
             gainReductionDb = reductionDb,
