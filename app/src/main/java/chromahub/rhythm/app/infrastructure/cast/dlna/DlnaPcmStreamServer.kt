@@ -22,7 +22,6 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.math.floor
 
 /**
  * Live, bounded PCM bridge from Media3's post-processor AudioSink to a DLNA HTTP resource.
@@ -67,10 +66,7 @@ object DlnaPcmStreamServer {
     @Volatile private var lastLoggedDroppedChunks = 0L
     @Volatile private var lastSlowWriteWarningAtMs = 0L
     @Volatile private var lastUnsupportedEncoding = C.ENCODING_INVALID
-    @Volatile private var resamplePosition = 0.0
-    @Volatile private var previousLeftSample = 0f
-    @Volatile private var previousRightSample = 0f
-    @Volatile private var hasPreviousFrame = false
+    private val pcmResampler = DlnaPcmResampler()
 
     /** Publish only a fully materialized post-DSP PCM track; null keeps the live fallback. */
     @Synchronized
@@ -303,8 +299,7 @@ object DlnaPcmStreamServer {
                 val formatKey = "${chunk.format.sampleRate}/${chunk.format.channelCount}/${chunk.format.pcmEncoding}/${streamRate}"
                 val generation = resamplerGeneration.get()
                 if (generation != appliedResamplerGeneration || formatKey != resamplerFormatKey) {
-                    resamplePosition = 0.0
-                    hasPreviousFrame = false
+                    pcmResampler.reset()
                     resamplerFormatKey = formatKey
                     appliedResamplerGeneration = generation
                     DlnaDiagnosticLog.record(
@@ -324,114 +319,35 @@ object DlnaPcmStreamServer {
 
     /** Runs on the dedicated PCM worker, never on Media3's audio render thread. */
     private fun convertAndQueue(buffer: ByteBuffer, format: Format) {
-        val channels = format.channelCount
-        val encoding = format.pcmEncoding
-        if (channels <= 0 || format.sampleRate <= 0 || encoding == C.ENCODING_INVALID) {
-            DlnaDiagnosticLog.record("Unsupported sink PCM format; capture skipped: $lastFormat")
+        val bytes = pcmResampler.convert(buffer, format, streamRate)
+        if (bytes == null) {
+            if (format.channelCount <= 0 || format.sampleRate <= 0) {
+                DlnaDiagnosticLog.record("Unsupported sink PCM format; capture skipped: $lastFormat")
+            } else if (lastUnsupportedEncoding != format.pcmEncoding) {
+                lastUnsupportedEncoding = format.pcmEncoding
+                DlnaDiagnosticLog.record("Unsupported PCM encoding=${format.pcmEncoding}; stream not updated")
+            }
             return
         }
-        val src = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
-        val bytesPerSample = when (encoding) {
-            C.ENCODING_PCM_8BIT -> 1
-            C.ENCODING_PCM_16BIT -> 2
-            C.ENCODING_PCM_24BIT -> 3
-            C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4
-            else -> {
-                if (lastUnsupportedEncoding != encoding) {
-                    lastUnsupportedEncoding = encoding
-                    DlnaDiagnosticLog.record("Unsupported PCM encoding=$encoding; stream not updated")
-                }
-                return
+        if (bytes.isEmpty()) return
+        if (outputIsL16) {
+            // DLNA audio/L16 is signed 16-bit big-endian PCM; the internal queue is little-endian.
+            for (index in bytes.indices step 2) {
+                val low = bytes[index]
+                bytes[index] = bytes[index + 1]
+                bytes[index + 1] = low
             }
         }
-        val frameBytes = channels * bytesPerSample
-        val frameCount = src.remaining() / frameBytes
-        if (frameCount <= 0) return
-        val ratio = format.sampleRate.toDouble() / streamRate.toDouble()
-        val out = ByteBuffer.allocate(((frameCount / ratio + 2) * 4).toInt()).order(ByteOrder.LITTLE_ENDIAN)
-        var position = resamplePosition
-        // Keep one source frame of look-ahead across buffer boundaries. Clamping the last
-        // interpolation point to the final frame of each chunk creates a discontinuity at
-        // every Media3 buffer boundary whenever the resampling phase is fractional.
-        while (position < frameCount - 1 || (position < 0.0 && hasPreviousFrame)) {
-            val leftA: Float
-            val rightA: Float
-            val leftB: Float
-            val rightB: Float
-            val fraction: Float
-            if (position < 0.0 && hasPreviousFrame) {
-                leftA = previousLeftSample
-                rightA = previousRightSample
-                leftB = sample(src, 0, 0, channels, bytesPerSample, encoding)
-                rightB = sample(src, 0, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
-                fraction = (position + 1.0).toFloat().coerceIn(0f, 1f)
-            } else {
-                val base = floor(position).toInt().coerceIn(0, frameCount - 2)
-                val next = base + 1
-                fraction = (position - base).toFloat()
-                leftA = sample(src, base, 0, channels, bytesPerSample, encoding)
-                rightA = sample(src, base, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
-                leftB = sample(src, next, 0, channels, bytesPerSample, encoding)
-                rightB = sample(src, next, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
-            }
-            out.putShort(toPcm16(leftA + (leftB - leftA) * fraction))
-            out.putShort(toPcm16(rightA + (rightB - rightA) * fraction))
-            position += ratio
+        if (firstPcmChunkLogged.compareAndSet(false, true)) {
+            DlnaDiagnosticLog.record("First post-DSP PCM block captured: ${bytes.size} bytes; source=${format.sampleRate}Hz/${format.channelCount}ch/encoding=${format.pcmEncoding}; output=${streamRate}Hz/2ch/16bit")
         }
-        resamplePosition = position - frameCount
-        previousLeftSample = sample(src, frameCount - 1, 0, channels, bytesPerSample, encoding)
-        previousRightSample = sample(src, frameCount - 1, if (channels > 1) 1 else 0, channels, bytesPerSample, encoding)
-        hasPreviousFrame = true
-        out.flip()
-        if (out.hasRemaining()) {
-            val bytes = ByteArray(out.remaining())
-            out.get(bytes)
-            if (outputIsL16) {
-                // DLNA audio/L16 is signed 16-bit big-endian PCM; the internal queue is little-endian.
-                for (index in bytes.indices step 2) {
-                    val low = bytes[index]
-                    bytes[index] = bytes[index + 1]
-                    bytes[index + 1] = low
-                }
-            }
-            if (firstPcmChunkLogged.compareAndSet(false, true)) {
-                DlnaDiagnosticLog.record("First post-DSP PCM block captured: ${bytes.size} bytes; source=${format.sampleRate}Hz/${channels}ch/encoding=$encoding; output=${streamRate}Hz/2ch/16bit")
-            }
-            if (activeFifoBridges.isNotEmpty()) {
-                activeFifoBridges.values().forEach { fifo ->
-                    runCatching { fifo.writePcm(bytes) }
-                        .onFailure { DlnaDiagnosticLog.record("PCM ring-buffer/FIFO write failed", it) }
-                }
+        if (activeFifoBridges.isNotEmpty()) {
+            activeFifoBridges.values().forEach { fifo ->
+                runCatching { fifo.writePcm(bytes) }
+                    .onFailure { DlnaDiagnosticLog.record("PCM ring-buffer/FIFO write failed", it) }
             }
         }
     }
-
-    private fun sample(
-        buffer: ByteBuffer,
-        frame: Int,
-        channel: Int,
-        channels: Int,
-        bytesPerSample: Int,
-        encoding: Int
-    ): Float {
-        val offset = buffer.position() + frame * channels * bytesPerSample + channel * bytesPerSample
-        return when (encoding) {
-            C.ENCODING_PCM_8BIT -> ((buffer.get(offset).toInt() and 0xff) - 128) / 128f
-            C.ENCODING_PCM_16BIT -> buffer.getShort(offset) / 32768f
-            C.ENCODING_PCM_24BIT -> {
-                val b0 = buffer.get(offset).toInt() and 0xff
-                val b1 = buffer.get(offset + 1).toInt() and 0xff
-                val b2 = buffer.get(offset + 2).toInt()
-                val value = (b2 shl 16) or (b1 shl 8) or b0
-                (if (value and 0x800000 != 0) value or -0x1000000 else value) / 8_388_608f
-            }
-            C.ENCODING_PCM_32BIT -> buffer.getInt(offset) / 2_147_483_648f
-            C.ENCODING_PCM_FLOAT -> buffer.getFloat(offset).coerceIn(-1f, 1f)
-            else -> 0f
-        }
-    }
-
-    private fun toPcm16(value: Float): Short = DlnaPcm16Quantizer.quantize(value)
 
     private fun streamUrl(context: Context): String {
         val address = runCatching {
