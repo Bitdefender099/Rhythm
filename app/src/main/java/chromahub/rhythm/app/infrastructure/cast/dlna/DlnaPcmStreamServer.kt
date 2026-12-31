@@ -197,8 +197,7 @@ object DlnaPcmStreamServer {
         lastQueueWarningAtMs = 0L
         lastLoggedDroppedChunks = 0L
         lastSlowWriteWarningAtMs = 0L
-        resamplePosition = 0.0
-        hasPreviousFrame = false
+        pcmResampler.reset()
         firstPcmChunkLogged.set(false)
         lastUnsupportedEncoding = C.ENCODING_INVALID
         pcmWorkerThread = Thread({ processRawPcmQueue() }, "Rhythm-DLNA-PCM-worker").apply {
