@@ -55,6 +55,57 @@ class DlnaPcmResamplerTest {
     }
 
     @Test
+    fun supportsUnsignedEightBitAndSignedThirtyTwoBitPcm() {
+        val pcm8 = ByteBuffer.allocate(3).apply {
+            put(byteArrayOf(Byte.MIN_VALUE, 0, Byte.MAX_VALUE))
+            flip()
+        }
+        val converted8 = DlnaPcmResampler().convert(
+            pcm8, format(rate = 48_000, channels = 1, encoding = C.ENCODING_PCM_8BIT), 48_000
+        )
+        assertEquals(
+            listOf(
+                Short.MIN_VALUE, Short.MIN_VALUE,
+                0, 0,
+                DlnaPcm16Quantizer.quantize(127f / 128f),
+                DlnaPcm16Quantizer.quantize(127f / 128f)
+            ),
+            outputShorts(converted8!!)
+        )
+
+        val pcm32 = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putInt(Int.MIN_VALUE)
+            putInt(0)
+            putInt(Int.MAX_VALUE)
+            flip()
+        }
+        val converted32 = DlnaPcmResampler().convert(
+            pcm32, format(rate = 48_000, channels = 1, encoding = C.ENCODING_PCM_32BIT), 48_000
+        )
+        assertEquals(
+            listOf(Short.MIN_VALUE, Short.MIN_VALUE, 0, 0, Short.MAX_VALUE, Short.MAX_VALUE),
+            outputShorts(converted32!!)
+        )
+    }
+
+    @Test
+    fun downsamplesNinetySixKhzStereoToFortyEightKhzWithoutChannelSwap() {
+        val input = shorts(
+            1_000, -1_000,
+            2_000, -2_000,
+            3_000, -3_000,
+            4_000, -4_000
+        )
+        val converted = DlnaPcmResampler().convert(
+            input, format(rate = 96_000, channels = 2), 48_000
+        )
+        assertEquals(
+            listOf(1_000, -1_000, 3_000, -3_000),
+            outputShorts(converted!!).map { it.toInt() }
+        )
+    }
+
+    @Test
     fun supportsPacked24BitAndFloatPcmAndSilencesNonFiniteFloatSamples() {
         val pcm24 = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).apply {
             put(byteArrayOf(0x00, 0x00, 0x40, 0x00, 0x00, (-64).toByte()))
