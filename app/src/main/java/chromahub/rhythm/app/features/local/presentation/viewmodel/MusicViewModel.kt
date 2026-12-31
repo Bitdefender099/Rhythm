@@ -10800,7 +10800,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     bandFrequenciesHz = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.map { it.toInt() },
                     sourceName = "Custom"
                 )
-            } else chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+            } else chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandResponseFit(
                 bandGainsDb = currentLevels,
                 sourceName = "Custom"
             )
@@ -10951,7 +10951,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     sourceName = preset
                 )
             } else {
-                chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandResponseFit(
                     bandGainsDb = levels,
                     sourceName = preset
                 )
