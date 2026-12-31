@@ -64,7 +64,7 @@ internal class DlnaFifoBridge(
         check(!closed.get()) { "DLNA FIFO bridge is closed" }
         val descriptor = Os.open(
             fifo.absolutePath,
-            OsConstants.O_RDONLY or OsConstants.O_NONBLOCK,
+            OsConstants.O_RDONLY,
             0
         )
         val input = FileInputStream(descriptor)
