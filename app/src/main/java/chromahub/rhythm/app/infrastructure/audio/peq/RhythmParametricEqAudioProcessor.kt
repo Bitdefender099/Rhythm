@@ -211,7 +211,10 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         graphicSettingsActive = true
     }
 
-    /** Compatibility accessor; returns the cached calibration for the requested rate. */
+    /**
+     * Returns the exact supported-rate calibration when available. Uncommon rates use
+     * the nearest precomputed profile, avoiding expensive calibration on the audio thread.
+     */
     fun currentGraphicSettings(rate: Int = sampleRate): PeqSettings {
         parentProcessor?.let { return it.currentGraphicSettings(rate) }
         val snapshot = graphicCalibration
