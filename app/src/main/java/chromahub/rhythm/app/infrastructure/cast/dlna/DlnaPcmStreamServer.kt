@@ -60,6 +60,8 @@ object DlnaPcmStreamServer {
     private val droppedChunks = AtomicLong(0L)
     private val slowWriteEvents = AtomicLong(0L)
     private val resamplerGeneration = AtomicLong(0L)
+    // Invalidates an old PCM worker even if a rapid stop/start makes running=true again.
+    private val pcmWorkerGeneration = AtomicLong(0L)
     @Volatile private var appliedResamplerGeneration = 0L
     @Volatile private var resamplerFormatKey: String? = null
     @Volatile private var lastQueueWarningAtMs = 0L
@@ -200,7 +202,8 @@ object DlnaPcmStreamServer {
         pcmResampler.reset()
         firstPcmChunkLogged.set(false)
         lastUnsupportedEncoding = C.ENCODING_INVALID
-        pcmWorkerThread = Thread({ processRawPcmQueue() }, "Rhythm-DLNA-PCM-worker").apply {
+        val workerGeneration = pcmWorkerGeneration.incrementAndGet()
+        pcmWorkerThread = Thread({ processRawPcmQueue(workerGeneration) }, "Rhythm-DLNA-PCM-worker").apply {
             isDaemon = true
             start()
         }
@@ -221,6 +224,7 @@ object DlnaPcmStreamServer {
             runCatching { client.close() }
             fifo.abort("DLNA server stopped")
         }
+        pcmWorkerGeneration.incrementAndGet()
         pcmWorkerThread?.interrupt()
         pcmWorkerThread = null
         rawQueue.clear()
@@ -269,8 +273,12 @@ object DlnaPcmStreamServer {
         }
     }
 
-    private fun processRawPcmQueue() {
-        while (running.get() && !Thread.currentThread().isInterrupted) {
+    private fun processRawPcmQueue(workerGeneration: Long) {
+        while (
+            running.get() &&
+            pcmWorkerGeneration.get() == workerGeneration &&
+            !Thread.currentThread().isInterrupted
+        ) {
             try {
                 val chunk = rawQueue.poll(250, TimeUnit.MILLISECONDS) ?: continue
                 val queueAgeMs = SystemClock.elapsedRealtime() - chunk.enqueuedAtMs
