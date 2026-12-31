@@ -45,6 +45,7 @@ import chromahub.rhythm.app.infrastructure.audio.StreamHealthTracker
 import chromahub.rhythm.app.infrastructure.audio.dsp.AudioPipelineTelemetry
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmTapAudioProcessor
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaPcmStreamServer
+import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaOutputRepository
 import chromahub.rhythm.app.infrastructure.cast.dlna.DlnaBoundedPcmCapture
 import chromahub.rhythm.app.infrastructure.audio.dsp.RhythmAudioSinkCoordinator
 import chromahub.rhythm.app.infrastructure.audio.dsp.SampleRateCapAudioProcessor
@@ -487,6 +488,9 @@ class RhythmPlayerEngine(
             launch { appSettings.virtualizerEnabled.collect { updateTrackSelectionParameters() } }
             launch { appSettings.monoAudioEnabled.collect { updateTrackSelectionParameters() } }
             launch { appSettings.isAudioOffloadActive.collect { updateTrackSelectionParameters() } }
+            // DLNA forces the live PCM path; re-evaluate offload as soon as the renderer
+            // handshake reaches WAITING_FOR_RENDERER_GET (the server is already active).
+            launch { DlnaOutputRepository.connectionState.collect { updateTrackSelectionParameters() } }
             launch {
                 appSettings.audioRoutingMode.collect { routingMode ->
                     val bypass = routingMode == "app"
