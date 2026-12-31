@@ -68,6 +68,9 @@ internal class LookaheadTruePeakLimiter(
     val latencyFrames: Int
         get() = lookaheadFrames + RIGHT_TAPS * 2
 
+    val pendingFrameCount: Int
+        get() = pendingFrames
+
     fun reset() {
         channels = 0
         sampleRate = 0

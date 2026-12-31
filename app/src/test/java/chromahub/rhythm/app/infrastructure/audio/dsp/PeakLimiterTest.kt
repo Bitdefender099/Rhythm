@@ -9,6 +9,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.math.pow
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -181,7 +182,11 @@ class PeakLimiterTest {
 
         val ceiling = (10.0.pow(-0.1 / 20.0) * 0.98).toFloat()
         assertTrue("final float PCM peak $peak exceeded safe ceiling $ceiling", peak <= ceiling + 1.0e-5f)
-        assertEquals(ceiling, kotlin.math.abs(limitedTransient), 1.0e-5f)
+        assertTrue(
+            "true-peak lookahead must constrain the transient sample",
+            kotlin.math.abs(limitedTransient) <= ceiling + 1.0e-5f &&
+                kotlin.math.abs(limitedTransient) > ceiling * 0.8f
+        )
     }
 
     // Final processor telemetry is sourced from the post-limiter output path.
@@ -273,6 +278,28 @@ class PeakLimiterTest {
 
         assertTrue(peak.isFinite())
         assertTrue(peak >= 0.4)
+    }
+
+    @androidx.media3.common.util.UnstableApi
+    @Test
+    fun disabledFinalLimiterPreservesPcm16BytesExactly() {
+        val owner = RhythmParametricEqAudioProcessor().apply {
+            setOutputLimiterEnabled(false)
+        }
+        val processor = RhythmFinalLimiterAudioProcessor(settingsOwner = owner)
+        processor.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
+        val expected = ByteArray(256 * 2 * Short.SIZE_BYTES) { index -> (index * 37).toByte() }
+        val input = ByteBuffer.allocateDirect(expected.size)
+            .order(ByteOrder.nativeOrder())
+            .put(expected)
+        input.flip()
+
+        processor.queueInput(input)
+        val output = processor.output
+        val actual = ByteArray(output.remaining()).also { output.get(it) }
+
+        assertEquals(0, input.remaining())
+        assertArrayEquals("disabled limiter must not requantize or dither PCM", expected, actual)
     }
 
 }

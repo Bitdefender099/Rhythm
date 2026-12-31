@@ -69,13 +69,14 @@ class ParametricEqProcessor {
         }
         transitionFrames=0; transitionTotalFrames=0; transitionElapsedFrames=0
         preamp=1.0; startPreamp=1.0; targetPreamp=1.0
+        dirty = true
     }
 
     private fun refreshTargets() {
         for (i in 0 until count) {
             val f = filters[i]
             val model = settings.filters.getOrNull(i)
-            val active = model != null && model.enabled && abs(model.gainDb) >= 0.05
+            val active = model != null && model.enabled && (!model.type.hasGain || abs(model.gainDb) >= 0.05)
             val c = if (active) PeqMath.coefficients(model!!, sampleRate.toDouble())
                     else doubleArrayOf(1.0,0.0,0.0,0.0,0.0)
             f.s0=f.b0; f.s1=f.b1; f.s2=f.b2; f.sa1=f.a1; f.sa2=f.a2

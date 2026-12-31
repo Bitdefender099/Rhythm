@@ -57,6 +57,28 @@ class RhythmFinalLimiterAudioProcessor(
         byteOrder = inputBuffer.order()
         val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
         val encoding = inputAudioFormat.encoding
+        if (settingsOwner?.isOutputLimiterEnabled() == false) {
+            val raw = ByteArray(trailingBytes.size + inputBuffer.remaining())
+            trailingBytes.copyInto(raw)
+            inputBuffer.get(raw, trailingBytes.size, inputBuffer.remaining())
+            trailingBytes = ByteArray(0)
+            if (limiter.pendingFrameCount == 0) {
+                limiter.reset()
+                setRawOutput(raw)
+            } else {
+                val drained = limiter.process(
+                    input = DoubleArray(0),
+                    sampleCount = 0,
+                    channelCount = channels,
+                    rate = inputAudioFormat.sampleRate,
+                    ceilingDb = settingsOwner?.outputLimiterCeilingDb() ?: -0.1,
+                    enabled = false
+                )
+                publishTelemetry(drained)
+                setOutput(drained.samples, encoding, raw)
+            }
+            return
+        }
         val bytesPerFrame = RhythmDoubleDspPipeline.bytesPerSample(encoding) * channels
         val merged = ByteArray(trailingBytes.size + inputBuffer.remaining())
         trailingBytes.copyInto(merged)
@@ -95,7 +117,7 @@ class RhythmFinalLimiterAudioProcessor(
             enabled = settingsOwner?.isOutputLimiterEnabled() != false,
             endOfStream = true
         )
-        publishTelemetry(result, channels)
+        publishTelemetry(result)
         setOutput(result.samples, encoding, trailingBytes)
         trailingBytes = ByteArray(0)
     }
@@ -124,6 +146,17 @@ class RhythmFinalLimiterAudioProcessor(
         flush()
         inputAudioFormat = AudioProcessor.AudioFormat.NOT_SET
         outputAudioFormat = AudioProcessor.AudioFormat.NOT_SET
+    }
+
+    private fun setRawOutput(bytes: ByteArray) {
+        if (bytes.isEmpty()) {
+            outputBuffer = AudioProcessor.EMPTY_BUFFER
+            return
+        }
+        val output = ByteBuffer.allocateDirect(bytes.size).order(byteOrder)
+        output.put(bytes)
+        output.flip()
+        outputBuffer = output
     }
 
     private fun setOutput(samples: DoubleArray, encoding: Int, suffix: ByteArray = ByteArray(0)) {
