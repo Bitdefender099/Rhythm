@@ -57,7 +57,7 @@ class DlnaPcmResamplerTest {
     @Test
     fun supportsUnsignedEightBitAndSignedThirtyTwoBitPcm() {
         val pcm8 = ByteBuffer.allocate(3).apply {
-            put(byteArrayOf(Byte.MIN_VALUE, 0, Byte.MAX_VALUE))
+            put(byteArrayOf(0, 0x80.toByte(), 0xff.toByte()))
             flip()
         }
         val converted8 = DlnaPcmResampler().convert(
