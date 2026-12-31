@@ -1,10 +1,13 @@
 package chromahub.rhythm.app.infrastructure.audio.dsp
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sin
 
 /**
  * Linked-channel, zero-latency sample-peak limiter.
@@ -18,30 +21,73 @@ import kotlin.math.pow
  */
 class PeakLimiter {
     companion object {
+        private const val OVERSAMPLE_TAPS = 64
+        private const val OVERSAMPLE_FIRST_OFFSET = -31
+        private const val OVERSAMPLE_HALF_WIDTH = 32
+
+        // Three fractional phases plus the original samples form a 4x reconstruction grid.
+        // A Blackman-windowed sinc keeps high-frequency passband error substantially below the
+        // former four-point cubic estimate without relying on unstable polynomial extrapolation.
+        private val OVERSAMPLE_WEIGHTS: Array<DoubleArray> = Array(3) { phaseIndex ->
+            val phase = (phaseIndex + 1) * 0.25
+            val weights = DoubleArray(OVERSAMPLE_TAPS)
+            var sum = 0.0
+            for (tap in weights.indices) {
+                val offset = OVERSAMPLE_FIRST_OFFSET + tap
+                val distance = phase - offset
+                val normalizedDistance = distance / OVERSAMPLE_HALF_WIDTH
+                val window = if (abs(normalizedDistance) >= 1.0) {
+                    0.0
+                } else {
+                    0.42 + 0.5 * cos(PI * normalizedDistance) +
+                        0.08 * cos(2.0 * PI * normalizedDistance)
+                }
+                val sinc = if (abs(distance) < 1.0e-12) {
+                    1.0
+                } else {
+                    sin(PI * distance) / (PI * distance)
+                }
+                val weight = sinc * window
+                weights[tap] = weight
+                sum += weight
+            }
+            for (tap in weights.indices) weights[tap] /= sum
+            weights
+        }
+
         /**
-         * Four-times cubic interpolation estimate of inter-sample peak.
-         * Metering only: this is not a standards-grade true-peak measurement or limiter.
+         * Four-times windowed-sinc reconstruction estimate of inter-sample peak.
+         *
+         * Interpolation is evaluated only where the full FIR support is inside the supplied
+         * buffer; edge samples still contribute their exact sample peaks. This avoids fabricating
+         * peaks through endpoint extrapolation. Metering only: this is not a standards-certified
+         * BS.1770 true-peak meter and is not used to control the zero-latency sample-peak limiter.
          */
         fun estimateInterpolatedPeak(samples: DoubleArray, sampleCount: Int, channelCount: Int): Double {
             val count = sampleCount.coerceIn(0, samples.size)
+            if (count == 0) return 0.0
             val channels = channelCount.coerceAtLeast(1)
             var peak = 0.0
-            for (i in 0 until count) {
-                val current = samples[i].takeIf { it.isFinite() } ?: 0.0
-                peak = max(peak, abs(current))
-                val previous = if (i - channels >= 0) samples[i - channels].takeIf { it.isFinite() } ?: 0.0 else current
-                val next = if (i + channels < count) samples[i + channels].takeIf { it.isFinite() } ?: 0.0 else current
-                val nextNext = if (i + 2 * channels < count) samples[i + 2 * channels].takeIf { it.isFinite() } ?: 0.0 else next
-                for (step in 1..3) {
-                    val t = step * 0.25
-                    val t2 = t * t
-                    val t3 = t2 * t
-                    val interpolated = 0.5 * (
-                        2.0 * current +
-                            (-previous + next) * t +
-                            (2.0 * previous - 5.0 * current + 4.0 * next - nextNext) * t2 +
-                            (-previous + 3.0 * current - 3.0 * next + nextNext) * t3
-                        )
+
+            for (index in 0 until count) {
+                val value = samples[index].takeIf { it.isFinite() } ?: 0.0
+                peak = max(peak, abs(value))
+
+                val channel = index % channels
+                val frame = index / channels
+                val lastFrame = (count - 1 - channel) / channels
+                if (frame < OVERSAMPLE_HALF_WIDTH - 1 ||
+                    frame + OVERSAMPLE_HALF_WIDTH > lastFrame
+                ) continue
+
+                for (weights in OVERSAMPLE_WEIGHTS) {
+                    var interpolated = 0.0
+                    for (tap in weights.indices) {
+                        val neighborFrame = frame + OVERSAMPLE_FIRST_OFFSET + tap
+                        val neighborIndex = neighborFrame * channels + channel
+                        val neighbor = samples[neighborIndex].takeIf { it.isFinite() } ?: 0.0
+                        interpolated += neighbor * weights[tap]
+                    }
                     if (interpolated.isFinite()) peak = max(peak, abs(interpolated))
                 }
             }

@@ -247,6 +247,22 @@ class PeakLimiterTest {
     }
 
     @Test
+    fun windowedSincEstimatorDetectsHighFrequencyInterSamplePeaks() {
+        val amplitude = 0.9
+        val samples = DoubleArray(512) { frame ->
+            amplitude * sin(2.0 * PI * 0.45 * frame + 0.23)
+        }
+        val samplePeak = samples.maxOf { abs(it) }
+        val estimatedPeak = PeakLimiter.estimateInterpolatedPeak(samples, samples.size, 1)
+
+        assertTrue(
+            "4x reconstruction should detect the peak between high-frequency samples",
+            estimatedPeak > samplePeak + 0.002
+        )
+        assertEquals("reconstructed peak should track the source sine amplitude", amplitude, estimatedPeak, 0.002)
+    }
+
+    @Test
     fun interpolatedPeakEstimatorTreatsZeroChannelCountAsMono() {
         val samples = doubleArrayOf(0.1, -0.2, 0.3, -0.4)
         val peak = PeakLimiter.estimateInterpolatedPeak(samples, samples.size, 0)
