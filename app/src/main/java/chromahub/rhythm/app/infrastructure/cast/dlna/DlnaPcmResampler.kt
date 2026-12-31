@@ -49,7 +49,11 @@ internal class DlnaPcmResampler {
         val capacityFrames = (frameCount / ratio + 2.0).toInt().coerceAtLeast(2)
         val output = ByteBuffer.allocate(capacityFrames * 4).order(ByteOrder.LITTLE_ENDIAN)
         var cursor = position
-        while (cursor < frameCount - 1 || (cursor < 0.0 && hasPreviousFrame)) {
+        while (
+            cursor < frameCount - 1 ||
+            (cursor <= frameCount - 1.0 && cursor >= frameCount - 1.0 && cursor.isFinite()) ||
+            (cursor < 0.0 && hasPreviousFrame)
+        ) {
             val leftA: Float
             val rightA: Float
             val leftB: Float
