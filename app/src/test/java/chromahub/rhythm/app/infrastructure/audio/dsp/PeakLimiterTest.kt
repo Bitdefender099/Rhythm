@@ -229,7 +229,7 @@ class PeakLimiterTest {
     @Test
     fun interpolatedPeakEstimatorClampsCountAndIgnoresNonFiniteSamples() {
         val samples = doubleArrayOf(Double.NaN, Double.POSITIVE_INFINITY, 0.25, -0.25)
-        val peak = PeakLimiter.estimateInterpolatedPeak(samples, Int.MAX_VALUE, 2)
+        val peak = PeakLimiter.estimateInterpolatedPeak(samples, Int.MAX_VALUE, 4)
 
         assertTrue("interpolated peak must be finite", peak.isFinite())
         assertEquals(0.25, peak, 1.0e-12)
