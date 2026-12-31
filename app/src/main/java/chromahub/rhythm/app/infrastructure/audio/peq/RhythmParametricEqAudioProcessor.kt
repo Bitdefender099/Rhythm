@@ -97,24 +97,13 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     @Volatile
     private var graphicSourceSettings: PeqSettings = PeqSettings()
 
-    @Volatile
-    private var cal44: PeqSettings = PeqSettings()
-
-    @Volatile
-    private var cal48: PeqSettings = PeqSettings()
-
-    @Volatile
-    private var cal96: PeqSettings = PeqSettings()
-
-    /** All sample-rate calibrations become visible to the audio thread in one publication. */
+    /** Immutable per-rate calibrations are published atomically to the audio thread. */
     private data class GraphicCalibrationSnapshot(
-        val cal44: PeqSettings,
-        val cal48: PeqSettings,
-        val cal96: PeqSettings
+        val bySampleRate: Map<Int, PeqSettings>
     )
 
     @Volatile
-    private var graphicCalibration = GraphicCalibrationSnapshot(cal44, cal48, cal96)
+    private var graphicCalibration = GraphicCalibrationSnapshot(emptyMap())
 
     private val dspEngine = ParametricEqProcessor()
 
@@ -212,14 +201,12 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
             "Graphic EQ requires exactly 64 peaking filters"
         }
         graphicSourceSettings = clean
-        val next44 = GraphicEq64.calibrate(clean, 44_100.0)
-        val next48 = GraphicEq64.calibrate(clean, 48_000.0)
-        val next96 = GraphicEq64.calibrate(clean, 96_000.0)
-        cal44 = next44
-        cal48 = next48
-        cal96 = next96
-        // Publish only after every calibration is ready; readers never observe mixed generations.
-        graphicCalibration = GraphicCalibrationSnapshot(next44, next48, next96)
+        val supportedRates = intArrayOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000)
+        val calibratedByRate = supportedRates.associateWith { rate ->
+            GraphicEq64.calibrate(clean, rate.toDouble())
+        }
+        // Publish the complete immutable map once; the audio thread never sees mixed generations.
+        graphicCalibration = GraphicCalibrationSnapshot(calibratedByRate)
         activeSettings = clean
         graphicSettingsActive = true
     }
@@ -228,11 +215,11 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     fun currentGraphicSettings(rate: Int = sampleRate): PeqSettings {
         parentProcessor?.let { return it.currentGraphicSettings(rate) }
         val snapshot = graphicCalibration
-        return when {
-            rate <= 44_100 -> snapshot.cal44
-            rate <= 48_000 -> snapshot.cal48
-            else -> snapshot.cal96
-        }
+        return snapshot.bySampleRate[rate]
+            ?: snapshot.bySampleRate.minByOrNull { (cachedRate, _) ->
+                kotlin.math.abs(cachedRate - rate)
+            }?.value
+            ?: graphicSourceSettings
     }
 
     private fun currentPlaybackSettings(rate: Int): PeqSettings =

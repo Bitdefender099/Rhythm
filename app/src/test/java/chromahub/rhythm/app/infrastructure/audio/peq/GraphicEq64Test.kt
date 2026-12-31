@@ -235,6 +235,34 @@ class GraphicEq64Test {
             calibrated.filters.all { it.q.isFinite() && it.q > 0.0 })
     }
 
+    @Test fun playbackCalibrationCacheUsesExactRateForAllSupportedRates() {
+        val source = PeqSettings(filters = GraphicEq64.CENTER_FREQUENCIES_HZ.mapIndexed { index, hz ->
+            PeqFilter(
+                frequencyHz = hz,
+                gainDb = if (index == GraphicEq64.BAND_COUNT - 1) 6.0 else 0.0,
+                q = GraphicEq64.BAND_Q
+            )
+        })
+        val processor = RhythmParametricEqAudioProcessor()
+        processor.updateGraphicSettings(source)
+
+        for (rate in intArrayOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000)) {
+            val highest = processor.currentGraphicSettings(rate).filters.last()
+            if (GraphicEq64.isRenderableAt(rate.toDouble(), highest.frequencyHz)) {
+                assertEquals(
+                    "cached digital Q must match playback rate $rate",
+                    GraphicEq64.digitalBandQ(highest.frequencyHz, rate.toDouble()),
+                    highest.q,
+                    1.0e-12
+                )
+                assertTrue("highest band must remain enabled at $rate", highest.enabled)
+            } else {
+                assertFalse("highest band must be disabled at $rate", highest.enabled)
+                assertEquals(GraphicEq64.BAND_Q, highest.q, 1.0e-12)
+            }
+        }
+    }
+
     @Test fun legacyTenBandValuesMigrateLogarithmically() {
         val migrated = GraphicEq64.legacyTenBandTo64(listOf(6f,4f,2f,0f,-2f,-1f,0f,1f,3f,5f))
         assertEquals(64, migrated.size)
