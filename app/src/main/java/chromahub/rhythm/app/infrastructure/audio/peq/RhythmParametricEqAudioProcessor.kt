@@ -11,6 +11,7 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import chromahub.rhythm.app.infrastructure.audio.RhythmAudioProcessor
 import chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparatorState
+import chromahub.rhythm.app.infrastructure.audio.dsp.PeakLimiter
 import kotlin.math.roundToInt
 
 /**
@@ -75,40 +76,6 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
 
     private fun peakDbfs(peak: Double): Double =
         (20.0 * kotlin.math.log10(peak.coerceAtLeast(1.0e-6))).coerceIn(-120.0, 12.0)
-
-    /** Four-times cubic interpolation estimate; not a standards-grade oversampled true-peak meter. */
-    private fun interpolatedPeak(samples: DoubleArray, sampleCount: Int): Double {
-        val count = sampleCount.coerceIn(0, samples.size)
-        val channels = channelCount.coerceAtLeast(1)
-        var peak = 0.0
-        for (i in 0 until count) {
-            val current = samples[i].takeIf { it.isFinite() } ?: 0.0
-            peak = maxOf(peak, kotlin.math.abs(current))
-            val previous = if (i - channels >= 0) {
-                samples[i - channels].takeIf { it.isFinite() } ?: 0.0
-            } else current
-            val next = if (i + channels < count) {
-                samples[i + channels].takeIf { it.isFinite() } ?: 0.0
-            } else current
-            val nextNext = if (i + 2 * channels < count) {
-                samples[i + 2 * channels].takeIf { it.isFinite() } ?: 0.0
-            } else next
-            for (step in 1..3) {
-                val t = step * 0.25
-                val t2 = t * t
-                val t3 = t2 * t
-                val interpolated = 0.5 * (
-                    2.0 * current +
-                        (-previous + next) * t +
-                        (2.0 * previous - 5.0 * current + 4.0 * next - nextNext) * t2 +
-                        (-previous + 3.0 * current - 3.0 * next + nextNext) * t3
-                    )
-                if (interpolated.isFinite()) peak = maxOf(peak, kotlin.math.abs(interpolated))
-            }
-        }
-        return peak
-    }
-
 
     @Volatile
     private var parentProcessor: RhythmParametricEqAudioProcessor? = null
@@ -349,7 +316,9 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
             latestTelemetry = currentSnapshot(
                 inputPeakDbfs = peakDbfs(inputPeak),
                 outputPeakDbfs = peakDbfs(outputPeak),
-                interpolatedPeakDbfs = peakDbfs(interpolatedPeak(samples, count)),
+                interpolatedPeakDbfs = peakDbfs(
+                PeakLimiter.estimateInterpolatedPeak(samples, count, channelCount)
+            ),
                 limiterGainReductionDb = telemetrySnapshot().limiterGainReductionDb,
                 processing = true
             )
