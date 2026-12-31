@@ -115,6 +115,10 @@ class RhythmDoubleDspPipelineTest {
             finalLimiter.queueInput(peq.getOutput())
             finalLimiter.getOutput()
         }
+        // The lookahead limiter intentionally withholds short buffers until its delay line
+        // is primed. Drain EOS so this test measures the actual delayed PCM and telemetry.
+        finalLimiter.queueEndOfStream()
+        finalLimiter.getOutput()
         val peqBeforeBypass = RhythmParametricEqAudioProcessor.telemetrySnapshot()
         assertTrue(peqBeforeBypass.limiterGainReductionDb > 0.0)
 
@@ -289,8 +293,18 @@ class RhythmDoubleDspPipelineTest {
             }
             proc.queueInput(input)
             finalLimiter.queueInput(proc.getOutput())
-            val output = finalLimiter.getOutput().order(ByteOrder.nativeOrder())
-            val peak = abs(output.getFloat())
+            var peak = 0f
+            fun measureOutput() {
+                val output = finalLimiter.getOutput().order(ByteOrder.nativeOrder())
+                while (output.remaining() >= Float.SIZE_BYTES) {
+                    peak = maxOf(peak, abs(output.getFloat()))
+                }
+            }
+            measureOutput()
+            // A lookahead limiter may retain the entire short test buffer; EOS must
+            // emit the delayed tail without dropping frames.
+            finalLimiter.queueEndOfStream()
+            measureOutput()
             proc.reset()
             finalLimiter.reset()
             return peak
