@@ -11,6 +11,7 @@ import com.google.gson.JsonParser
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
@@ -286,6 +287,69 @@ object PeqMath {
 
     fun filtersDb(filters: List<PeqFilter>, frequency: Double, sampleRate: Double = DEFAULT_SAMPLE_RATE): Double =
         filters.sumOf { filterDb(it, frequency, sampleRate) }
+
+    /**
+     * Principal phase response of one enabled biquad in radians.
+     * Coefficients use the same z^-1 convention as the real-time processor.
+     */
+    fun filterPhaseRadians(
+        filter: PeqFilter,
+        frequency: Double,
+        sampleRate: Double = DEFAULT_SAMPLE_RATE
+    ): Double {
+        if (!filter.enabled || (filter.type.hasGain && abs(filter.gainDb) < 0.05)) return 0.0
+        val safeRate = sampleRate.coerceAtLeast(8_000.0)
+        val c = coefficients(filter, safeRate)
+        val w = 2.0 * PI * frequency.coerceIn(0.0, safeRate * 0.5) / safeRate
+        val c1 = cos(w)
+        val s1 = sin(w)
+        val c2 = cos(2.0 * w)
+        val s2 = sin(2.0 * w)
+        val numeratorReal = c[0] + c[1] * c1 + c[2] * c2
+        val numeratorImag = -c[1] * s1 - c[2] * s2
+        val denominatorReal = 1.0 + c[3] * c1 + c[4] * c2
+        val denominatorImag = -c[3] * s1 - c[4] * s2
+        return wrapPhase(atan2(numeratorImag, numeratorReal) - atan2(denominatorImag, denominatorReal))
+    }
+
+    /** Wrapped cascade phase, including all enabled filters. Preamp contributes zero phase. */
+    fun phaseResponseRadians(
+        settings: PeqSettings,
+        frequency: Double,
+        sampleRate: Double = DEFAULT_SAMPLE_RATE
+    ): Double = wrapPhase(settings.filters.sumOf { filterPhaseRadians(it, frequency, sampleRate) })
+
+    fun phaseResponseDegrees(
+        settings: PeqSettings,
+        frequency: Double,
+        sampleRate: Double = DEFAULT_SAMPLE_RATE
+    ): Double = Math.toDegrees(phaseResponseRadians(settings, frequency, sampleRate))
+
+    /**
+     * Group delay in samples, derived from a wrapped central phase difference.
+     * The adaptive frequency step is small relative to the query frequency while
+     * remaining numerically resolvable at low frequencies.
+     */
+    fun groupDelaySamples(
+        settings: PeqSettings,
+        frequency: Double,
+        sampleRate: Double = DEFAULT_SAMPLE_RATE
+    ): Double {
+        val safeRate = sampleRate.coerceAtLeast(8_000.0)
+        val center = frequency.coerceIn(1.0, safeRate * 0.499)
+        val delta = max(0.1, center * 0.001).coerceAtMost(center * 0.25)
+        val lower = (center - delta).coerceAtLeast(0.1)
+        val upper = (center + delta).coerceAtMost(safeRate * 0.499)
+        if (upper <= lower) return 0.0
+        val p1 = phaseResponseRadians(settings, lower, safeRate)
+        val p2 = phaseResponseRadians(settings, upper, safeRate)
+        val phaseDifference = atan2(sin(p2 - p1), cos(p2 - p1))
+        return (-phaseDifference * safeRate / (2.0 * PI * (upper - lower)))
+            .takeIf { it.isFinite() } ?: 0.0
+    }
+
+    private fun wrapPhase(value: Double): Double =
+        atan2(sin(value), cos(value))
 
     /** Exact summed response of the 64-band graphic EQ, including its optional preamp. */
     fun graphicEqResponseDb(
