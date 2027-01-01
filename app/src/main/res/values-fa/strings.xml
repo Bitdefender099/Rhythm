@@ -3613,4 +3613,17 @@
     <string name="viper_output_headset">هدفون سیمی</string>
     <string name="viper_output_bluetooth">بلوتوث</string>
     <string name="viper_output_usb">USB</string>
+    <string name="dsp_telemetry_title">پایش زندهٔ DSP</string>
+    <string name="dsp_telemetry_live">فعال</string>
+    <string name="dsp_telemetry_idle">بیکار</string>
+    <string name="dsp_telemetry_input_rms">RMS ورودی</string>
+    <string name="dsp_telemetry_output_rms">RMS خروجی</string>
+    <string name="dsp_telemetry_true_peak">پیک واقعی</string>
+    <string name="dsp_telemetry_gain_reduction">کاهش بهره</string>
+    <string name="dsp_telemetry_limiter_cpu">CPU محدودکننده</string>
+    <string name="dsp_telemetry_latency">تأخیر</string>
+    <string name="dsp_telemetry_input_clips">کلیپ ورودی</string>
+    <string name="dsp_telemetry_output_clips">کلیپ خروجی</string>
+    <string name="dsp_telemetry_sample_rate">نرخ نمونه‌برداری</string>
+    <string name="dsp_telemetry_cpu_note">مصرف CPU فقط برای محدودکنندهٔ نهایی اندازه‌گیری می‌شود، نه کل زنجیرهٔ DSP.</string>
 </resources>

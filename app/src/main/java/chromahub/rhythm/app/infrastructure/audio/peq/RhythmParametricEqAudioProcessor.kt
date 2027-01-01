@@ -146,7 +146,18 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
     ) {
         val parent = parentProcessor
         if (parent != null) {
-            parent.publishFinalLimiterTelemetry(gainReductionDb, outputPeakDbfs, inputPeakDbfs, interpolatedPeakDbfs)
+            parent.publishFinalLimiterTelemetry(
+                gainReductionDb = gainReductionDb,
+                outputPeakDbfs = outputPeakDbfs,
+                inputPeakDbfs = inputPeakDbfs,
+                interpolatedPeakDbfs = interpolatedPeakDbfs,
+                inputRmsDbfs = inputRmsDbfs,
+                outputRmsDbfs = outputRmsDbfs,
+                clippedInputSamples = clippedInputSamples,
+                clippedOutputSamples = clippedOutputSamples,
+                limiterLatencyFrames = limiterLatencyFrames,
+                limiterCpuLoadPercent = limiterCpuLoadPercent
+            )
         } else {
             latestTelemetry = latestTelemetry.copy(
                 limiterEnabled = outputLimiterEnabled,

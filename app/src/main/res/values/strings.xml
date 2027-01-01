@@ -3670,4 +3670,17 @@
     <string name="viper_output_headset">Headset</string>
     <string name="viper_output_bluetooth">Bluetooth</string>
     <string name="viper_output_usb">USB</string>
+    <string name="dsp_telemetry_title">Live DSP telemetry</string>
+    <string name="dsp_telemetry_live">LIVE</string>
+    <string name="dsp_telemetry_idle">IDLE</string>
+    <string name="dsp_telemetry_input_rms">Input RMS</string>
+    <string name="dsp_telemetry_output_rms">Output RMS</string>
+    <string name="dsp_telemetry_true_peak">True peak</string>
+    <string name="dsp_telemetry_gain_reduction">Gain reduction</string>
+    <string name="dsp_telemetry_limiter_cpu">Limiter CPU</string>
+    <string name="dsp_telemetry_latency">Latency</string>
+    <string name="dsp_telemetry_input_clips">Input clips</string>
+    <string name="dsp_telemetry_output_clips">Output clips</string>
+    <string name="dsp_telemetry_sample_rate">Sample rate</string>
+    <string name="dsp_telemetry_cpu_note">CPU is measured for the final limiter only, not the complete DSP chain.</string>
 </resources>

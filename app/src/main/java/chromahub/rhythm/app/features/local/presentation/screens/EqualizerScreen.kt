@@ -1946,26 +1946,26 @@ private fun FinalDspTelemetryPanel() {
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Live DSP telemetry", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.dsp_telemetry_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
-                Text(if (snapshot.isProcessing) "LIVE" else "IDLE", style = labelStyle, color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(if (snapshot.isProcessing) R.string.dsp_telemetry_live else R.string.dsp_telemetry_idle), style = labelStyle, color = MaterialTheme.colorScheme.primary)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TelemetryValue("Input RMS", String.format(Locale.ROOT, "%.1f dBFS", snapshot.inputRmsDbfs), Modifier.weight(1f), valueStyle, labelStyle)
-                TelemetryValue("Output RMS", String.format(Locale.ROOT, "%.1f dBFS", snapshot.outputRmsDbfs), Modifier.weight(1f), valueStyle, labelStyle)
-                TelemetryValue("True peak", String.format(Locale.ROOT, "%.1f dBFS", snapshot.interpolatedPeakEstimateDbfs), Modifier.weight(1f), valueStyle, labelStyle)
+                TelemetryValue(stringResource(R.string.dsp_telemetry_input_rms), String.format(Locale.ROOT, "%.1f dBFS", snapshot.inputRmsDbfs), Modifier.weight(1f), valueStyle, labelStyle)
+                TelemetryValue(stringResource(R.string.dsp_telemetry_output_rms), String.format(Locale.ROOT, "%.1f dBFS", snapshot.outputRmsDbfs), Modifier.weight(1f), valueStyle, labelStyle)
+                TelemetryValue(stringResource(R.string.dsp_telemetry_true_peak), String.format(Locale.ROOT, "%.1f dBFS", snapshot.interpolatedPeakEstimateDbfs), Modifier.weight(1f), valueStyle, labelStyle)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TelemetryValue("Gain reduction", String.format(Locale.ROOT, "%.1f dB", snapshot.limiterGainReductionDb), Modifier.weight(1f), valueStyle, labelStyle)
-                TelemetryValue("Limiter CPU", String.format(Locale.ROOT, "%.1f%%", snapshot.limiterCpuLoadPercent), Modifier.weight(1f), valueStyle, labelStyle)
-                TelemetryValue("Latency", "${snapshot.limiterLatencyFrames} samples", Modifier.weight(1f), valueStyle, labelStyle)
+                TelemetryValue(stringResource(R.string.dsp_telemetry_gain_reduction), String.format(Locale.ROOT, "%.1f dB", snapshot.limiterGainReductionDb), Modifier.weight(1f), valueStyle, labelStyle)
+                TelemetryValue(stringResource(R.string.dsp_telemetry_limiter_cpu), String.format(Locale.ROOT, "%.1f%%", snapshot.limiterCpuLoadPercent), Modifier.weight(1f), valueStyle, labelStyle)
+                TelemetryValue(stringResource(R.string.dsp_telemetry_latency), "${snapshot.limiterLatencyFrames} samples", Modifier.weight(1f), valueStyle, labelStyle)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TelemetryValue("Input clips", snapshot.clippedInputSamples.toString(), Modifier.weight(1f), valueStyle, labelStyle)
-                TelemetryValue("Output clips", snapshot.clippedOutputSamples.toString(), Modifier.weight(1f), labelStyle)
-                TelemetryValue("Sample rate", if (snapshot.inputSampleRateHz > 0) String.format(Locale.ROOT, "%.1f kHz", snapshot.inputSampleRateHz / 1000.0) else "—", Modifier.weight(1f), valueStyle, labelStyle)
+                TelemetryValue(stringResource(R.string.dsp_telemetry_input_clips), snapshot.clippedInputSamples.toString(), Modifier.weight(1f), valueStyle, labelStyle)
+                TelemetryValue(stringResource(R.string.dsp_telemetry_output_clips), snapshot.clippedOutputSamples.toString(), Modifier.weight(1f), valueStyle, labelStyle)
+                TelemetryValue(stringResource(R.string.dsp_telemetry_sample_rate), if (snapshot.inputSampleRateHz > 0) String.format(Locale.ROOT, "%.1f kHz", snapshot.inputSampleRateHz / 1000.0) else "—", Modifier.weight(1f), valueStyle, labelStyle)
             }
-            Text("CPU is measured for the final limiter only, not the complete DSP chain.", style = labelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.dsp_telemetry_cpu_note), style = labelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
