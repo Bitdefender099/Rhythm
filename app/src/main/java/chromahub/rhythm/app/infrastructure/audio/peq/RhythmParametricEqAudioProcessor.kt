@@ -181,9 +181,22 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         this.parentProcessor = parent
     }
 
+    /**
+     * Publish comparator state at the root processor. Player-specific child processors
+     * inherit the same immutable state, so a UI/service update cannot become stranded
+     * on one child while the final limiter reads telemetry from the parent.
+     */
     fun setDspAbComparatorState(state: DspAbComparatorState) {
-        dspAbComparatorState = state
+        val parent = parentProcessor
+        if (parent != null) {
+            parent.setDspAbComparatorState(state)
+        } else {
+            dspAbComparatorState = state
+        }
     }
+
+    fun dspAbComparatorStateSnapshot(): DspAbComparatorState =
+        currentDspAbComparatorState()
 
     private fun resetForDspAbTransition() {
         val bypassed = currentDspAbComparatorState().bypassed
