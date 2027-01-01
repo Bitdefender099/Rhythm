@@ -230,7 +230,12 @@ class ViperAudioProcessor : RhythmAudioProcessor() {
     }
 
     fun setDspAbComparatorState(state: DspAbComparatorState) {
-        dspAbComparatorState = state
+        val parent = parentProcessor
+        if (parent != null) {
+            parent.setDspAbComparatorState(state)
+        } else {
+            dspAbComparatorState = state
+        }
     }
 
     private fun resetForDspAbTransition() {

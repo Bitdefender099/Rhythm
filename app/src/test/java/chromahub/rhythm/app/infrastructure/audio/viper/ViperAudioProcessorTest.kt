@@ -334,6 +334,28 @@ class ViperAudioProcessorTest {
         assertTrue("LUFS normalization must raise quiet signal above input level", Math.abs(quietBuffer.last().toInt()) > 650)
     }
 
+
+    @Test
+    fun childComparatorStateIsSharedWithRootAndSiblingProcessing() {
+        val root = ViperAudioProcessor()
+        val childA = ViperAudioProcessor().apply { setParent(root) }
+        val childB = ViperAudioProcessor().apply { setParent(root) }
+
+        childA.setDspAbComparatorState(
+            DspAbComparatorState(bypassed = true, compensationDb = 6.0f)
+        )
+
+        val samples = DoubleArray(16384) { 0.05 }
+        childB.processDoubleSamples(samples, samples.size)
+
+        assertEquals(
+            "A/B state set on one child must be applied by its sibling through the root",
+            0.05 * 10.0.pow(6.0 / 20.0),
+            samples.last(),
+            1e-5
+        )
+    }
+
     @Test
     fun comparatorCompensationAppliesOnlyToTheBypassedChain() {
         val activeProcessor = ViperAudioProcessor().apply {
