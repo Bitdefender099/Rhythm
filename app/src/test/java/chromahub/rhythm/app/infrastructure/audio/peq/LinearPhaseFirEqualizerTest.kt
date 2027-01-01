@@ -96,6 +96,27 @@ class LinearPhaseFirEqualizerTest {
         assertTrue(recovery.all { it.isFinite() })
     }
 
+
+    @Test
+    fun channelLayoutChangeClearsStalePerChannelHistory() {
+        val fir = LinearPhaseFirEqualizer(48_000, 129)
+        fir.update(PeqSettings(filters = listOf(
+            PeqFilter(frequencyHz = 1_500.0, gainDb = 5.0, q = 0.9)
+        )))
+        val stereoImpulse = DoubleArray(2 * 8)
+        stereoImpulse[1] = 1.0
+        fir.process(stereoImpulse, stereoImpulse.size, channelCount = 2)
+
+        // Switching to mono must clear both old channel histories.
+        val mono = DoubleArray(8)
+        fir.process(mono, mono.size, channelCount = 1)
+
+        // Switching back to stereo must not resurrect the old right-channel impulse.
+        val stereoSilence = DoubleArray(2 * 64)
+        fir.process(stereoSilence, stereoSilence.size, channelCount = 2)
+        assertTrue(stereoSilence.all { it == 0.0 })
+    }
+
     @Test
     fun resetClearsHistoryAndOutputIsFinite() {
         val fir = LinearPhaseFirEqualizer(44_100)

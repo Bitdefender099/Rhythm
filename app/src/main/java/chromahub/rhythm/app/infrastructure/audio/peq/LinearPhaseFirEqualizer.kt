@@ -64,6 +64,8 @@ class LinearPhaseFirEqualizer(
     // A tail is pending only after real input has entered this stream. This makes
     // drainTail() idempotent and prevents repeated EOS calls from emitting silence.
     private var tailPending = false
+    // Channel-layout changes invalidate the meaning of the per-channel delay lines.
+    private var lastChannelCount = 0
 
     /** Designs a Blackman-windowed, symmetric impulse response from the PEQ target magnitude. */
     fun update(settings: PeqSettings) {
@@ -121,6 +123,13 @@ class LinearPhaseFirEqualizer(
     fun process(samples: DoubleArray, sampleCount: Int, channelCount: Int = 2) {
         require(channelCount in 1..2)
         require(sampleCount in 0..samples.size && sampleCount % channelCount == 0)
+        if (lastChannelCount != 0 && lastChannelCount != channelCount) {
+            // Never reuse a stale right-channel history after mono processing (or vice versa).
+            history.forEach { it.fill(0.0) }
+            writeIndex.fill(0)
+            tailPending = false
+        }
+        lastChannelCount = channelCount
         val taps = coefficients
         if (taps.size == 1 && taps[0] == 1.0) return
         val frames = sampleCount / channelCount
@@ -185,6 +194,7 @@ class LinearPhaseFirEqualizer(
         history.forEach { it.fill(0.0) }
         writeIndex.fill(0)
         tailPending = false
+        lastChannelCount = 0
     }
 
     fun coefficientsSnapshot(): DoubleArray = coefficients.copyOf()
