@@ -128,7 +128,10 @@ class LinearPhaseFirEqualizer(
         for (frame in 0 until frames) {
             for (channel in 0 until channelCount) {
                 val index = frame * channelCount + channel
-                val input = samples[index]
+                // A single non-finite source sample must not poison the FIR delay line
+                // and contaminate every subsequent frame in that channel.
+                val rawInput = samples[index]
+                val input = if (rawInput.isFinite()) rawInput else 0.0
                 val channelHistory = history[channel]
                 var channelWrite = writeIndex[channel]
                 channelHistory[channelWrite] = input
