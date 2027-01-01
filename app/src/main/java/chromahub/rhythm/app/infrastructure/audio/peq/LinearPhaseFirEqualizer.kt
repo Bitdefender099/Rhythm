@@ -11,6 +11,7 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Opt-in, symmetric linear-phase FIR renderer for PEQ magnitude curves.
@@ -58,6 +59,9 @@ class LinearPhaseFirEqualizer(
     @Volatile
     private var coefficients = doubleArrayOf(1.0)
 
+    // Prevent a slower, older off-thread design from replacing newer requested settings.
+    private val updateGeneration = AtomicLong(0L)
+
     // Each channel owns an independent delay line; sharing this ring causes stereo crosstalk.
     private val history = Array(2) { DoubleArray(tapCount) }
     private val writeIndex = IntArray(2)
@@ -69,11 +73,14 @@ class LinearPhaseFirEqualizer(
 
     /** Designs a Blackman-windowed, symmetric impulse response from the PEQ target magnitude. */
     fun update(settings: PeqSettings) {
+        val generation = updateGeneration.incrementAndGet()
         val safe = settings.sanitized()
         if (safe.isFlat) {
             synchronized(this) {
-                coefficients = doubleArrayOf(1.0)
-                reset()
+                if (generation == updateGeneration.get()) {
+                    coefficients = doubleArrayOf(1.0)
+                    reset()
+                }
             }
             return
         }
@@ -113,8 +120,10 @@ class LinearPhaseFirEqualizer(
         // to the short state reset/publication window so coefficient generation never
         // stalls the real-time process() call.
         synchronized(this) {
-            coefficients = designed
-            reset()
+            if (generation == updateGeneration.get()) {
+                coefficients = designed
+                reset()
+            }
         }
     }
 
