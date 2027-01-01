@@ -157,7 +157,7 @@ class LinearPhaseFirEqualizerTest {
     
     @Test
     fun designedMagnitudeTracksPeqTargetAcrossSupportedRates() {
-        for (rate in intArrayOf(44_100, 48_000, 96_000)) {
+        for (rate in intArrayOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000)) {
             val settings = PeqSettings(filters = listOf(
                 PeqFilter(frequencyHz = 2_000.0, gainDb = 6.0, q = 1.0)
             ))
