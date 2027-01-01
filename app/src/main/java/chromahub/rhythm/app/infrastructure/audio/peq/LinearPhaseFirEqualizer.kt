@@ -50,6 +50,9 @@ class LinearPhaseFirEqualizer(
     // Each channel owns an independent delay line; sharing this ring causes stereo crosstalk.
     private val history = Array(2) { DoubleArray(tapCount) }
     private val writeIndex = IntArray(2)
+    // A tail is pending only after real input has entered this stream. This makes
+    // drainTail() idempotent and prevents repeated EOS calls from emitting silence.
+    private var tailPending = false
 
     /** Designs a Blackman-windowed, symmetric impulse response from the PEQ target magnitude. */
     @Synchronized
@@ -104,6 +107,7 @@ class LinearPhaseFirEqualizer(
         val taps = coefficients
         if (taps.size == 1 && taps[0] == 1.0) return
         val frames = sampleCount / channelCount
+        if (frames > 0) tailPending = true
         for (frame in 0 until frames) {
             for (channel in 0 until channelCount) {
                 val index = frame * channelCount + channel
@@ -139,17 +143,20 @@ class LinearPhaseFirEqualizer(
      * Flushes the causal FIR tail after the final input block.
      *
      * The returned interleaved array contains exactly tapCount - 1 zero-input frames
-     * for a non-flat kernel, or an empty array for the flat identity kernel.
-     * Call only at end-of-stream; processing more input afterwards continues from
-     * the cleared-by-tail history and starts a new stream.
+     * when a non-flat stream has pending input, or an empty array otherwise.
+     * Repeated calls after a successful drain are empty. Call only at end-of-stream;
+     * processing more input afterwards starts a new pending tail.
      */
     @Synchronized
     fun drainTail(channelCount: Int = 2): DoubleArray {
         require(channelCount in 1..2)
         val taps = coefficients
-        if (taps.size == 1) return DoubleArray(0)
+        if (taps.size == 1 || !tailPending) return DoubleArray(0)
         val tail = DoubleArray((taps.size - 1) * channelCount)
         process(tail, tail.size, channelCount)
+        // process() marks non-empty input as pending; these zeros were the flush,
+        // so clear the flag after they have advanced the delay line through its tail.
+        tailPending = false
         return tail
     }
 
@@ -157,6 +164,7 @@ class LinearPhaseFirEqualizer(
     fun reset() {
         history.forEach { it.fill(0.0) }
         writeIndex.fill(0)
+        tailPending = false
     }
 
     fun coefficientsSnapshot(): DoubleArray = coefficients.copyOf()
