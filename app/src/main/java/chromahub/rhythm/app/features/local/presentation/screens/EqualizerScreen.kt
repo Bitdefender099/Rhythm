@@ -1565,6 +1565,8 @@ fun EqualizerScreen(
                     modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 16.dp)
                 )
 
+                FinalDspTelemetryPanel()
+
                 val bassBoostCard: @Composable (Modifier) -> Unit = { cardModifier ->
                     ExpressiveEffectCard(
                         title = stringResource(R.string.settings_bass_boost),

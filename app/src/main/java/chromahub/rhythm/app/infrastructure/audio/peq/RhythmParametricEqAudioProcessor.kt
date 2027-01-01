@@ -136,7 +136,13 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
         gainReductionDb: Double,
         outputPeakDbfs: Double,
         inputPeakDbfs: Double,
-        interpolatedPeakDbfs: Double = outputPeakDbfs
+        interpolatedPeakDbfs: Double = outputPeakDbfs,
+        inputRmsDbfs: Double = -120.0,
+        outputRmsDbfs: Double = -120.0,
+        clippedInputSamples: Long = 0L,
+        clippedOutputSamples: Long = 0L,
+        limiterLatencyFrames: Int = 0,
+        limiterCpuLoadPercent: Double = 0.0
     ) {
         val parent = parentProcessor
         if (parent != null) {
@@ -148,6 +154,12 @@ class RhythmParametricEqAudioProcessor : RhythmAudioProcessor() {
                 inputPeakDbfs = inputPeakDbfs.coerceIn(-120.0, 12.0),
                 outputPeakDbfs = outputPeakDbfs.coerceIn(-120.0, 12.0),
                 interpolatedPeakEstimateDbfs = interpolatedPeakDbfs.coerceIn(-120.0, 12.0),
+                inputRmsDbfs = inputRmsDbfs.coerceIn(-120.0, 12.0),
+                outputRmsDbfs = outputRmsDbfs.coerceIn(-120.0, 12.0),
+                clippedInputSamples = clippedInputSamples.coerceAtLeast(0L),
+                clippedOutputSamples = clippedOutputSamples.coerceAtLeast(0L),
+                limiterLatencyFrames = limiterLatencyFrames.coerceAtLeast(0),
+                limiterCpuLoadPercent = limiterCpuLoadPercent.coerceIn(0.0, 100_000.0),
                 processorBypassed = latestTelemetry.eqBypassed && !outputLimiterEnabled,
                 isProcessing = true
             )
@@ -337,6 +349,13 @@ data class DspTelemetrySnapshot(
     val outputPeakDbfs: Double = -120.0,
     val interpolatedPeakEstimateDbfs: Double = -120.0,
     val limiterGainReductionDb: Double = 0.0,
+    val inputRmsDbfs: Double = -120.0,
+    val outputRmsDbfs: Double = -120.0,
+    val clippedInputSamples: Long = 0L,
+    val clippedOutputSamples: Long = 0L,
+    val limiterLatencyFrames: Int = 0,
+    /** CPU time used by the final limiter divided by audio duration; not whole-chain DSP CPU. */
+    val limiterCpuLoadPercent: Double = 0.0,
     val eqBypassed: Boolean = true,
     val limiterEnabled: Boolean = false,
     val processorBypassed: Boolean = true,
