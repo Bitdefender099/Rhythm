@@ -36,8 +36,13 @@ class LinearPhaseFirEqualizer(
         }
     }
 
+    /** Nominal group delay for the configured non-flat kernel. */
     val latencySamples: Int = (tapCount - 1) / 2
     val latencySeconds: Double = latencySamples.toDouble() / sampleRate
+
+    /** Actual group delay of the currently installed kernel (zero for flat identity mode). */
+    val activeLatencySamples: Int
+        get() = if (coefficients.size == 1) 0 else latencySamples
 
     @Volatile
     private var coefficients = doubleArrayOf(1.0)
@@ -128,6 +133,24 @@ class LinearPhaseFirEqualizer(
                 writeIndex[channel] = channelWrite
             }
         }
+    }
+
+    /**
+     * Flushes the causal FIR tail after the final input block.
+     *
+     * The returned interleaved array contains exactly tapCount - 1 zero-input frames
+     * for a non-flat kernel, or an empty array for the flat identity kernel.
+     * Call only at end-of-stream; processing more input afterwards continues from
+     * the cleared-by-tail history and starts a new stream.
+     */
+    @Synchronized
+    fun drainTail(channelCount: Int = 2): DoubleArray {
+        require(channelCount in 1..2)
+        val taps = coefficients
+        if (taps.size == 1) return DoubleArray(0)
+        val tail = DoubleArray((taps.size - 1) * channelCount)
+        process(tail, tail.size, channelCount)
+        return tail
     }
 
     @Synchronized

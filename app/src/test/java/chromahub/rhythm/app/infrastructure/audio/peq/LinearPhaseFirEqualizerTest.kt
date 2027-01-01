@@ -18,7 +18,7 @@ class LinearPhaseFirEqualizerTest {
         // latencySamples describes the configured non-flat FIR kernel; flat mode
         // installs a one-tap identity kernel and therefore has no processing delay.
         assertTrue(fir.coefficientsSnapshot().contentEquals(doubleArrayOf(1.0)))
-        assertEquals(0, fir.coefficientsSnapshot().size - 1)
+        assertEquals(0, fir.activeLatencySamples)
     }
 
     @Test
@@ -138,6 +138,32 @@ class LinearPhaseFirEqualizerTest {
             imaginary += coefficients[index] * kotlin.math.sin(phase)
         }
         return 20.0 * kotlin.math.log10(kotlin.math.sqrt(real * real + imaginary * imaginary).coerceAtLeast(1e-12))
+    }
+
+
+    @Test
+    fun nonFlatKernelReportsActiveLatencyAndDrainsCausalTail() {
+        val fir = LinearPhaseFirEqualizer(48_000, 129)
+        fir.update(PeqSettings(filters = listOf(
+            PeqFilter(frequencyHz = 1_800.0, gainDb = 6.0, q = 1.0)
+        )))
+        assertEquals(64, fir.activeLatencySamples)
+        val impulse = DoubleArray(2 * 2)
+        impulse[0] = 1.0
+        fir.process(impulse, impulse.size, channelCount = 2)
+        val tail = fir.drainTail(channelCount = 2)
+        assertEquals((129 - 1) * 2, tail.size)
+        assertTrue(tail.any { kotlin.math.abs(it) > 1e-12 })
+        assertTrue(tail.all { it.isFinite() })
+        assertEquals(0, fir.drainTail(channelCount = 2).size)
+    }
+
+    @Test
+    fun flatKernelHasNoTailToDrain() {
+        val fir = LinearPhaseFirEqualizer(48_000, 129)
+        fir.update(PeqSettings.flatParametric())
+        assertEquals(0, fir.activeLatencySamples)
+        assertEquals(0, fir.drainTail(channelCount = 2).size)
     }
 
 }
