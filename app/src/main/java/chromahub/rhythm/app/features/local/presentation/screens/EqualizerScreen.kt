@@ -1927,6 +1927,61 @@ private fun FrequencyResponseCurve(
 }
 
 @Composable
+private fun FinalDspTelemetryPanel() {
+    var snapshot by remember { mutableStateOf(
+        chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor.telemetrySnapshot()
+    ) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            snapshot = chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor.telemetrySnapshot()
+            delay(300)
+        }
+    }
+    val valueStyle = MaterialTheme.typography.titleSmall
+    val labelStyle = MaterialTheme.typography.labelSmall
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Live DSP telemetry", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                Text(if (snapshot.isProcessing) "LIVE" else "IDLE", style = labelStyle, color = MaterialTheme.colorScheme.primary)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TelemetryValue("Input RMS", String.format(Locale.ROOT, "%.1f dBFS", snapshot.inputRmsDbfs), Modifier.weight(1f), valueStyle, labelStyle)
+                TelemetryValue("Output RMS", String.format(Locale.ROOT, "%.1f dBFS", snapshot.outputRmsDbfs), Modifier.weight(1f), valueStyle, labelStyle)
+                TelemetryValue("True peak", String.format(Locale.ROOT, "%.1f dBFS", snapshot.interpolatedPeakEstimateDbfs), Modifier.weight(1f), valueStyle, labelStyle)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TelemetryValue("Gain reduction", String.format(Locale.ROOT, "%.1f dB", snapshot.limiterGainReductionDb), Modifier.weight(1f), valueStyle, labelStyle)
+                TelemetryValue("Limiter CPU", String.format(Locale.ROOT, "%.1f%%", snapshot.limiterCpuLoadPercent), Modifier.weight(1f), valueStyle, labelStyle)
+                TelemetryValue("Latency", "${snapshot.limiterLatencyFrames} samples", Modifier.weight(1f), valueStyle, labelStyle)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TelemetryValue("Input clips", snapshot.clippedInputSamples.toString(), Modifier.weight(1f), valueStyle, labelStyle)
+                TelemetryValue("Output clips", snapshot.clippedOutputSamples.toString(), Modifier.weight(1f), labelStyle)
+                TelemetryValue("Sample rate", if (snapshot.inputSampleRateHz > 0) String.format(Locale.ROOT, "%.1f kHz", snapshot.inputSampleRateHz / 1000.0) else "—", Modifier.weight(1f), valueStyle, labelStyle)
+            }
+            Text("CPU is measured for the final limiter only, not the complete DSP chain.", style = labelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun TelemetryValue(
+    label: String, value: String, modifier: Modifier,
+    valueStyle: androidx.compose.ui.text.TextStyle, labelStyle: androidx.compose.ui.text.TextStyle
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = labelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(value, style = valueStyle, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+@Composable
 private fun ManualPreampControls(
     value: Float,
     preampEnabled: Boolean,

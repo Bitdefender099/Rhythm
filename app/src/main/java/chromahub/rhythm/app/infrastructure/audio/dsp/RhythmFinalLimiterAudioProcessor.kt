@@ -144,6 +144,9 @@ class RhythmFinalLimiterAudioProcessor(
         inputEnded = false
         trailingBytes = ByteArray(0)
         limiter.reset()
+        clippedInputSamples = 0L
+        clippedOutputSamples = 0L
+        smoothedCpuLoadPercent = 0.0
     }
 
     override fun flush(streamMetadata: AudioProcessor.StreamMetadata) {
