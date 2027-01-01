@@ -106,12 +106,21 @@ class LinearPhaseFirEqualizer(
                 val channelHistory = history[channel]
                 var channelWrite = writeIndex[channel]
                 channelHistory[channelWrite] = input
+                // The designed kernel is symmetric. Pair mirrored samples so the
+                // real-time convolution uses roughly half as many multiplications.
                 var sum = 0.0
-                var read = channelWrite
-                for (tap in taps.indices) {
-                    sum += taps[tap] * channelHistory[read]
-                    read--
-                    if (read < 0) read = channelHistory.size - 1
+                val half = taps.size / 2
+                for (tap in 0 until half) {
+                    var left = channelWrite - tap
+                    if (left < 0) left += channelHistory.size
+                    var right = channelWrite - (taps.lastIndex - tap)
+                    while (right < 0) right += channelHistory.size
+                    sum += taps[tap] * (channelHistory[left] + channelHistory[right])
+                }
+                if (taps.size % 2 == 1) {
+                    var centerRead = channelWrite - half
+                    if (centerRead < 0) centerRead += channelHistory.size
+                    sum += taps[half] * channelHistory[centerRead]
                 }
                 samples[index] = sum
                 channelWrite++

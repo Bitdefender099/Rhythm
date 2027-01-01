@@ -86,4 +86,58 @@ class LinearPhaseFirEqualizerTest {
         fir.process(silence, silence.size)
         assertTrue(silence.all { it == 0.0 && it.isFinite() })
     }
+    
+    @Test
+    fun designedMagnitudeTracksPeqTargetAcrossSupportedRates() {
+        for (rate in intArrayOf(44_100, 48_000, 96_000)) {
+            val settings = PeqSettings(filters = listOf(
+                PeqFilter(frequencyHz = 2_000.0, gainDb = 6.0, q = 1.0)
+            ))
+            val fir = LinearPhaseFirEqualizer(rate, 257)
+            fir.update(settings)
+            val h = fir.coefficientsSnapshot()
+            for (frequency in doubleArrayOf(500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0)) {
+                val actual = firMagnitudeDb(h, frequency, rate)
+                val expected = PeqMath.responseDb(settings, frequency, rate.toDouble())
+                assertTrue(
+                    "FIR response mismatch at $rate Hz / $frequency Hz: $actual vs $expected",
+                    kotlin.math.abs(actual - expected) < 1.0
+                )
+            }
+        }
+    }
+
+    @Test
+    fun symmetricConvolutionMatchesDirectReference() {
+        val settings = PeqSettings(filters = listOf(
+            PeqFilter(frequencyHz = 1_700.0, gainDb = -5.0, q = 1.1)
+        ))
+        val fir = LinearPhaseFirEqualizer(48_000, 129)
+        fir.update(settings)
+        val h = fir.coefficientsSnapshot()
+        val input = DoubleArray(1_000) { i -> kotlin.math.sin(i * 0.071) * 0.4 }
+        val expected = DoubleArray(input.size)
+        for (n in input.indices) {
+            var sum = 0.0
+            for (tap in h.indices) {
+                if (n >= tap) sum += h[tap] * input[n - tap]
+            }
+            expected[n] = sum
+        }
+        val actual = input.copyOf()
+        fir.process(actual, actual.size, channelCount = 1)
+        assertTrue(expected.indices.all { kotlin.math.abs(expected[it] - actual[it]) < 1e-10 })
+    }
+
+    private fun firMagnitudeDb(coefficients: DoubleArray, frequency: Double, sampleRate: Int): Double {
+        var real = 0.0
+        var imaginary = 0.0
+        for (index in coefficients.indices) {
+            val phase = -2.0 * PI * frequency * index / sampleRate
+            real += coefficients[index] * kotlin.math.cos(phase)
+            imaginary += coefficients[index] * kotlin.math.sin(phase)
+        }
+        return 20.0 * kotlin.math.log10(kotlin.math.sqrt(real * real + imaginary * imaginary).coerceAtLeast(1e-12))
+    }
+
 }
