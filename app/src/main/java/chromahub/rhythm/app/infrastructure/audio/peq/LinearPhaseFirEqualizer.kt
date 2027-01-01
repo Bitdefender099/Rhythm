@@ -66,12 +66,13 @@ class LinearPhaseFirEqualizer(
     private var tailPending = false
 
     /** Designs a Blackman-windowed, symmetric impulse response from the PEQ target magnitude. */
-    @Synchronized
     fun update(settings: PeqSettings) {
         val safe = settings.sanitized()
         if (safe.isFlat) {
-            coefficients = doubleArrayOf(1.0)
-            reset()
+            synchronized(this) {
+                coefficients = doubleArrayOf(1.0)
+                reset()
+            }
             return
         }
 
@@ -106,8 +107,13 @@ class LinearPhaseFirEqualizer(
             val scale = dcTarget / dcActual
             for (i in designed.indices) designed[i] *= scale
         }
-        coefficients = designed
-        reset()
+        // Publish only after the expensive design is complete. Keep the monitor hold
+        // to the short state reset/publication window so coefficient generation never
+        // stalls the real-time process() call.
+        synchronized(this) {
+            coefficients = designed
+            reset()
+        }
     }
 
     /** Processes interleaved PCM in-place. State is retained across arbitrary chunk boundaries. */
