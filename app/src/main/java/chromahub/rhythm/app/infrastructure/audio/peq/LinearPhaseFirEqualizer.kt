@@ -1,0 +1,130 @@
+/*
+ * SPDX-FileCopyrightText: 2024-2026 Anjishnu Nandi <https://github.com/cromaguy>
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+package chromahub.rhythm.app.infrastructure.audio.peq
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.sin
+
+/**
+ * Opt-in, symmetric linear-phase FIR renderer for PEQ magnitude curves.
+ *
+ * Coefficients are designed off the audio thread. Processing is streaming and allocation-free.
+ * The odd tap count gives an exact integer group delay of (tapCount - 1) / 2 samples.
+ * IIR remains the low-latency production path; this class is a precision-mode building block.
+ */
+class LinearPhaseFirEqualizer(
+    val sampleRate: Int,
+    val tapCount: Int = DEFAULT_TAP_COUNT
+) {
+    companion object {
+        const val DEFAULT_TAP_COUNT = 257
+        private const val MIN_SAMPLE_RATE = 8_000
+        private const val MAX_DESIGN_BINS = 16_384
+    }
+
+    init {
+        require(sampleRate >= MIN_SAMPLE_RATE) { "sampleRate must be >= $MIN_SAMPLE_RATE" }
+        require(tapCount in 33..2049 && tapCount % 2 == 1) {
+            "tapCount must be odd and between 33 and 2049"
+        }
+    }
+
+    val latencySamples: Int = (tapCount - 1) / 2
+    val latencySeconds: Double = latencySamples.toDouble() / sampleRate
+
+    @Volatile
+    private var coefficients = doubleArrayOf(1.0)
+
+    private var history = DoubleArray(tapCount)
+    private var writeIndex = 0
+
+    /** Designs a Blackman-windowed, symmetric impulse response from the PEQ target magnitude. */
+    @Synchronized
+    fun update(settings: PeqSettings) {
+        val safe = settings.sanitized()
+        if (safe.isFlat) {
+            coefficients = doubleArrayOf(1.0)
+            reset()
+            return
+        }
+
+        val fftBins = max(2048, tapCount * 8).coerceAtMost(MAX_DESIGN_BINS)
+        val half = tapCount / 2
+        val center = half
+        val desired = DoubleArray(fftBins / 2 + 1) { bin ->
+            val frequency = bin.toDouble() * sampleRate / fftBins
+            val db = PeqMath.filtersDb(safe.filters, frequency, sampleRate.toDouble()) +
+                if (safe.preampEnabled) safe.preampDb else 0.0
+            10.0.pow(db.coerceIn(-36.0, 36.0) / 20.0)
+        }
+
+        val designed = DoubleArray(tapCount)
+        for (n in 0 until tapCount) {
+            val offset = n - center
+            var value = desired[0]
+            for (bin in 1 until fftBins / 2) {
+                value += 2.0 * desired[bin] *
+                    cos(2.0 * PI * bin * offset / fftBins)
+            }
+            value += desired[fftBins / 2] * cos(PI * offset)
+            value /= fftBins.toDouble()
+
+            val phase = 2.0 * PI * n / (tapCount - 1)
+            val window = 0.42 - 0.5 * cos(phase) + 0.08 * cos(2.0 * phase)
+            designed[n] = value * window
+        }
+
+        // Normalize DC to unity for curves whose DC target is unity. This also
+        // avoids small truncation/window gain errors on ordinary PEQ curves.
+        val dcTarget = desired[0]
+        val dcActual = designed.sum()
+        if (dcActual.isFinite() && abs(dcActual) > 1e-12) {
+            val scale = dcTarget / dcActual
+            for (i in designed.indices) designed[i] *= scale
+        }
+        coefficients = designed
+        reset()
+    }
+
+    /** Processes interleaved PCM in-place. State is retained across arbitrary chunk boundaries. */
+    @Synchronized
+    fun process(samples: DoubleArray, sampleCount: Int, channelCount: Int = 2) {
+        require(channelCount in 1..2)
+        require(sampleCount in 0..samples.size && sampleCount % channelCount == 0)
+        val taps = coefficients
+        if (taps.size == 1 && taps[0] == 1.0) return
+        val frames = sampleCount / channelCount
+        for (frame in 0 until frames) {
+            for (channel in 0 until channelCount) {
+                val index = frame * channelCount + channel
+                val input = samples[index]
+                history[writeIndex] = input
+                var sum = 0.0
+                var read = writeIndex
+                for (tap in taps.indices) {
+                    sum += taps[tap] * history[read]
+                    read--
+                    if (read < 0) read = history.size - 1
+                }
+                samples[index] = sum
+            }
+            writeIndex++
+            if (writeIndex == history.size) writeIndex = 0
+        }
+    }
+
+    @Synchronized
+    fun reset() {
+        history.fill(0.0)
+        writeIndex = 0
+    }
+
+    fun coefficientsSnapshot(): DoubleArray = coefficients.copyOf()
+}
