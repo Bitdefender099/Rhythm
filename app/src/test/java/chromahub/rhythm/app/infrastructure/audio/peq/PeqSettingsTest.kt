@@ -136,6 +136,54 @@ class PeqSettingsTest {
     }
 
     @Test
+    fun phaseAndGroupDelayResponsesAreFiniteAndRespectFlatCascade() {
+        val flat = PeqSettings(filters = emptyList())
+        for (rate in listOf(44_100.0, 48_000.0, 96_000.0, 192_000.0)) {
+            for (frequency in listOf(30.0, 100.0, 1_000.0, 10_000.0, rate * 0.45)) {
+                assertEquals(0.0, PeqMath.phaseResponseRadians(flat, frequency, rate), 1e-12)
+                assertEquals(0.0, PeqMath.groupDelaySamples(flat, frequency, rate), 1e-9)
+            }
+        }
+
+        val lowPass = PeqSettings(
+            filters = listOf(
+                PeqFilter(
+                    type = PeqFilterType.LOW_PASS,
+                    frequencyHz = 1_000.0,
+                    q = 0.7071,
+                    enabled = true
+                )
+            )
+        )
+        val phase = PeqMath.phaseResponseRadians(lowPass, 1_000.0, 48_000.0)
+        val delay = PeqMath.groupDelaySamples(lowPass, 1_000.0, 48_000.0)
+        assertTrue("Low-pass phase must be finite and non-zero", phase.isFinite() && kotlin.math.abs(phase) > 0.1)
+        assertTrue("Low-pass group delay must be finite and positive", delay.isFinite() && delay > 0.0)
+
+        val cascade = lowPass.copy(
+            filters = lowPass.filters + PeqFilter(
+                type = PeqFilterType.PEAKING,
+                frequencyHz = 2_500.0,
+                gainDb = 4.0,
+                q = 1.0
+            )
+        )
+        val expected = kotlin.math.atan2(
+            kotlin.math.sin(
+                PeqMath.filterPhaseRadians(cascade.filters[0], 1_000.0) +
+                    PeqMath.filterPhaseRadians(cascade.filters[1], 1_000.0)
+            ),
+            kotlin.math.cos(
+                PeqMath.filterPhaseRadians(cascade.filters[0], 1_000.0) +
+                    PeqMath.filterPhaseRadians(cascade.filters[1], 1_000.0)
+            )
+        )
+        assertEquals(expected, PeqMath.phaseResponseRadians(cascade, 1_000.0), 1e-12)
+        assertTrue(PeqMath.phaseResponseDegrees(cascade, 1_000.0).isFinite())
+        assertTrue(PeqMath.groupDelaySamples(cascade, 1_000.0).isFinite())
+    }
+
+    @Test
     fun sanitizingRepairsDuplicateIdsWithoutDroppingBands() {
         val duplicate = PeqFilter(id = "same")
         val clean = PeqSettings(filters = listOf(duplicate, duplicate)).sanitized()
