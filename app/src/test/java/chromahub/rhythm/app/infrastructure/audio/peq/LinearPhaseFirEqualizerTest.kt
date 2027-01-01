@@ -5,7 +5,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 class LinearPhaseFirEqualizerTest {
     @Test
@@ -49,13 +48,26 @@ class LinearPhaseFirEqualizerTest {
         val chunks = intArrayOf(2, 126, 510, 8, 1_024, 2_426)
         var offset = 0
         for (size in chunks) {
-            chunked.process(actual.copyOfRange(offset, offset + size).also { part ->
-                chunked.process(part, part.size)
-                part.copyInto(actual, offset)
-            }, 0)
+            val part = actual.copyOfRange(offset, offset + size)
+            chunked.process(part, part.size)
+            part.copyInto(actual, offset)
             offset += size
         }
+        assertEquals(actual.size, offset)
         assertTrue(expected.indices.all { kotlin.math.abs(expected[it] - actual[it]) < 1e-12 })
+    }
+
+    @Test
+    fun leftChannelImpulseDoesNotLeakIntoRightChannel() {
+        val fir = LinearPhaseFirEqualizer(48_000, 129)
+        fir.update(PeqSettings(filters = listOf(
+            PeqFilter(frequencyHz = 1_500.0, gainDb = 5.0, q = 0.9)
+        )))
+        val interleaved = DoubleArray(1_024)
+        interleaved[0] = 1.0
+        fir.process(interleaved, interleaved.size, channelCount = 2)
+        assertTrue((1 until interleaved.size step 2).all { interleaved[it] == 0.0 })
+        assertTrue((0 until interleaved.size step 2).any { interleaved[it] != 0.0 })
     }
 
     @Test

@@ -42,8 +42,9 @@ class LinearPhaseFirEqualizer(
     @Volatile
     private var coefficients = doubleArrayOf(1.0)
 
-    private var history = DoubleArray(tapCount)
-    private var writeIndex = 0
+    // Each channel owns an independent delay line; sharing this ring causes stereo crosstalk.
+    private val history = Array(2) { DoubleArray(tapCount) }
+    private val writeIndex = IntArray(2)
 
     /** Designs a Blackman-windowed, symmetric impulse response from the PEQ target magnitude. */
     @Synchronized
@@ -56,8 +57,7 @@ class LinearPhaseFirEqualizer(
         }
 
         val fftBins = max(2048, tapCount * 8).coerceAtMost(MAX_DESIGN_BINS)
-        val half = tapCount / 2
-        val center = half
+        val center = tapCount / 2
         val desired = DoubleArray(fftBins / 2 + 1) { bin ->
             val frequency = bin.toDouble() * sampleRate / fftBins
             val db = PeqMath.filtersDb(safe.filters, frequency, sampleRate.toDouble()) +
@@ -81,8 +81,6 @@ class LinearPhaseFirEqualizer(
             designed[n] = value * window
         }
 
-        // Normalize DC to unity for curves whose DC target is unity. This also
-        // avoids small truncation/window gain errors on ordinary PEQ curves.
         val dcTarget = desired[0]
         val dcActual = designed.sum()
         if (dcActual.isFinite() && abs(dcActual) > 1e-12) {
@@ -105,25 +103,28 @@ class LinearPhaseFirEqualizer(
             for (channel in 0 until channelCount) {
                 val index = frame * channelCount + channel
                 val input = samples[index]
-                history[writeIndex] = input
+                val channelHistory = history[channel]
+                var channelWrite = writeIndex[channel]
+                channelHistory[channelWrite] = input
                 var sum = 0.0
-                var read = writeIndex
+                var read = channelWrite
                 for (tap in taps.indices) {
-                    sum += taps[tap] * history[read]
+                    sum += taps[tap] * channelHistory[read]
                     read--
-                    if (read < 0) read = history.size - 1
+                    if (read < 0) read = channelHistory.size - 1
                 }
                 samples[index] = sum
+                channelWrite++
+                if (channelWrite == channelHistory.size) channelWrite = 0
+                writeIndex[channel] = channelWrite
             }
-            writeIndex++
-            if (writeIndex == history.size) writeIndex = 0
         }
     }
 
     @Synchronized
     fun reset() {
-        history.fill(0.0)
-        writeIndex = 0
+        history.forEach { it.fill(0.0) }
+        writeIndex.fill(0)
     }
 
     fun coefficientsSnapshot(): DoubleArray = coefficients.copyOf()
