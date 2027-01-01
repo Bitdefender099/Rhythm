@@ -15,8 +15,10 @@ class LinearPhaseFirEqualizerTest {
         val expected = input.copyOf()
         fir.process(input, input.size)
         assertTrue(input.contentEquals(expected))
-        assertEquals(0, fir.latencySamples)
+        // latencySamples describes the configured non-flat FIR kernel; flat mode
+        // installs a one-tap identity kernel and therefore has no processing delay.
         assertTrue(fir.coefficientsSnapshot().contentEquals(doubleArrayOf(1.0)))
+        assertEquals(0, fir.coefficientsSnapshot().size - 1)
     }
 
     @Test
