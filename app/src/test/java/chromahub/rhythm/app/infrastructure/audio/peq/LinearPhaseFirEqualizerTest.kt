@@ -80,6 +80,23 @@ class LinearPhaseFirEqualizerTest {
     }
 
     @Test
+    fun nonFiniteInputCannotPoisonFirHistoryOrOutput() {
+        val fir = LinearPhaseFirEqualizer(48_000, 129)
+        fir.update(PeqSettings(filters = listOf(
+            PeqFilter(frequencyHz = 1_200.0, gainDb = 4.0, q = 0.9)
+        )))
+        val samples = doubleArrayOf(
+            Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 0.25,
+            0.0, 0.0, 0.0, 0.0
+        )
+        fir.process(samples, samples.size, channelCount = 1)
+        assertTrue(samples.all { it.isFinite() })
+        val recovery = DoubleArray(512) { 0.0 }
+        fir.process(recovery, recovery.size, channelCount = 1)
+        assertTrue(recovery.all { it.isFinite() })
+    }
+
+    @Test
     fun resetClearsHistoryAndOutputIsFinite() {
         val fir = LinearPhaseFirEqualizer(44_100)
         fir.update(PeqSettings(filters = listOf(
