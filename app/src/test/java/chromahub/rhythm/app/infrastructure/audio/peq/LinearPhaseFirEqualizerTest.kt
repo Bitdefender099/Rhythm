@@ -161,7 +161,11 @@ class LinearPhaseFirEqualizerTest {
             val settings = PeqSettings(filters = listOf(
                 PeqFilter(frequencyHz = 2_000.0, gainDb = 6.0, q = 1.0)
             ))
-            val fir = LinearPhaseFirEqualizer(rate, 257)
+            // Keep approximately constant time-window resolution as sample rate rises.
+            // A fixed 257-tap kernel at 192 kHz is too short to resolve this low-Q
+            // response accurately; this is a fidelity test, not a fixed-cost benchmark.
+            val tapCount = ((257.0 * rate / 44_100.0).toInt() or 1).coerceAtMost(2049)
+            val fir = LinearPhaseFirEqualizer(rate, tapCount)
             fir.update(settings)
             val h = fir.coefficientsSnapshot()
             for (frequency in doubleArrayOf(500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0)) {
