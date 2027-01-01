@@ -40,6 +40,17 @@ class LinearPhaseFirEqualizer(
     val latencySamples: Int = (tapCount - 1) / 2
     val latencySeconds: Double = latencySamples.toDouble() / sampleRate
 
+    /**
+     * Lower-bound multiply count for the symmetric convolution at the requested channel count.
+     * This is a workload estimate, not a device-specific CPU-time prediction; it excludes
+     * additions, ring-buffer access, cache misses and framework overhead.
+     */
+    fun estimatedMultiplyOperationsPerSecond(channelCount: Int = 2): Long {
+        require(channelCount in 1..2)
+        val multipliesPerSample = (tapCount / 2 + 1).toLong()
+        return multipliesPerSample * sampleRate.toLong() * channelCount.toLong()
+    }
+
     /** Actual group delay of the currently installed kernel (zero for flat identity mode). */
     val activeLatencySamples: Int
         get() = if (coefficients.size == 1) 0 else latencySamples

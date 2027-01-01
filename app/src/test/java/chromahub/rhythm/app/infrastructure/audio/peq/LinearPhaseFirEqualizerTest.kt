@@ -8,6 +8,13 @@ import kotlin.math.sin
 
 class LinearPhaseFirEqualizerTest {
     @Test
+    fun reportsSymmetricFirMultiplyWorkloadWithoutClaimingCpuTime() {
+        val fir = LinearPhaseFirEqualizer(48_000, 257)
+        assertEquals(6_192_000L, fir.estimatedMultiplyOperationsPerSecond(channelCount = 1))
+        assertEquals(12_384_000L, fir.estimatedMultiplyOperationsPerSecond(channelCount = 2))
+    }
+
+    @Test
     fun flatSettingsAreBitTransparentAndHaveNoArtificialDelay() {
         val fir = LinearPhaseFirEqualizer(48_000)
         fir.update(PeqSettings.flatParametric())
