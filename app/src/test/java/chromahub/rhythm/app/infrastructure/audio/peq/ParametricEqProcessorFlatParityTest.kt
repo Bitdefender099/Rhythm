@@ -78,4 +78,29 @@ class ParametricEqProcessorFlatParityTest {
         assertTrue("unchanged PEQ targets were not rebuilt after reset", outputRms > inputRms * 2.0)
     }
 
+
+    @Test
+    fun comparatorStatePublishedByChildIsVisibleAtRootAndSibling() {
+        val root = RhythmParametricEqAudioProcessor()
+        val childA = RhythmParametricEqAudioProcessor().apply { setParent(root) }
+        val childB = RhythmParametricEqAudioProcessor().apply { setParent(root) }
+
+        val bypassed = chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparatorState(
+            bypassed = true,
+            compensationDb = -4.5f
+        )
+        childA.setDspAbComparatorState(bypassed)
+
+        assertTrue(root.dspAbComparatorStateSnapshot() == bypassed)
+        assertTrue(childB.dspAbComparatorStateSnapshot() == bypassed)
+
+        val active = chromahub.rhythm.app.infrastructure.audio.dsp.DspAbComparatorState(
+            bypassed = false,
+            compensationDb = 3.0f
+        )
+        root.setDspAbComparatorState(active)
+        assertTrue(childA.dspAbComparatorStateSnapshot() == active)
+        assertTrue(childB.dspAbComparatorStateSnapshot() == active)
+    }
+
 }
