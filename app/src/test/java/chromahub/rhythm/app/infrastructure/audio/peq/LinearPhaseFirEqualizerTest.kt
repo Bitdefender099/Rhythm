@@ -118,6 +118,29 @@ class LinearPhaseFirEqualizerTest {
     }
 
     @Test
+    fun resetKeepsInstalledKernelAndClearsPendingTail() {
+        val fir = LinearPhaseFirEqualizer(48_000, 129)
+        val settings = PeqSettings(filters = listOf(
+            PeqFilter(frequencyHz = 1_800.0, gainDb = 6.0, q = 1.0)
+        ))
+        fir.update(settings)
+        val installed = fir.coefficientsSnapshot()
+        val input = DoubleArray(32)
+        input[0] = 1.0
+        fir.process(input, input.size, channelCount = 1)
+        assertTrue(fir.drainTail(channelCount = 1).isNotEmpty())
+
+        fir.process(input, input.size, channelCount = 1)
+        fir.reset()
+
+        assertTrue(installed.contentEquals(fir.coefficientsSnapshot()))
+        assertEquals(0, fir.drainTail(channelCount = 1).size)
+        val silence = DoubleArray(256)
+        fir.process(silence, silence.size, channelCount = 1)
+        assertTrue(silence.all { it == 0.0 })
+    }
+
+    @Test
     fun resetClearsHistoryAndOutputIsFinite() {
         val fir = LinearPhaseFirEqualizer(44_100)
         fir.update(PeqSettings(filters = listOf(

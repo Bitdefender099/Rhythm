@@ -79,7 +79,7 @@ class LinearPhaseFirEqualizer(
             synchronized(this) {
                 if (generation == updateGeneration.get()) {
                     coefficients = doubleArrayOf(1.0)
-                    reset()
+                    clearProcessingState()
                 }
             }
             return
@@ -122,7 +122,7 @@ class LinearPhaseFirEqualizer(
         synchronized(this) {
             if (generation == updateGeneration.get()) {
                 coefficients = designed
-                reset()
+                clearProcessingState()
             }
         }
     }
@@ -198,8 +198,19 @@ class LinearPhaseFirEqualizer(
         return tail
     }
 
-    @Synchronized
+    /**
+     * Clears stream state and invalidates any coefficient design that started earlier
+     * but has not yet been published. This prevents a stale background update from
+     * taking effect after an explicit stream reset.
+     */
     fun reset() {
+        synchronized(this) {
+            updateGeneration.incrementAndGet()
+            clearProcessingState()
+        }
+    }
+
+    private fun clearProcessingState() {
         history.forEach { it.fill(0.0) }
         writeIndex.fill(0)
         tailPending = false
