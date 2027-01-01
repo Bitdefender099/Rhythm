@@ -1249,24 +1249,46 @@ fun EqualizerScreen(
                     }
                 }
 
-                val graphicResponseAt: (Double) -> Double = { frequency ->
-                    val x = kotlin.math.ln(frequency.coerceIn(20.0, 20_000.0) / 20.0) /
-                        kotlin.math.ln(1000.0) * 63.0
-                    val i = x.toInt().coerceIn(0, 62)
-                    val t = (x - i).coerceIn(0.0, 1.0)
-                    val low: Double = displayedGains[i].toDouble()
-                    val high: Double = displayedGains[i + 1].toDouble()
-                    val preamp: Double =
-                        if (displayedPreampEnabled) displayedPreamp.toDouble() else 0.0
-                    low + (high - low) * t + preamp
-                }
                 val graphicNodeFrequencies = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.CENTER_FREQUENCIES_HZ.toList()
+                val graphRate = chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor
+                    .telemetrySnapshot().inputSampleRateHz.takeIf { it >= 8_000 } ?: 48_000
+                val graphicSettings = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.calibrate(
+                    chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings(
+                        preampDb = displayedPreamp.toDouble(),
+                        preampEnabled = displayedPreampEnabled,
+                        filters = graphicNodeFrequencies.mapIndexed { index, frequency ->
+                            chromahub.rhythm.app.infrastructure.audio.peq.PeqFilter(
+                                type = chromahub.rhythm.app.infrastructure.audio.peq.PeqFilterType.PEAKING,
+                                frequencyHz = frequency,
+                                gainDb = displayedGains[index].toDouble(),
+                                q = chromahub.rhythm.app.infrastructure.audio.peq.GraphicEq64.BAND_Q,
+                                enabled = kotlin.math.abs(displayedGains[index]) >= 0.05f
+                            )
+                        }
+                    ),
+                    graphRate.toDouble()
+                )
+                val graphicResponseAt: (Double) -> Double = { frequency ->
+                    chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.responseDb(
+                        graphicSettings, frequency, graphRate.toDouble()
+                    )
+                }
                 FrequencyResponseCurve(
                     modifier = Modifier.fillMaxWidth(),
                     nodeFrequenciesHz = graphicNodeFrequencies,
                     nodeGainsDb = graphicNodeFrequencies.map(graphicResponseAt),
-                    responseKey = listOf(displayedGains, displayedPreamp, displayedPreampEnabled),
-                    responseAt = graphicResponseAt
+                    responseKey = listOf(displayedGains, displayedPreamp, displayedPreampEnabled, graphRate),
+                    responseAt = graphicResponseAt,
+                    phaseAt = { frequency ->
+                        chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.phaseResponseDegrees(
+                            graphicSettings, frequency, graphRate.toDouble()
+                        )
+                    },
+                    groupDelayAt = { frequency ->
+                        chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.groupDelaySamples(
+                            graphicSettings, frequency, graphRate.toDouble()
+                        )
+                    }
                 )
 
                 Surface(
@@ -1325,15 +1347,31 @@ fun EqualizerScreen(
                 }
 
                 } else {
+                    val graphRate = chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor
+                        .telemetrySnapshot().inputSampleRateHz.takeIf { it >= 8_000 } ?: 48_000
                     FrequencyResponseCurve(
                         modifier = Modifier.fillMaxWidth(),
                         nodeFrequenciesHz = peqDraft.filters.filter { it.enabled }.map { it.frequencyHz },
                         nodeGainsDb = peqDraft.filters.filter { it.enabled }.map { filter ->
-                            chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.responseDb(peqDraft, filter.frequencyHz)
+                            chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.responseDb(
+                                peqDraft, filter.frequencyHz, graphRate.toDouble()
+                            )
                         },
-                        responseKey = peqDraft,
+                        responseKey = listOf(peqDraft, graphRate),
                         responseAt = { frequency ->
-                            chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.responseDb(peqDraft, frequency)
+                            chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.responseDb(
+                                peqDraft, frequency, graphRate.toDouble()
+                            )
+                        },
+                        phaseAt = { frequency ->
+                            chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.phaseResponseDegrees(
+                                peqDraft, frequency, graphRate.toDouble()
+                            )
+                        },
+                        groupDelayAt = { frequency ->
+                            chromahub.rhythm.app.infrastructure.audio.peq.PeqMath.groupDelaySamples(
+                                peqDraft, frequency, graphRate.toDouble()
+                            )
                         }
                     )
                     Surface(
@@ -1763,48 +1801,124 @@ fun EqualizerScreen(
     }
 }
 
+private enum class FrequencyResponseMode(val label: String) {
+    MAGNITUDE("Magnitude"),
+    PHASE("Phase"),
+    GROUP_DELAY("Group delay")
+}
+
 @Composable
 private fun FrequencyResponseCurve(
     modifier: Modifier = Modifier,
     nodeFrequenciesHz: List<Double>,
     nodeGainsDb: List<Double>,
     responseKey: Any,
-    responseAt: (Double) -> Double
+    responseAt: (Double) -> Double,
+    phaseAt: (Double) -> Double,
+    groupDelayAt: (Double) -> Double
 ) {
+    var mode by rememberSaveable { mutableStateOf(FrequencyResponseMode.MAGNITUDE.name) }
+    val selectedMode = FrequencyResponseMode.valueOf(mode)
     val frequencies = remember { DoubleArray(121) { index -> 20.0 * Math.pow(1000.0, index / 120.0) } }
-    val response = remember(responseKey) {
-        frequencies.map { frequency -> responseAt(frequency).takeIf { it.isFinite() }?.toFloat() ?: 0f }
+    val response = remember(responseKey, selectedMode) {
+        frequencies.map { frequency ->
+            val value = when (selectedMode) {
+                FrequencyResponseMode.MAGNITUDE -> responseAt(frequency)
+                FrequencyResponseMode.PHASE -> phaseAt(frequency)
+                FrequencyResponseMode.GROUP_DELAY -> groupDelayAt(frequency)
+            }
+            value.takeIf { it.isFinite() }?.toFloat() ?: 0f
+        }
     }
-    val nodes = remember(nodeFrequenciesHz, nodeGainsDb) {
-        nodeFrequenciesHz.zip(nodeGainsDb).filter { (frequency, gain) ->
+    val nodes = remember(nodeFrequenciesHz, nodeGainsDb, selectedMode) {
+        if (selectedMode != FrequencyResponseMode.MAGNITUDE) emptyList()
+        else nodeFrequenciesHz.zip(nodeGainsDb).filter { (frequency, gain) ->
             frequency.isFinite() && gain.isFinite() && frequency in 20.0..20_000.0
         }
     }
     val lineColor = MaterialTheme.colorScheme.primary
     val axisColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
     val surfaceColor = MaterialTheme.colorScheme.surface
-    Surface(modifier = modifier.height(116.dp), color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(16.dp)) {
-        Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 12.dp)) {
-            val left = 2.dp.toPx()
-            val right = size.width - 2.dp.toPx()
-            val top = 4.dp.toPx()
-            val bottom = size.height - 4.dp.toPx()
-            fun xFor(frequency: Double) = left + (kotlin.math.ln(frequency.coerceIn(20.0, 20_000.0) / 20.0) / kotlin.math.ln(1000.0)).toFloat() * (right - left)
-            fun yFor(db: Float) = bottom - ((db.coerceIn(-18f, 18f) + 18f) / 36f) * (bottom - top)
-            val zeroY = yFor(0f)
-            drawLine(axisColor, Offset(left, zeroY), Offset(right, zeroY), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
-            val curve = Path()
-            response.forEachIndexed { index, gain ->
-                val point = Offset(left + (right - left) * index / (response.size - 1), yFor(gain))
-                if (index == 0) curve.moveTo(point.x, point.y) else curve.lineTo(point.x, point.y)
+    Column(modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FrequencyResponseMode.entries.forEach { item ->
+                TextButton(
+                    onClick = { mode = item.name },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        item.label,
+                        color = if (selectedMode == item) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selectedMode == item) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
             }
-            val fill = Path().apply { addPath(curve); lineTo(right, zeroY); lineTo(left, zeroY); close() }
-            drawPath(fill, Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.24f), lineColor.copy(alpha = 0.015f)), top, bottom))
-            drawPath(curve, lineColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
-            nodes.forEach { (frequency, gain) ->
-                val point = Offset(xFor(frequency), yFor(gain.toFloat()))
-                drawCircle(surfaceColor, 4.dp.toPx(), point)
-                drawCircle(lineColor, 2.7.dp.toPx(), point)
+            Spacer(Modifier.weight(1f))
+            Text(
+                when (selectedMode) {
+                    FrequencyResponseMode.MAGNITUDE -> "dB"
+                    FrequencyResponseMode.PHASE -> "°"
+                    FrequencyResponseMode.GROUP_DELAY -> "samples"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth().height(116.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 12.dp)) {
+                val left = 2.dp.toPx()
+                val right = size.width - 2.dp.toPx()
+                val top = 4.dp.toPx()
+                val bottom = size.height - 4.dp.toPx()
+                fun xFor(frequency: Double) = left +
+                    (kotlin.math.ln(frequency.coerceIn(20.0, 20_000.0) / 20.0) / kotlin.math.ln(1000.0)).toFloat() *
+                    (right - left)
+                val (minimum, maximum) = when (selectedMode) {
+                    FrequencyResponseMode.MAGNITUDE -> -18f to 18f
+                    FrequencyResponseMode.PHASE -> -180f to 180f
+                    FrequencyResponseMode.GROUP_DELAY -> {
+                        val limit = response.maxOfOrNull { kotlin.math.abs(it) }?.coerceAtLeast(1f)?.coerceAtMost(200f) ?: 1f
+                        -limit to limit
+                    }
+                }
+                fun yFor(value: Float) = bottom -
+                    ((value.coerceIn(minimum, maximum) - minimum) / (maximum - minimum)) * (bottom - top)
+                val zeroY = yFor(0f)
+                drawLine(
+                    axisColor, Offset(left, zeroY), Offset(right, zeroY), 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))
+                )
+                val curve = Path()
+                response.forEachIndexed { index, value ->
+                    val point = Offset(left + (right - left) * index / (response.size - 1), yFor(value))
+                    if (index == 0) curve.moveTo(point.x, point.y) else curve.lineTo(point.x, point.y)
+                }
+                if (selectedMode == FrequencyResponseMode.MAGNITUDE) {
+                    val fill = Path().apply { addPath(curve); lineTo(right, zeroY); lineTo(left, zeroY); close() }
+                    drawPath(
+                        fill,
+                        Brush.verticalGradient(
+                            listOf(lineColor.copy(alpha = 0.24f), lineColor.copy(alpha = 0.015f)),
+                            top, bottom
+                        )
+                    )
+                }
+                drawPath(curve, lineColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+                nodes.forEach { (frequency, gain) ->
+                    val point = Offset(xFor(frequency), yFor(gain.toFloat()))
+                    drawCircle(surfaceColor, 4.dp.toPx(), point)
+                    drawCircle(lineColor, 2.7.dp.toPx(), point)
+                }
             }
         }
     }
